@@ -7,6 +7,11 @@ The workflow builds tinkerglass 0.4.0 with this mod and publishes its web app wi
 
 Setup and risks: `docs/`. Markers: `docs/marker_A4.pdf`, **pages 1 to 4** (ids 0 to 3), printed at 100 %.
 
+## Install (try only, gone after a restart)
+1. Open the published app in Chrome or Edge, goggles on USB, **Connect**.
+2. More → Developer mode on. Mods → Add or remove mods, tick **Blunaa - FPV Invaders**.
+3. **Just try it (until restart)**. Do not press Install.
+
 ## Tests
     TG=<tinkerglass 0.4.0 checkout> ./test/run.sh
 

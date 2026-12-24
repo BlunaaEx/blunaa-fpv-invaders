@@ -35,6 +35,11 @@ jobs:
         run: TG="$PWD/platform" mod/test/run.sh
       - name: Build tinkerglass 0.4.0 with the game
         working-directory: platform
+        # "preview" site: offers "Just try it" also when tinkerglass is already installed
+        env:
+          VITE_TG_SOURCE: preview
+          VITE_TG_DEV: "1"
+          VITE_TG_REPO: ${{ github.server_url }}/${{ github.repository }}
         run: |
           mkdir mods/blunaa_fpv_invaders
           cp -r ../mod/mod.json ../mod/src mods/blunaa_fpv_invaders/

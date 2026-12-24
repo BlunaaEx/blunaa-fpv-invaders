@@ -20,4 +20,7 @@ assert (root / "LICENSE").read_text(encoding="utf-8").lstrip().startswith("GNU A
 for f in (root / "src").glob("*.[ch]"):
     if not f.name.startswith("ar_tags"):
         assert "SPDX-License-Identifier" in f.read_text(encoding="utf-8"), f"{f.name}: no SPDX line"
+flow = (root / ".github/workflows/build.yml").read_text(encoding="utf-8")
+# an official build offers no "Just try it" over an installed tinkerglass, only a permanent install
+assert "VITE_TG_SOURCE: preview" in flow, "published app must be built as preview"
 print("manifest: consistent")
