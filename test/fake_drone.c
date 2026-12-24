@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/* Host stand-in for the camera. FAKE_DRONE picks the scenario:
+ *   (unset)  grey 720x540 frames        marker  marker 2 in the middle of the picture
+ *   novideo  opening fails              dies    the service dies after 10 frames
+ *   silent   no frame after 10          resize  960x540 after 10 frames */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include "bridge.h"
+#include "marker.h"
+
+static const char *mode(void) { const char *m = getenv("FAKE_DRONE"); return m ? m : ""; }
+
+int drone_open(int s, int fps, char *why, size_t n) {
+    (void)s, (void)fps;
+    if (strcmp(mode(), "novideo")) return 0;
+    snprintf(why, n, "drone: no video (test)");
+    return -1;
+}
+int drone_next(dframe_t *f, int ms) {
+    static int frames;
+    const int late = frames >= 10;
+    if (late && !strcmp(mode(), "dies")) return -1;
+    if (late && !strcmp(mode(), "silent")) { usleep((unsigned)ms * 1000u); return 0; }
+    usleep(33000);
+    frames++;
+    const int w = late && !strcmp(mode(), "resize") ? 960 : W;
+    const size_t len = (size_t)w * H * 3 / 2;
+    *f = (dframe_t){ malloc(len), len, w, H, now_us() };
+    memset(f->data, 110, len);
+    if (!strcmp(mode(), "marker")) marker(f->data, 2, 360, 270, 80, 0);
+    return 1;
+}
+void drone_counters(lv_counters_t *c) { (void)c; }
+void drone_close(void) {}

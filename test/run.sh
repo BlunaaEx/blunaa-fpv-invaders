@@ -1,0 +1,110 @@
+#!/bin/sh
+# Host tests (Linux, gcc or clang). TG = a tinkerglass checkout. Nothing here touches goggles.
+# Needs: python3, pdftoppm (poppler-utils). With node and TG's packages installed, mod.json is
+# also checked by tinkerglass's validator. COVERAGE=1 prints line coverage (gcc).
+set -eu
+TG=$(cd "${TG:?set TG to a tinkerglass checkout}" && pwd)
+M=$(cd "$(dirname "$0")/.." && pwd)
+B=$(mktemp -d)
+CC=${CC:-cc}
+F="-std=gnu11 -g -Wall -Wextra -Wno-unused-parameter -Werror -fsanitize=address,undefined -fno-sanitize-recover -I $M/src -I $M/test -I $TG/device/sdk"
+if [ "${COVERAGE:-}" = 1 ]; then F="$F -O0 --coverage"; else F="$F -O2"; fi
+APP_PID=
+trap '[ -z "$APP_PID" ] || kill "$APP_PID" 2>/dev/null || true' EXIT
+cd "$B"
+mkdir obj
+obj() { $CC $F -c "$1" -o "obj/$2.o"; }
+for s in game ar_tags main; do obj "$M/src/$s.c" "$s"; done
+
+echo "== game and markers"
+obj "$M/test/test_game.c" test_game
+$CC $F obj/test_game.o obj/game.o obj/ar_tags.o -lm -o t_game && ./t_game
+
+echo "== camera source"
+obj "$M/test/test_drone.c" test_drone
+$CC $F obj/test_drone.o -lpthread -o t_drone && ./t_drone
+
+echo "== DJI library loading"
+mkdir full partial empty
+syms="mdc_connect mdc_service_disconnect mdc_service_get_channel mdc_service_create_receiver mdc_receiver_release
+      mdc_buffer_get_dusssb mdc_buffer_get_dussfb duss_hal_mem_map duss_hal_mem_unmap"
+for s in $syms; do echo "int $s(void) { return 0; }"; done > all.c
+grep -v duss_hal_mem_unmap all.c > some.c
+: > none.c
+for l in libmdcbuffer libmdcclient libduml_hal; do
+    if [ $l = libmdcbuffer ]; then a=all.c; p=some.c; else a=none.c; p=none.c; fi
+    $CC -shared -fPIC "$a" -o "full/$l.so"
+    $CC -shared -fPIC "$p" -o "partial/$l.so"
+done
+obj "$M/test/test_mdc.c" test_mdc
+$CC $F obj/test_mdc.o -ldl -o t_mdc && ./t_mdc "$B/full" "$B/partial" "$B/empty"
+
+echo "== program"
+obj "$M/test/fake_drone.c" fake_drone
+$CC $F obj/main.o obj/game.o obj/ar_tags.o obj/fake_drone.o -lm -o app
+$CC $F "$M/test/check_overlay.c" -o check_overlay
+
+fail() { echo "FAIL program: $*"; cat run/game.log 2>/dev/null || true; exit 1; }
+n=0
+fresh() { n=$((n + 1)); mkdir -p "$B/s$n/root/display" "$B/s$n/run"; cd "$B/s$n"; }
+start() { FAKE_DRONE=$1 "$B/app" & APP_PID=$!; }
+await() { i=0; until eval "$1"; do i=$((i + 1)); [ $i -lt 100 ] || fail "timeout: $1"; sleep 0.1; done; }
+stop() { "$B/app"; wait "$APP_PID" || fail "exit code after switch-off"; APP_PID=
+         [ ! -e root/display/overlay ] && [ ! -e run/status ] || fail "left files behind"; }
+export TG_RUN_ROOT=root TG_RUN_DIR=run      # relative to the scenario directory
+
+fresh; start ""
+await 'test -s root/display/overlay && grep -q tone=green run/status'
+sleep 0.5; "$B/check_overlay" root/display/overlay 1440
+stop; echo "program: start, overlay, switch-off ok"
+
+fresh; start marker
+await 'test -s root/display/overlay'
+sleep 3; "$B/check_overlay" root/display/overlay 1440 kills
+stop; echo "program: marker in the picture is shot and counted ok"
+
+fresh; start resize
+await 'test -s root/display/overlay && grep -q "frame 960x540, card 1920x1080" run/game.log'
+sleep 0.5; "$B/check_overlay" root/display/overlay 1920
+stop; echo "program: change of video size ok"
+
+fresh; start silent
+await 'test -e root/display/overlay'
+await 'test ! -e root/display/overlay'
+grep -q tone=green run/status || fail "status after video loss"
+stop; echo "program: video lost, picture taken down ok"
+
+fresh; start novideo
+await 'grep -q "value=No video" run/status 2>/dev/null'
+stop; echo "program: no video reported ok"
+
+fresh; start dies
+await 'grep -q "value=Stopped" run/status 2>/dev/null'
+rc=0; wait "$APP_PID" || rc=$?; APP_PID=
+[ $rc = 1 ] && [ ! -e run/status ] && [ ! -e root/display/overlay ] || fail "dead service: rc=$rc"
+echo "program: media service died ok"
+
+fresh; : > root/display/overlay.lock
+flock root/display/overlay.lock sleep 6 & HOLDER=$!
+sleep 0.3; start ""
+await 'grep -q "overlay in use" run/status 2>/dev/null'
+stop; kill $HOLDER 2>/dev/null || true; echo "program: overlay already in use reported ok"
+
+cd "$B"
+echo "== marker sheet and manifest"
+pdftoppm -gray -scale-to 296 -f 1 -l 4 "$M/docs/marker_A4.pdf" page
+obj "$M/test/test_marker_pdf.c" test_marker_pdf
+$CC $F obj/test_marker_pdf.o obj/ar_tags.o -lm -o t_pdf && ./t_pdf page*.pgm
+python3 "$M/test/test_manifest.py"
+if command -v node >/dev/null && [ -d "$TG/node_modules" ]; then
+    (cd "$TG" && node --import tsx "$M/test/test_manifest.mts" "$TG" "$M")
+else
+    echo "manifest: tinkerglass validator SKIPPED (no node or no packages in TG)"
+fi
+
+if [ "${COVERAGE:-}" = 1 ]; then
+    echo "== line coverage"
+    for s in game:game ar_tags:ar_tags main:main; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
+fi
+echo "ALL TESTS PASSED"
