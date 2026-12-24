@@ -52,7 +52,15 @@ static void test_target(void) {
     assert(g.target == 0 && g.m[1].hp == G_HP && g.m[0].hp == G_HP);
 }
 
+static void test_testcard(void) {
+    static uint32_t px[640 * 360];
+    game_draw_testcard(px, 640, 360);
+    assert(px[0] == 0xFFC2255Cu && px[640 * 360 - 1] == 0xFFC2255Cu);
+    assert(px[30 * 640 + 30] == 0xFF101418u && px[180 * 640 + 320] == 0xFFFFD43Bu);
+}
+
 int main(void) {
+    test_testcard();
     test_half();
     test_target();
     uint8_t *img = malloc(W * H);

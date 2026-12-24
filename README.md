@@ -1,4 +1,4 @@
-# Blunaa - FPV Invaders 0.1.0 (alpha)
+# Blunaa - FPV Invaders 0.1.1 (alpha)
 
 AR monster hunt for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. **Not tested on goggles.**
 

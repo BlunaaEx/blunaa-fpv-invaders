@@ -24,6 +24,8 @@
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
+#define TEST_W 640
+#define TEST_H 360
 
 static volatile sig_atomic_t g_stop;
 static void on_signal(int s) { (void)s; g_stop = 1; }
@@ -75,17 +77,17 @@ static int take_or_stop(const char *path) {
     return 1;                                              /* fd stays open: it holds the lock */
 }
 
-static tg_popup_hdr *card_create(const char *path, int w, size_t *len) {
+static tg_popup_hdr *card_create(const char *path, int w, int h, size_t *len) {
     char tmp[320];
     snprintf(tmp, sizeof tmp, "%s.new", path);
-    *len = sizeof(tg_popup_hdr) + (size_t)w * SCREEN_H * 4;
+    *len = sizeof(tg_popup_hdr) + (size_t)w * h * 4;
     const int fd = open(tmp, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return NULL;
     tg_popup_hdr *m = MAP_FAILED;
     if (posix_fallocate(fd, 0, (off_t)*len) == 0) m = mmap(NULL, *len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     close(fd);
     if (m == MAP_FAILED) { unlink(tmp); return NULL; }
-    *m = (tg_popup_hdr){ .magic = TG_POPUP_MAGIC, .x = (SCREEN_W - w) / 2, .y = 0, .w = w, .h = SCREEN_H };
+    *m = (tg_popup_hdr){ .magic = TG_POPUP_MAGIC, .x = (SCREEN_W - w) / 2, .y = (SCREEN_H - h) / 2, .w = w, .h = h };
     if (rename(tmp, path) != 0) { munmap(m, *len); unlink(tmp); return NULL; }
     return m;
 }
@@ -130,6 +132,9 @@ int main(void) {
     game_init(&g);
     const int want[G_MARKERS] = { 0, 1, 2, 3 };
     int card_w = 0, silent = 0;
+    const uint64_t test_us = strtoull(env_or("FPV_TESTCARD_MS", "8000"), NULL, 10) * 1000u;
+    uint64_t first = 0, beat = 0;
+    unsigned long frames = 0, seen = 0;
     write_status(status, "green", "Running", "Aim at a monster to shoot");
     while (!g_stop) {
         dframe_t f;
@@ -143,16 +148,21 @@ int main(void) {
             continue;
         }
         silent = 0;
-        int w = (int)((int64_t)f.w * SCREEN_H / f.h);
+        const uint64_t now = now_us();
+        if (!first) first = beat = now;
+        frames++;
+        const bool testing = now - first < test_us;
+        int w = (int)((int64_t)f.w * SCREEN_H / f.h), h = SCREEN_H;
         if (w > SCREEN_W) w = SCREEN_W;
+        if (testing) w = TEST_W, h = TEST_H;
         if (w != card_w) {
             if (card) munmap(card, card_len), card = NULL;
             free(px);
-            px = malloc((size_t)w * SCREEN_H * 4);
-            card = px ? card_create(card_path, w, &card_len) : NULL;
+            px = malloc((size_t)w * h * 4);
+            card = px ? card_create(card_path, w, h, &card_len) : NULL;
             if (!card) { free(f.data); snprintf(why, sizeof why, "no overlay memory"); goto out; }
             card_w = w;
-            vlog("frame %dx%d, card %dx%d", f.w, f.h, w, SCREEN_H);
+            vlog("frame %dx%d, %s %dx%d", f.w, f.h, testing ? "test card" : "card", w, h);
         }
         int hw, hh;
         half_picture(f.data, f.w, f.h, half, &hw, &hh);
@@ -161,11 +171,21 @@ int main(void) {
         const bool exact = f.w / 2 == hw && f.h / 2 == hh;
         const int n = ar_tags_search(&small, exact ? &full : NULL, want, G_MARKERS, tags, G_MARKERS);
         const float scale = (float)SCREEN_H / (float)f.h * (exact ? 1.0f : 2.0f);
-        const uint64_t now = now_us();
-        game_step(&g, now, tags, n, scale, w, SCREEN_H);
-        game_draw(&g, now, px, w, SCREEN_H);
+        seen += (unsigned long)n;
+        if (testing) game_draw_testcard(px, w, h);
+        else {
+            game_step(&g, now, tags, n, scale, w, h);
+            game_draw(&g, now, px, w, h);
+        }
         tg_popup_write_card(card, px, w, 0);
         free(f.data);
+        if (now - beat >= 5000000u) {                      /* every 5 s: what the game gets */
+            beat = now;
+            char d[120];
+            snprintf(d, sizeof d, "Frames %lu, markers seen %lu, hits %u", frames, seen, g.kills);
+            vlog("%s", d);
+            write_status(status, "green", "Running", d);
+        }
     }
     rc = 0;
 out:
