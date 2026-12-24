@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""mod.json agrees with itself, the sources and the README."""
+import json, pathlib, re
+
+root = pathlib.Path(__file__).resolve().parent.parent
+m = json.loads((root / "mod.json").read_text(encoding="utf-8"))
+main_c = (root / "src/main.c").read_text(encoding="utf-8")
+menu = m["menu"][0]
+
+assert re.fullmatch(r"[a-z][a-z0-9_]*", m["id"])
+assert menu["run"] in m["build"]["bins"], "menu runs a binary that is not built"
+assert menu["state"] == m["id"] + "/status", "menu toggle watches another file"
+assert "%s/status" in main_c
+for log in m["home"]["logs"]:
+    assert f'%s/{log["file"]}' in main_c, "declared log is not written"
+assert m["license"] == "AGPL-3.0-or-later"
+assert m["version"] in (root / "README.md").read_text(encoding="utf-8"), "README names another version"
+assert (root / "LICENSE").read_text(encoding="utf-8").lstrip().startswith("GNU AFFERO GENERAL PUBLIC LICENSE")
+for f in (root / "src").glob("*.[ch]"):
+    if not f.name.startswith("ar_tags"):
+        assert "SPDX-License-Identifier" in f.read_text(encoding="utf-8"), f"{f.name}: no SPDX line"
+print("manifest: consistent")

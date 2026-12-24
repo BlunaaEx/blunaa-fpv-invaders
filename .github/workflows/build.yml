@@ -1,0 +1,64 @@
+name: Test, build and publish web app
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: mod
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: tinkerglass-org/tinkerglass
+          ref: b461e9a6ed587f899e88f810715de9ff340b8ae5 # v0.4.0
+          path: platform
+          persist-credentials: false
+      - name: Test tools
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Install tinkerglass packages
+        working-directory: platform
+        run: pnpm install --frozen-lockfile
+      - name: Host tests
+        run: TG="$PWD/platform" mod/test/run.sh
+      - name: Build tinkerglass 0.4.0 with the game
+        working-directory: platform
+        run: |
+          mkdir mods/blunaa_fpv_invaders
+          cp -r ../mod/mod.json ../mod/src mods/blunaa_fpv_invaders/
+          ids=$(cd mods && ls | grep -vE '^(template|crashtest)$' | paste -sd,)
+          ./tg dev build --no-cache --only="$ids"
+          ./tg web --build --bundle="$(ls out/tinkerglass-*.zip)" --base="/${GITHUB_REPOSITORY#*/}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle
+          path: platform/out/tinkerglass-*.zip
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: platform/host/web/build
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4
