@@ -132,7 +132,7 @@ int main(void) {
     game_init(&g);
     const int want[G_MARKERS] = { 0, 1, 2, 3 };
     int card_w = 0, silent = 0;
-    const uint64_t test_us = strtoull(env_or("FPV_TESTCARD_MS", "8000"), NULL, 10) * 1000u;
+    const uint64_t test_us = strtoull(env_or("FPV_TESTCARD_MS", "30000"), NULL, 10) * 1000u;
     uint64_t first = 0, beat = 0;
     unsigned long frames = 0, seen = 0;
     write_status(status, "green", "Running", "Aim at a monster to shoot");
