@@ -111,6 +111,12 @@ void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h) {
     }
 }
 
+void game_draw_testcard(uint32_t *px, int w, int h) {
+    for (size_t i = 0; i < (size_t)w * (size_t)h; i++) px[i] = 0xFFC2255Cu;      /* magenta frame */
+    rect(px, w, h, 20, 20, w - 40, h - 40, 0xFF101418u);
+    rect(px, w, h, w / 4, h / 4, w / 2, h / 2, 0xFFFFD43Bu);                     /* yellow block */
+}
+
 void half_picture(const uint8_t *y, int w, int h, uint8_t *half, int *hw, int *hh) {
     int ow = w / 2, oh = h / 2;
     if (ow > G_HALF_STRIDE) ow = G_HALF_STRIDE;

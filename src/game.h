@@ -31,6 +31,8 @@ void game_init(game *g);
 void game_step(game *g, uint64_t now, const ar_tag *t, int n, float scale, int card_w, int card_h);
 /* straight-alpha BGRA (0xAARRGGBB), clears the card first */
 void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h);
+/* A small fixed picture shown first: tells whether the goggles show any card at all. */
+void game_draw_testcard(uint32_t *px, int w, int h);
 /* grey picture at half size into a stride-480 buffer the marker search can read safely */
 void half_picture(const uint8_t *y, int w, int h, uint8_t *half, int *hw, int *hh);
 #define G_HALF_STRIDE 480

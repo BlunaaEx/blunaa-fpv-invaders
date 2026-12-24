@@ -48,15 +48,24 @@ fail() { echo "FAIL program: $*"; cat run/game.log 2>/dev/null || true; exit 1; 
 n=0
 fresh() { n=$((n + 1)); mkdir -p "$B/s$n/root/display" "$B/s$n/run"; cd "$B/s$n"; }
 start() { FAKE_DRONE=$1 "$B/app" & APP_PID=$!; }
-await() { i=0; until eval "$1"; do i=$((i + 1)); [ $i -lt 100 ] || fail "timeout: $1"; sleep 0.1; done; }
+await() { i=0; until eval "$1"; do i=$((i + 1)); [ $i -lt 150 ] || fail "timeout: $1"; sleep 0.1; done; }
 stop() { "$B/app"; wait "$APP_PID" || fail "exit code after switch-off"; APP_PID=
          [ ! -e root/display/overlay ] && [ ! -e run/status ] || fail "left files behind"; }
+export FPV_TESTCARD_MS=300
 export TG_RUN_ROOT=root TG_RUN_DIR=run      # relative to the scenario directory
 
 fresh; start ""
 await 'test -s root/display/overlay && grep -q tone=green run/status'
 sleep 0.5; "$B/check_overlay" root/display/overlay 1440
 stop; echo "program: start, overlay, switch-off ok"
+
+fresh; FPV_TESTCARD_MS=3000; start ""
+await 'test -s root/display/overlay && grep -q "test card 640x360" run/game.log'
+sleep 0.5; "$B/check_overlay" root/display/overlay testcard
+await 'grep -q ", card 1440x1080" run/game.log'
+sleep 0.5; "$B/check_overlay" root/display/overlay 1440
+await 'grep -q "value=Running" run/status && grep -q "detail=Frames " run/status'
+stop; FPV_TESTCARD_MS=300; echo "program: test card first, then the game, counters reported ok"
 
 fresh; start marker
 await 'test -s root/display/overlay'
