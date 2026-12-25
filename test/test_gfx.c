@@ -108,8 +108,11 @@ int main(void) {
             assert(painted(a) > ART_ALIEN * ART_ALIEN / 6 && !a.px[0] && !a.px[ART_ALIEN * ART_ALIEN - 1]);
             assert(memcmp(a.px, art_alien(k, (f + 1) % ART_FRAMES).px, ART_ALIEN * ART_ALIEN * 4));
         }
-    const surface g = art_gun();
-    assert(painted(g) > ART_GUN_W * ART_GUN_H / 5 && !g.px[0] && g.px[300 * ART_GUN_W + ART_GUN_W / 2] >> 24 == 255);
+    for (int i = 0; i < ART_GUNS; i++) {
+        const surface g = art_gun(i);
+        assert(painted(g) > ART_GUN_W * ART_GUN_H / 5 && !g.px[0] && g.px[300 * ART_GUN_W + ART_GUN_W / 2] >> 24 == 255);
+        assert(!i || memcmp(g.px, art_gun(i - 1).px, ART_GUN_W * ART_GUN_H * 4));
+    }
     puts("drawing: blend, shapes, clipping, lettering, sprites and art ok");
     return 0;
 }

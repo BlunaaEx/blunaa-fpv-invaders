@@ -17,12 +17,26 @@
 #define G_BURST_US 500000u
 #define G_SPAWN_US 2000000u
 #define G_AWAY_US 8000000u           /* out of sight this long: gone */
-#define G_POINTS 100
+#define G_POINTS 100                /* per normal alien; heavier ones count 3 and 6 times */
+#define G_WEAPONS 3
+#define G_KINDS 5                    /* 0..2 normal, 3 brute, 4 overlord */
+#define G_BRUTE_HP 6
+#define G_LORD_HP 12
+#define G_BANNER_US 2500000u
+
+typedef struct {
+    const char *name;
+    int damage, mag;
+    unsigned from_kills;             /* unlocked after this many kills */
+    uint64_t shot_us, reload_us;
+    uint32_t colour;
+} g_weapon;
+extern const g_weapon G_ARMS[G_WEAPONS];
 
 typedef struct {
     float x, y, size;                /* centre and width on the card, px */
     uint64_t born, hit_at, died, away;
-    int hp;
+    int hp, max_hp, kind;
     bool used;
 } g_alien;
 
@@ -30,8 +44,9 @@ typedef struct {
     g_alien a[G_ALIENS];
     int target;                      /* alien under the crosshair, -1 none */
     uint64_t aim_since, shot_at, reload_at, next_spawn;
-    int ammo;
-    unsigned kills, shots, hits, spawned;
+    int ammo, weapon;
+    uint64_t unlocked_at;            /* when the last new weapon came, 0: none yet */
+    unsigned kills, score, shots, hits, spawned;
     uint32_t rng;
     bool tracking;
 } game;

@@ -22,8 +22,7 @@ assert "section 7(b)" in notice and "https://github.com/BlunaaEx" in notice, "at
 assert "`NOTICE`" in (root / "README.md").read_text(encoding="utf-8"), "README does not point to NOTICE"
 assert "NOTICE" in (root / "CONTRIBUTING.md").read_text(encoding="utf-8")
 for f in (root / "src").glob("*.[ch]"):
-    if not f.name.startswith("ar_tags"):
-        assert "SPDX-License-Identifier" in f.read_text(encoding="utf-8"), f"{f.name}: no SPDX line"
+    assert "SPDX-License-Identifier" in f.read_text(encoding="utf-8"), f"{f.name}: no SPDX line"
 flow = (root / ".github/workflows/build.yml").read_text(encoding="utf-8")
 # an official build offers no "Just try it" over an installed tinkerglass, only a permanent install
 assert "VITE_TG_SOURCE: preview" in flow, "published app must be built as preview"
@@ -36,4 +35,8 @@ pin = lambda t: re.findall(r"tinkerglass/\.github/workflows/mod-[a-z]+\.ya?ml@([
 assert 'tags: ["v*"]' in rel and "branches" not in rel and "pull_request" not in rel, "release must be tag-only"
 assert pin(rel) and pin(rel) == pin((root / ".github/workflows/modpack.yml").read_text(encoding="utf-8"))
 assert re.fullmatch(r"\d+\.\d+\.\d+", m["version"]), "release workflow needs a plain version"
+# mod and documents carry the same version
+papers = [tuple(map(int, x[1].split("."))) for f in (root / "docs").glob("STATUS_*.md")
+          if (x := re.search(r"_v([0-9.]+)\.md$", f.name))]
+assert ".".join(map(str, max(papers))) == m["version"], "newest status paper and mod differ in version"
 print("manifest: consistent")

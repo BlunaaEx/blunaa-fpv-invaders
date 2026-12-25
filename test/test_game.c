@@ -128,6 +128,70 @@ static void test_shoot(void) {
     assert(g.target == 0 && g.shots == 0);
 }
 
+/* kills unlock weapons, weapons bring heavier aliens, heavier ones are worth more */
+static void test_weapons(void) {
+    game g;
+    game_init(&g, 5);
+    g.next_spawn = UINT64_MAX;
+    uint64_t now = 1000000;
+    unsigned seen = 0;
+    for (int i = 0; i < 4000 && g.kills < 20; i++, now += STEP) {
+        if (!g.a[0].used)
+            g.a[0] = (g_alien){ .x = 720, .y = 540, .size = 200, .hp = G_HP, .max_hp = G_HP, .used = true };
+        game_step(&g, now, W, H);
+        assert(g.ammo >= 0 && g.ammo <= G_ARMS[g.weapon].mag);
+        assert(g.weapon == (g.kills >= 12 ? 2 : g.kills >= 5 ? 1 : 0));
+        seen |= 1u << g.weapon;
+        if (g.weapon && g.unlocked_at == now) assert(g.ammo == G_ARMS[g.weapon].mag && !g.reload_at);
+    }
+    assert(g.kills == 20 && seen == 7 && g.score == 20 * G_POINTS);
+
+    /* which aliens come: none heavy at first, brutes with the second weapon, overlords with the third */
+    for (int weapon = 0; weapon < G_WEAPONS; weapon++) {
+        unsigned kinds = 0;
+        game_init(&g, 2);
+        g.weapon = weapon;
+        now = 1000000;
+        game_step(&g, now, W, H);
+        for (int i = 0; i < 40; i++) {
+            now += G_SPAWN_US;
+            game_step(&g, now, W, H);
+            for (int k = 0; k < G_ALIENS; k++) {
+                const g_alien *a = &g.a[k];
+                if (!a->used) continue;
+                kinds |= 1u << a->kind;
+                assert(a->max_hp == (a->kind == 4 ? G_LORD_HP : a->kind == 3 ? G_BRUTE_HP : G_HP) && a->hp == a->max_hp);
+                g.a[k].used = false;
+            }
+        }
+        assert(kinds == (weapon == 0 ? 7u : weapon == 1 ? 15u : 31u));
+    }
+    /* a strong shot takes three and never leaves less than none; a brute scores three times */
+    one(&g, 720, 540, 200);
+    g.weapon = 2, g.ammo = 6, g.kills = 30;
+    g.a[0].kind = 3, g.a[0].hp = 4;
+    game_step(&g, 1000000, W, H);
+    game_step(&g, 1000000 + G_AIM_US, W, H);
+    assert(g.a[0].hp == 1);
+    game_step(&g, 1000000 + G_AIM_US + G_ARMS[2].shot_us, W, H);
+    assert(g.a[0].hp == 0 && g.a[0].died && g.score == 3 * G_POINTS);
+
+    /* every weapon with its shot, reload and banner stays inside the card, and they look different */
+    uint32_t *a = malloc((size_t)W * H * 4), *b = malloc((size_t)W * H * 4);
+    for (int weapon = 0; weapon < G_WEAPONS; weapon++) {
+        one(&g, 720, 540, 300);
+        g.a[0].kind = 4, g.a[0].max_hp = G_LORD_HP, g.a[0].hp = 7;
+        g.weapon = weapon, g.ammo = G_ARMS[weapon].mag, g.shots = 1, g.shot_at = 3000000, g.unlocked_at = 2500000;
+        game_canvas_reset();
+        game_draw(&g, 3000000, a, W, H);
+        assert(!weapon || memcmp(a, b, (size_t)W * H * 4));
+        memcpy(b, a, (size_t)W * H * 4);
+        g.reload_at = 3000000;
+        game_draw(&g, 3000000 + G_BANNER_US, a, W, H);
+    }
+    free(a), free(b);
+}
+
 static void save(const uint32_t *px) {
     FILE *f = fopen("frame.ppm", "wb");
     assert(f);
@@ -145,7 +209,7 @@ static void test_draw(void) {
     game g;
     one(&g, 400, 400, 200);
     g.tracking = true;
-    g.kills = 12, g.ammo = 5, g.shots = 1, g.shot_at = 2000000;
+    g.score = 1200, g.ammo = 5, g.shots = 1, g.shot_at = 2000000;
     g.a[1] = (g_alien){ .x = 1000, .y = 450, .size = 150, .hp = 1, .used = true };
     g.a[2] = (g_alien){ .x = -200, .y = 600, .size = 150, .hp = 3, .used = true };
     game_draw(&g, 2000000, px, W, H);
@@ -164,7 +228,7 @@ static void test_draw(void) {
     g.a[0] = (g_alien){ .x = -50, .y = 1100, .size = 900, .hp = 3, .used = true };
     g.a[1] = (g_alien){ .x = 1460, .y = -20, .size = 900, .hp = 3, .used = true, .died = 2000000 };
     g.a[2] = (g_alien){ .x = 700, .y = 5000, .size = 10, .born = 2000000, .hp = 3, .used = true };
-    g.kills = 4294967295u / G_POINTS;
+    g.score = 4294967295u;
     game_draw(&g, 2000000 + 100000, px, W, H);
     free(px);
 }
@@ -216,6 +280,7 @@ int main(void) {
     test_move();
     test_away();
     test_shoot();
+    test_weapons();
     test_draw();
     puts("game: spawn, camera motion, aim, shot, reload, HUD and clipping ok");
     return 0;

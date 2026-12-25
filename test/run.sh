@@ -1,6 +1,6 @@
 #!/bin/sh
 # Host tests (Linux, gcc or clang). TG = a tinkerglass checkout. Nothing here touches goggles.
-# Needs: python3, pdftoppm (poppler-utils). With node and TG's packages installed, mod.json is
+# Needs: python3. With node and TG's packages installed, mod.json is
 # also checked by tinkerglass's validator. COVERAGE=1 prints line coverage (gcc).
 set -eu
 TG=$(cd "${TG:?set TG to a tinkerglass checkout}" && pwd)
@@ -14,7 +14,7 @@ trap '[ -z "$APP_PID" ] || kill "$APP_PID" 2>/dev/null || true' EXIT
 cd "$B"
 mkdir obj
 obj() { $CC $F -c "$1" -o "obj/$2.o"; }
-for s in game gfx art track ar_tags main; do obj "$M/src/$s.c" "$s"; done
+for s in game gfx art sound track main; do obj "$M/src/$s.c" "$s"; done
 
 echo "== game"
 obj "$M/test/test_game.c" test_game
@@ -23,6 +23,10 @@ $CC $F obj/test_game.o obj/game.o obj/gfx.o obj/art.o -lm -o t_game && ./t_game
 echo "== drawing"
 obj "$M/test/test_gfx.c" test_gfx
 $CC $F obj/test_gfx.o obj/gfx.o obj/art.o -lm -o t_gfx && ./t_gfx
+
+echo "== sound"
+obj "$M/test/test_sound.c" test_sound
+$CC $F obj/test_sound.o -lm -lpthread -o t_sound && ./t_sound
 
 echo "== camera motion"
 obj "$M/test/test_track.c" test_track
@@ -49,7 +53,7 @@ $CC $F obj/test_mdc.o -ldl -o t_mdc && ./t_mdc "$B/full" "$B/partial" "$B/empty"
 
 echo "== program"
 obj "$M/test/fake_drone.c" fake_drone
-$CC $F obj/main.o obj/game.o obj/gfx.o obj/art.o obj/track.o obj/fake_drone.o -lm -o app
+$CC $F obj/main.o obj/game.o obj/gfx.o obj/art.o obj/sound.o obj/track.o obj/fake_drone.o -lm -lpthread -o app
 $CC $F "$M/test/check_overlay.c" -o check_overlay
 
 fail() { echo "FAIL program: $*"; cat run/game.log 2>/dev/null || true; exit 1; }
@@ -116,10 +120,7 @@ await 'grep -q "overlay in use" run/status 2>/dev/null'
 stop; kill $HOLDER 2>/dev/null || true; echo "program: overlay already in use reported ok"
 
 cd "$B"
-echo "== marker sheet (marker mode of 0.1.x, kept) and manifest"
-pdftoppm -gray -scale-to 296 -f 1 -l 4 "$M/docs/marker_A4.pdf" page
-obj "$M/test/test_marker_pdf.c" test_marker_pdf
-$CC $F obj/test_marker_pdf.o obj/ar_tags.o -lm -o t_pdf && ./t_pdf page*.pgm
+echo "== manifest"
 python3 "$M/test/test_manifest.py"
 if command -v node >/dev/null && [ -d "$TG/node_modules" ]; then
     (cd "$TG" && node --import tsx "$M/test/test_manifest.mts" "$TG" "$M")
@@ -135,7 +136,7 @@ fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
     echo "== line coverage"
-    for s in game:game gfx:gfx art:art track:track main:main; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in game:game gfx:gfx art:art sound:test_sound track:track main:main; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
     for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
 fi
 echo "ALL TESTS PASSED"

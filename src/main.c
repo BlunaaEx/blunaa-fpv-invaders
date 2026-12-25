@@ -20,6 +20,7 @@
 #include "bridge.h"
 #include "card_write.h"
 #include "game.h"
+#include "sound.h"
 #include "tg_contract.h"
 #include "tg_popup.h"
 #include "tg_status.h"
@@ -155,6 +156,7 @@ int main(void) {
     uint64_t first = 0, beat = 0, busy = 0, spent[3] = { 0, 0, 0 };
     unsigned long frames = 0, tracked = 0, beat_frames = 0;
     write_status(status, "green", "Running", "Aim at an alien to shoot");
+    sound_open(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"));
     while (!g_stop) {
         dframe_t f;
         const int r = drone_next(&f, 200);
@@ -196,7 +198,9 @@ int main(void) {
         else {
             g.tracking = known;
             game_move(&g, step, (float)SCREEN_H / (float)f.h * (float)shrink, w, h);
+            const unsigned shots = g.shots;
             game_step(&g, now, w, h);
+            if (g.shots != shots) sound_shot(g.weapon);
             game_draw(&g, now, px, w, h);
             drawn_at = now_us();
             card_write_tiles(card, px, game_changed());
@@ -224,6 +228,7 @@ int main(void) {
     }
     rc = 0;
 out:
+    sound_close();
     if (rc && !g_stop) {
         vlog("%s: %s", fail, why);
         write_status(status, "red", fail, why);
