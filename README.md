@@ -1,11 +1,11 @@
-# Blunaa - FPV Invaders 0.1.3 (alpha)
+# Blunaa - FPV Invaders 0.2.0 (alpha)
 
-AR monster hunt for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. **Not tested on goggles.**
+AR alien shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. **Not tested on goggles.**
 
 The workflow builds tinkerglass 0.4.0 with this mod and publishes its web app with GitHub Pages
 (Settings → Pages → Source: GitHub Actions). Source of the published app: tinkerglass tag `v0.4.0` plus this repository.
 
-Setup and risks: `docs/`. Markers: `docs/marker_A4.pdf`, **pages 1 to 4** (ids 0 to 3), printed at 100 %.
+Setup and risks: `docs/`.
 
 ## Install (try only, gone after a restart)
 1. Open the published app in Chrome or Edge, goggles on USB, **Connect**.
@@ -13,10 +13,13 @@ Setup and risks: `docs/`. Markers: `docs/marker_A4.pdf`, **pages 1 to 4** (ids 0
 3. **Just try it (until restart)**. Do not press Install.
 
 ## Play
-- Test card for 10 seconds, then the game.
-- Monsters appear only on the printed markers in the camera picture. No remote control needed; shooting is automatic when the crosshair rests on a monster.
-- Four boxes at the bottom (markers 0 to 3) turn green while the camera reads that marker.
-- **Download report** in the app (before restarting the goggles) includes the game's log: frames, markers, brightness.
+- Small test card for 3 seconds, then the game. No markers, no remote control.
+- Up to three aliens appear at random. Their place is kept by estimating the camera's movement from the picture, so they **can drift**; after flips or in dark or plain surroundings the place is lost.
+- Shooting is automatic when the crosshair rests on an alien. 8 shots, then it reloads by itself.
+- HUD: tracking light (green TRACK, red LOST), aliens, weapon and score, ammunition. Red marks at the edge point to aliens outside the picture.
+- **Download report** in the app (before restarting the goggles) includes the game's log: frames, tracked frames, time per frame.
+
+The marker mode of 0.1.3 is in the git history (commit "0.1.3: ...").
 
 ## Tests
     TG=<tinkerglass 0.4.0 checkout> ./test/run.sh
@@ -27,6 +30,6 @@ Needs gcc or clang, python3 and `pdftoppm`; with node and the checkout's package
 - AGPL-3.0-or-later (`LICENSE`)
 - `src/drone.c`, `src/mdc.c`, `src/mdc.h`: unchanged from tinkerglass `mods/screencast`, AGPL-3.0-or-later
 - `test/test_drone.c`: adapted from tinkerglass `mods/screencast/test/drone_test.c`, AGPL-3.0-or-later
-- `src/ar_tags.*`, `src/ar_codes.inc`: unchanged from [fr0gzero-Goggle](https://github.com/fr0gzero/fr0gzero-Goggle/tree/fr0g-ar), MIT (`LICENSE-MIT-hdzero`)
-- `docs/marker_A4.pdf`: from [fr0gOS](https://github.com/fr0gzero/fr0gOS) (GPL-3.0)
+- `src/ar_tags.*`, `src/ar_codes.inc` (not used since 0.2.0): unchanged from [fr0gzero-Goggle](https://github.com/fr0gzero/fr0gzero-Goggle/tree/fr0g-ar), MIT (`LICENSE-MIT-hdzero`)
+- `docs/marker_A4.pdf` (not used since 0.2.0): from [fr0gOS](https://github.com/fr0gzero/fr0gOS) (GPL-3.0)
 - Idea: fr0gOS Live AR by FR0GZERO. Not affiliated with fr0gzero, tinkerglass or DJI.

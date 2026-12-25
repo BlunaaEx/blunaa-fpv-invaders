@@ -4,7 +4,10 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "game.h"
+#include "ar_tags.h"
+#define G_MARKERS 4
+#define G_HALF_STRIDE 480
+#define G_HALF_H 300
 
 int main(int argc, char **argv) {
     const int want[G_MARKERS] = { 0, 1, 2, 3 };
