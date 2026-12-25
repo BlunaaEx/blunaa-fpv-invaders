@@ -44,6 +44,7 @@ jobs:
           mkdir mods/blunaa_fpv_invaders
           cp -r ../mod/mod.json ../mod/src mods/blunaa_fpv_invaders/
           ids=$(cd mods && ls | grep -vE '^(template|crashtest)$' | paste -sd,)
+          python3 ../mod/tools/patch_report.py host/core/src/report.ts
           ./tg dev build --no-cache --only="$ids"
           ./tg web --build --bundle="$(ls out/tinkerglass-*.zip)" --base="/${GITHUB_REPOSITORY#*/}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

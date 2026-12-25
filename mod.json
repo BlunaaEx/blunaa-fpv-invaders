@@ -2,8 +2,8 @@
   "schema": 3,
   "sdk": "^1.0.0",
   "id": "blunaa_fpv_invaders",
-  "name": "Blunaa - FPV Invaders v0.1.2",
-  "version": "0.1.2",
+  "name": "Blunaa - FPV Invaders v0.1.3",
+  "version": "0.1.3",
   "summary": "AR monster hunt over the drone's camera picture.",
   "description": "Monsters appear on printed AprilTag 36h11 markers (ids 0 to 3). Keep the crosshair on one to shoot. Visual only: nothing is sent to the drone. Experimental, not tested on hardware.",
   "authors": [
@@ -39,7 +39,7 @@
   },
   "menu": [
     {
-      "label": "Blunaa - FPV Invaders v0.1.2",
+      "label": "Blunaa - FPV Invaders v0.1.3",
       "subtitle": "AR monster hunt",
       "run": "fpv_invaders",
       "args": [],

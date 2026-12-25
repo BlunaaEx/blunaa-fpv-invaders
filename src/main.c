@@ -132,9 +132,11 @@ int main(void) {
     game_init(&g);
     const int want[G_MARKERS] = { 0, 1, 2, 3 };
     int card_w = 0, silent = 0;
-    const uint64_t test_us = strtoull(env_or("FPV_TESTCARD_MS", "30000"), NULL, 10) * 1000u;
+    const uint64_t test_us = strtoull(env_or("FPV_TESTCARD_MS", "10000"), NULL, 10) * 1000u;
     uint64_t first = 0, beat = 0;
     unsigned long frames = 0, seen = 0;
+    unsigned in_view = 0;                                 /* marker ids last logged, one bit each */
+    uint64_t view_logged = 0;
     write_status(status, "green", "Running", "Aim at a monster to shoot");
     while (!g_stop) {
         dframe_t f;
@@ -172,6 +174,13 @@ int main(void) {
         const int n = ar_tags_search(&small, exact ? &full : NULL, want, G_MARKERS, tags, G_MARKERS);
         const float scale = (float)SCREEN_H / (float)f.h * (exact ? 1.0f : 2.0f);
         seen += (unsigned long)n;
+        unsigned view = 0;
+        for (int i = 0; i < n; i++) if (tags[i].id >= 0 && tags[i].id < G_MARKERS) view |= 1u << tags[i].id;
+        if (view != in_view && now - view_logged >= 1000000u) {   /* at most once a second */
+            in_view = view, view_logged = now;
+            vlog("markers in view: %s%s%s%s%s", view ? "" : "none", view & 1 ? "0 " : "", view & 2 ? "1 " : "",
+                 view & 4 ? "2 " : "", view & 8 ? "3" : "");
+        }
         if (testing) game_draw_testcard(px, w, h);
         else {
             game_step(&g, now, tags, n, scale, w, h);
@@ -183,7 +192,10 @@ int main(void) {
             beat = now;
             char d[120];
             snprintf(d, sizeof d, "Frames %lu, markers seen %lu, hits %u", frames, seen, g.kills);
-            vlog("%s", d);
+            unsigned long light = 0;                        /* mean grey: 0 black .. 255 white */
+            for (int j = 0; j < hh; j++)
+                for (int i = 0; i < hw; i++) light += half[j * G_HALF_STRIDE + i];
+            vlog("%s, picture %dx%d, brightness %lu", d, f.w, f.h, hw && hh ? light / (unsigned long)(hw * hh) : 0);
             write_status(status, "green", "Running", d);
         }
     }

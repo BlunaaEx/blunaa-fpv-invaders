@@ -65,11 +65,13 @@ sleep 0.5; "$B/check_overlay" root/display/overlay testcard
 await 'grep -q ", card 1440x1080" run/game.log'
 sleep 0.5; "$B/check_overlay" root/display/overlay 1440
 await 'grep -q "value=Running" run/status && grep -q "detail=Frames " run/status'
+grep -q "picture 720x540, brightness 110" run/game.log || fail "heartbeat line"
 stop; FPV_TESTCARD_MS=300; echo "program: test card first, then the game, counters reported ok"
 
 fresh; start marker
 await 'test -s root/display/overlay'
 sleep 3; "$B/check_overlay" root/display/overlay 1440 kills
+grep -q "markers in view: 2" run/game.log || fail "marker not logged"
 stop; echo "program: marker in the picture is shot and counted ok"
 
 fresh; start resize
@@ -107,8 +109,14 @@ $CC $F obj/test_marker_pdf.o obj/ar_tags.o -lm -o t_pdf && ./t_pdf page*.pgm
 python3 "$M/test/test_manifest.py"
 if command -v node >/dev/null && [ -d "$TG/node_modules" ]; then
     (cd "$TG" && node --import tsx "$M/test/test_manifest.mts" "$TG" "$M")
+    T="$TG/host/core/src/report.blunaa_test.ts"      # a copy beside the original, for its imports
+    cp "$TG/host/core/src/report.ts" "$T"
+    python3 "$M/tools/patch_report.py" "$T"
+    rc=0; (cd "$TG" && node --import tsx "$M/test/test_report.mts" "$T") || rc=$?
+    rm -f "$T"
+    [ $rc = 0 ] || exit 1
 else
-    echo "manifest: tinkerglass validator SKIPPED (no node or no packages in TG)"
+    echo "manifest: tinkerglass validator and report test SKIPPED (no node or no packages in TG)"
 fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
