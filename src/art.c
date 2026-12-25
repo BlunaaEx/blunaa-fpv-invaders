@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 static uint32_t aliens[ART_KINDS][ART_FRAMES][ART_ALIEN * ART_ALIEN];
-static uint32_t gun[ART_GUN_W * ART_GUN_H];
+static uint32_t gun[ART_GUNS][ART_GUN_W * ART_GUN_H];
 
 #define P(x, y) ((pt){ (x), (y) })
 #define POLY(s, c0, c1, ...) do { const pt v_[] = { __VA_ARGS__ }; gfx_poly(s, v_, (int)(sizeof v_ / sizeof *v_), c0, c1); } while (0)
@@ -97,6 +97,101 @@ static void watcher(surface s, float w, int frame) {
     for (int i = 0; i < 3; i++) gfx_ellipse(s, 108 + (float)i * 20, 192, 4, 4, 0xFF4ADE80u, 0xFF4ADE80u);
 }
 
+/* a heavy armoured crab: claws open and close, thick shell */
+static void brute(surface s, float w) {
+    const float snap = (sinf(w) + 1) * 9, bob = sinf(w) * 3;
+    gfx_glow(s, 128, 132, 124, 0x45F97316u);
+    for (int side = -1; side <= 1; side += 2) {
+        const float d = (float)side;
+        for (int k = 0; k < 3; k++) {
+            const float lift = sinf(w + (float)k * 2 + d) * 7;
+            const pt knee = P(128 + d * (84 + (float)k * 6), 146 + (float)k * 20 - lift);
+            gfx_line(s, P(128 + d * 46, 140 + (float)k * 12), knee, 10, 7, 0xFF7C2D12u);
+            gfx_line(s, knee, P(128 + d * (92 + (float)k * 4), 194 + (float)k * 16), 7, 2, 0xFFEA580Cu);
+        }
+        gfx_line(s, P(128 + d * 52, 108), P(128 + d * 88, 72 + bob), 15, 12, 0xFF9A3412u);
+        POLY(s, 0xFFFDBA74u, 0xFFC2410Cu, P(128 + d * 76, 78), P(128 + d * (88 - snap), 24), P(128 + d * 108, 40),
+             P(128 + d * 118, 80));
+        POLY(s, 0xFFFB923Cu, 0xFF9A3412u, P(128 + d * 108, 76), P(128 + d * (108 + snap), 26), P(128 + d * 126, 52),
+             P(128 + d * 124, 92));
+    }
+    POLY(s, 0xFFFB923Cu, 0xFF431407u, P(70, 98), P(104, 72), P(152, 72), P(186, 98), P(194, 146), P(160, 186), P(96, 186),
+         P(62, 146));
+    POLY(s, 0xFFFED7AAu, 0xFFEA580Cu, P(104, 78), P(152, 78), P(166, 102), P(128, 114), P(90, 102));
+    for (int k = 0; k < 3; k++) gfx_line(s, P(84 + (float)k * 5, 150 + (float)k * 11), P(172 - (float)k * 5, 150 + (float)k * 11),
+                                         3, 3, 0xFF431407u);
+    for (int i = 0; i < 4; i++) eye(s, 92 + (float)i * 24, 124 + (i == 1 || i == 2 ? 6.0f : 0), 10, 0xFFFDE047u, sinf(w) * 2);
+}
+
+/* the biggest: a crowned machine with orbiting shards and a burning core */
+static void overlord(surface s, float w, int frame) {
+    const float turn = (float)frame / ART_FRAMES / 6;
+    gfx_glow(s, 128, 128, 127, 0x70E11D48u);
+    for (int i = 0; i < 6; i++) {
+        const float a = ((float)i / 6 + turn) * 6.2831853f, c = cosf(a), n = sinf(a);
+        POLY(s, 0xFFFDA4AFu, 0xFF9F1239u, P(128 + c * 96, 128 + n * 96), P(128 + c * 108 - n * 10, 128 + n * 108 + c * 10),
+             P(128 + c * 124, 128 + n * 124), P(128 + c * 108 + n * 10, 128 + n * 108 - c * 10));
+    }
+    gfx_arc(s, 128, 128, 88, 5, turn * 6, turn * 6 + .7f, 0xC0FB7185u);
+    POLY(s, 0xFFFDE68Au, 0xFFB45309u, P(70, 86), P(62, 28), P(98, 60), P(128, 14), P(158, 60), P(194, 28), P(186, 86));
+    POLY(s, 0xFF475569u, 0xFF020617u, P(64, 84), P(192, 84), P(204, 142), P(166, 200), P(128, 222), P(90, 200), P(52, 142));
+    POLY(s, 0xFF64748Bu, 0xFF1E293Bu, P(76, 92), P(180, 92), P(166, 112), P(128, 104), P(90, 112));
+    for (int side = -1; side <= 1; side += 2) {
+        const float d = (float)side;
+        eye(s, 128 + d * 36, 124, 17, 0xFFEF4444u, -d * 3);
+        gfx_line(s, P(128 + d * 66, 132), P(128 + d * 36, 186), 3, 3, 0xFFF43F5Eu);
+    }
+    const float heat = 15 + sinf(w) * 5;
+    gfx_glow(s, 128, 170, heat * 2.6f, 0xE0F97316u);
+    gfx_ellipse(s, 128, 170, heat, heat, 0xFFFEF9C3u, 0xFFF97316u);
+}
+
+/* two barrels side by side */
+static void twin(surface s) {
+    const float c = ART_GUN_W / 2.0f;
+    for (int side = -1; side <= 1; side += 2) {
+        const float d = (float)side, x = c + d * 54;
+        POLY(s, 0xFFCBD5E1u, 0xFF334155u, P(x - 18, 28), P(x + 18, 28), P(x + 36, 230), P(x - 36, 230));
+        POLY(s, 0xFF0F172Au, 0xFF1E293Bu, P(x - 7, 40), P(x + 7, 40), P(x + 15, 222), P(x - 15, 222));
+        for (int k = 0; k < 6; k++) {
+            const float y = 56 + (float)k * 28;
+            gfx_glow(s, x, y, 20, 0x803DFFA2u);
+            gfx_line(s, P(x - 9 - (float)k, y), P(x + 9 + (float)k, y), 3.5f, 3.5f, 0xFF86EFACu);
+        }
+        gfx_ellipse(s, x, 30, 18, 11, 0xFF0F172Au, 0xFF334155u);
+        gfx_ellipse(s, x, 30, 8, 5, 0xFFDCFCE7u, 0xFF16A34Au);
+        POLY(s, 0xFF334155u, 0xFF0B1120u, P(c + d * 92, 200), P(c + d * 210, 256), P(c + d * 250, 380), P(c + d * 92, 380));
+        gfx_line(s, P(c + d * 94, 202), P(c + d * 208, 257), 2, 2, 0xFF3DFFA2u);
+        for (int k = 0; k < 3; k++)
+            gfx_line(s, P(c + d * 130, 290 + (float)k * 28), P(c + d * 210, 306 + (float)k * 28), 6, 6, 0xFF020617u);
+    }
+    POLY(s, 0xFF64748Bu, 0xFF1E293Bu, P(c - 110, 208), P(c + 110, 208), P(c + 140, 380), P(c - 140, 380));
+    POLY(s, 0xFF94A3B8u, 0xFF475569u, P(c - 80, 220), P(c + 80, 220), P(c + 66, 282), P(c - 66, 282));
+    gfx_ellipse(s, c, 320, 34, 34, 0xFF0F172Au, 0xFF020617u);
+    gfx_arc(s, c, 320, 34, 5, 0, 1, 0xFF3DFFA2u);
+}
+
+/* a wide cannon with a charged orb in the muzzle */
+static void nova(surface s) {
+    const float c = ART_GUN_W / 2.0f;
+    for (int side = -1; side <= 1; side += 2) {
+        const float d = (float)side;
+        POLY(s, 0xFFF1F5F9u, 0xFF64748Bu, P(c + d * 46, 18), P(c + d * 84, 40), P(c + d * 108, 214), P(c + d * 74, 214));
+        POLY(s, 0xFF3B0764u, 0xFF12031Fu, P(c + d * 112, 150), P(c + d * 238, 270), P(c + d * 268, 380), P(c + d * 112, 380));
+        gfx_line(s, P(c + d * 114, 152), P(c + d * 236, 270), 2.5f, 2.5f, 0xFFFF7BE5u);
+        for (int k = 0; k < 3; k++)
+            gfx_ellipse(s, c + d * (156 + (float)k * 22), 300 + (float)k * 24, 11, 11, 0xFFF5D0FEu, 0xFFA21CAFu);
+    }
+    POLY(s, 0xFF581C87u, 0xFF1E0533u, P(c - 48, 40), P(c + 48, 40), P(c + 80, 222), P(c - 80, 222));
+    for (int k = 0; k < 4; k++) gfx_arc(s, c, 96 + (float)k * 34, 50 + (float)k * 9, 7, .08f, .42f, 0xFFE879F9u);
+    gfx_glow(s, c, 46, 74, 0xF0FF7BE5u);
+    gfx_ellipse(s, c, 46, 30, 30, 0xFFFFFFFFu, 0xFFC026D3u);
+    POLY(s, 0xFF64748Bu, 0xFF1E293Bu, P(c - 118, 206), P(c + 118, 206), P(c + 152, 380), P(c - 152, 380));
+    POLY(s, 0xFF94A3B8u, 0xFF475569u, P(c - 84, 220), P(c + 84, 220), P(c + 96, 278), P(c - 96, 278));
+    for (int k = 0; k < 5; k++)
+        gfx_line(s, P(c - 60 + (float)k * 30, 232), P(c - 66 + (float)k * 33, 266), 7, 7, 0xFF3B0764u);
+}
+
 /* first-person blaster, pointing up at the crosshair */
 static void blaster(surface s) {
     const float c = ART_GUN_W / 2.0f;
@@ -143,9 +238,13 @@ void art_prepare(void) {
         jelly(art_alien(0, f), w);
         stinger(art_alien(1, f), w);
         watcher(art_alien(2, f), w, f);
+        brute(art_alien(3, f), w);
+        overlord(art_alien(4, f), w, f);
     }
-    blaster(art_gun());
+    blaster(art_gun(0));
+    twin(art_gun(1));
+    nova(art_gun(2));
 }
 
 surface art_alien(int kind, int frame) { return (surface){ aliens[kind][frame], ART_ALIEN, ART_ALIEN, NULL }; }
-surface art_gun(void) { return (surface){ gun, ART_GUN_W, ART_GUN_H, NULL }; }
+surface art_gun(int which) { return (surface){ gun[which], ART_GUN_W, ART_GUN_H, NULL }; }
