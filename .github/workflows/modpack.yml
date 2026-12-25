@@ -1,0 +1,12 @@
+name: Official mod build (tinkerglass main)
+# Builds the release archive with tinkerglass's own reusable workflow; publishes nothing.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-build.yaml@965db8e0f1bdfcf77db052e134f747b8fa7cbd3c
