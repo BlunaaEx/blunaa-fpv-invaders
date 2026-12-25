@@ -17,6 +17,10 @@ for log in m["home"]["logs"]:
 assert m["license"] == "AGPL-3.0-or-later"
 assert m["version"] in (root / "README.md").read_text(encoding="utf-8"), "README names another version"
 assert (root / "LICENSE").read_text(encoding="utf-8").lstrip().startswith("GNU AFFERO GENERAL PUBLIC LICENSE")
+notice = (root / "NOTICE").read_text(encoding="utf-8")
+assert "section 7(b)" in notice and "https://github.com/BlunaaEx" in notice, "attribution term missing"
+assert "`NOTICE`" in (root / "README.md").read_text(encoding="utf-8"), "README does not point to NOTICE"
+assert "NOTICE" in (root / "CONTRIBUTING.md").read_text(encoding="utf-8")
 for f in (root / "src").glob("*.[ch]"):
     if not f.name.startswith("ar_tags"):
         assert "SPDX-License-Identifier" in f.read_text(encoding="utf-8"), f"{f.name}: no SPDX line"
