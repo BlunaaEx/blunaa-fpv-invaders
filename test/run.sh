@@ -14,11 +14,15 @@ trap '[ -z "$APP_PID" ] || kill "$APP_PID" 2>/dev/null || true' EXIT
 cd "$B"
 mkdir obj
 obj() { $CC $F -c "$1" -o "obj/$2.o"; }
-for s in game ar_tags main; do obj "$M/src/$s.c" "$s"; done
+for s in game track ar_tags main; do obj "$M/src/$s.c" "$s"; done
 
-echo "== game and markers"
+echo "== game"
 obj "$M/test/test_game.c" test_game
-$CC $F obj/test_game.o obj/game.o obj/ar_tags.o -lm -o t_game && ./t_game
+$CC $F obj/test_game.o obj/game.o -lm -o t_game && ./t_game
+
+echo "== camera motion"
+obj "$M/test/test_track.c" test_track
+$CC $F obj/test_track.o obj/track.o -lm -o t_track && ./t_track
 
 echo "== camera source"
 obj "$M/test/test_drone.c" test_drone
@@ -41,7 +45,7 @@ $CC $F obj/test_mdc.o -ldl -o t_mdc && ./t_mdc "$B/full" "$B/partial" "$B/empty"
 
 echo "== program"
 obj "$M/test/fake_drone.c" fake_drone
-$CC $F obj/main.o obj/game.o obj/ar_tags.o obj/fake_drone.o -lm -o app
+$CC $F obj/main.o obj/game.o obj/track.o obj/fake_drone.o -lm -o app
 $CC $F "$M/test/check_overlay.c" -o check_overlay
 
 fail() { echo "FAIL program: $*"; cat run/game.log 2>/dev/null || true; exit 1; }
@@ -68,11 +72,13 @@ await 'grep -q "value=Running" run/status && grep -q "detail=Frames " run/status
 grep -q "picture 720x540, brightness 110" run/game.log || fail "heartbeat line"
 stop; FPV_TESTCARD_MS=300; echo "program: test card first, then the game, counters reported ok"
 
-fresh; start marker
+fresh; start pan
 await 'test -s root/display/overlay'
-sleep 3; "$B/check_overlay" root/display/overlay 1440 kills
-grep -q "markers in view: 2" run/game.log || fail "marker not logged"
-stop; echo "program: marker in the picture is shot and counted ok"
+await 'grep -q "aliens [1-9]" run/status'
+"$B/check_overlay" root/display/overlay 1440 tracked
+grep -q "tracked [1-9]" run/status || fail "nothing tracked"
+grep -q "ms per frame" run/game.log || fail "no timing"
+stop; echo "program: moving picture is followed, aliens appear ok"
 
 fresh; start resize
 await 'test -s root/display/overlay && grep -q "frame 960x540, card 1920x1080" run/game.log'
@@ -102,7 +108,7 @@ await 'grep -q "overlay in use" run/status 2>/dev/null'
 stop; kill $HOLDER 2>/dev/null || true; echo "program: overlay already in use reported ok"
 
 cd "$B"
-echo "== marker sheet and manifest"
+echo "== marker sheet (marker mode of 0.1.x, kept) and manifest"
 pdftoppm -gray -scale-to 296 -f 1 -l 4 "$M/docs/marker_A4.pdf" page
 obj "$M/test/test_marker_pdf.c" test_marker_pdf
 $CC $F obj/test_marker_pdf.o obj/ar_tags.o -lm -o t_pdf && ./t_pdf page*.pgm
@@ -121,7 +127,7 @@ fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
     echo "== line coverage"
-    for s in game:game ar_tags:ar_tags main:main; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in game:game track:track main:main; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
     for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
 fi
 echo "ALL TESTS PASSED"

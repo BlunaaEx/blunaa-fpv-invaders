@@ -1,55 +1,171 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* Host test: synthetic marker pictures through search, game and renderer. */
+/* Host test: spawning, following the camera, aiming, ammunition and the renderer. */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "game.h"
-#include "marker.h"
 
-static int look(const uint8_t *img, ar_tag *out) {
-    static uint8_t half[G_HALF_STRIDE * G_HALF_H];
-    const int want[G_MARKERS] = { 0, 1, 2, 3 };
-    int hw, hh;
-    half_picture(img, W, H, half, &hw, &hh);
-    const ar_img small = { half, hw, hh, G_HALF_STRIDE }, full = { img, W, H, W };
-    return ar_tags_search(&small, &full, want, G_MARKERS, out, G_MARKERS);
+#define W 1440
+#define H 1080
+#define STEP 33000u
+
+
+static int count(const game *g) {
+    int n = 0;
+    for (int i = 0; i < G_ALIENS; i++) n += g->a[i].used && !g->a[i].died;
+    return n;
 }
 
-/* half_picture: 2x2 average, and a source too large for the buffer is cut, not overrun */
-static void test_half(void) {
-    static uint8_t half[G_HALF_STRIDE * G_HALF_H];
-    uint8_t tiny[4 * 4] = { 0, 4, 100, 100, 8, 12, 100, 100, 1, 1, 255, 255, 1, 1, 255, 255 };
-    int hw, hh;
-    half_picture(tiny, 4, 4, half, &hw, &hh);
-    assert(hw == 2 && hh == 2 && half[0] == 6 && half[1] == 100);
-    assert(half[G_HALF_STRIDE] == 1 && half[G_HALF_STRIDE + 1] == 255);
-    uint8_t *big = calloc(1280, 720);
-    half_picture(big, 1280, 720, half, &hw, &hh);
-    assert(hw == G_HALF_STRIDE && hh == G_HALF_H);
-    free(big);
-}
-
-static ar_tag square(int id, float cx, float cy, float s) {
-    return (ar_tag){ .id = id, .u = { cx - s / 2, cx + s / 2, cx + s / 2, cx - s / 2 },
-                     .v = { cy - s / 2, cy - s / 2, cy + s / 2, cy + s / 2 } };
-}
-
-/* unknown ids are ignored; of two monsters under the crosshair the larger one is the target;
- * looking away resets the aim time */
-static void test_target(void) {
+static void test_spawn(void) {
     game g;
-    game_init(&g);
-    ar_tag bad[2] = { square(-1, 360, 270, 80), square(G_MARKERS, 360, 270, 80) };
-    game_step(&g, 1000, bad, 2, 2.0f, 1440, 1080);
-    for (int i = 0; i < G_MARKERS; i++) assert(!g.m[i].placed);
-    ar_tag two[2] = { square(0, 360, 270, 60), square(1, 360, 270, 120) };
-    game_step(&g, 2000, two, 2, 2.0f, 1440, 1080);
+    game_init(&g, 0);
+    assert(g.ammo == G_MAG && g.target == -1 && g.rng == 1);
+    game_init(&g, 7);
+    uint64_t now = 1000000;
+    game_step(&g, now, W, H);
+    assert(count(&g) == 0);                                  /* a moment of peace first */
+    for (int i = 0; i < 400; i++, now += STEP) {
+        game_step(&g, now, W, H);
+        assert(count(&g) <= G_LIVE);
+    }
+    assert(count(&g) == G_LIVE && g.spawned == G_LIVE && g.shots == 0);
+    for (int i = 0; i < G_ALIENS; i++) {
+        const g_alien *a = &g.a[i];
+        if (!a->used) continue;
+        assert(a->x > 0 && a->x < W && a->y > 0 && a->y < H && a->size >= 0.14f * H && a->size <= 0.24f * H);
+        assert(fabsf(a->x - W / 2) >= a->size || fabsf(a->y - H / 2) >= a->size);
+    }
+    /* the same seed gives the same game, another seed another one */
+    game a, b;
+    game_init(&a, 3), game_init(&b, 4);
+    game_step(&a, 1, W, H), game_step(&b, 1, W, H);
+    game_step(&a, G_SPAWN_US, W, H), game_step(&b, G_SPAWN_US, W, H);
+    assert(a.a[0].used && b.a[0].used && (a.a[0].x != b.a[0].x || a.a[0].y != b.a[0].y));
+}
+
+static void one(game *g, float x, float y, float size) {
+    game_init(g, 1);
+    g->next_spawn = UINT64_MAX;
+    g->a[0] = (g_alien){ .x = x, .y = y, .size = size, .hp = G_HP, .used = true };
+}
+
+static void test_move(void) {
+    game g;
+    one(&g, 720 + 100, 540, 120);
+    game_move(&g, (motion){ 1, 0, 3, -2 }, 4, W, H);        /* shift, in tracker px */
+    assert(g.a[0].x == 832 && g.a[0].y == 532 && g.a[0].size == 120);
+    one(&g, 720 + 100, 540, 120);
+    game_move(&g, (motion){ 0, 1, 0, 0 }, 4, W, H);         /* a quarter turn about the centre */
+    assert(fabsf(g.a[0].x - 720) < .01f && fabsf(g.a[0].y - 640) < .01f);
+    game_move(&g, (motion){ 2, 0, 0, 0 }, 4, W, H);         /* closer: farther out and bigger */
+    assert(fabsf(g.a[0].y - 740) < .01f && fabsf(g.a[0].size - 240) < .01f);
+    for (int i = 0; i < 9; i++) game_move(&g, (motion){ 2, 0, 0, 0 }, 4, W, H);
+    assert(g.a[0].size == H);
+    for (int i = 0; i < 9; i++) game_move(&g, (motion){ .25f, 0, 0, 0 }, 4, W, H);
+    assert(g.a[0].size == 36);
+}
+
+static void test_away(void) {
+    game g;
+    one(&g, -100, 500, 100);
+    uint64_t now = 1000;
+    game_step(&g, now, W, H);
+    game_step(&g, now + G_AWAY_US - 1, W, H);
+    assert(g.a[0].used);                                     /* it waits outside the picture */
+    g.a[0].x = 300;
+    game_step(&g, now + G_AWAY_US, W, H);
+    g.a[0].x = -100;
+    game_step(&g, now + G_AWAY_US + 1, W, H);
+    game_step(&g, now + 2 * G_AWAY_US, W, H);
+    assert(g.a[0].used);                                     /* coming back restarted the clock */
+    game_step(&g, now + 2 * G_AWAY_US + 1, W, H);
+    assert(!g.a[0].used);
+    one(&g, 4000, 500, 100);
+    game_step(&g, now, W, H);
+    assert(!g.a[0].used);                                    /* far too far */
+}
+
+static void test_shoot(void) {
+    game g;
+    one(&g, 720, 540, 200);
+    uint64_t now = 1000000;
+    game_step(&g, now, W, H);
+    assert(g.target == 0 && g.shots == 0);
+    game_step(&g, now + G_AIM_US - 1, W, H);
+    assert(g.shots == 0);
+    now += G_AIM_US;
+    game_step(&g, now, W, H);
+    assert(g.shots == 1 && g.ammo == G_MAG - 1 && g.a[0].hp == G_HP - 1);
+    game_step(&g, now + G_SHOT_US - 1, W, H);
+    assert(g.shots == 1);
+    for (int i = 1; i < G_HP; i++) game_step(&g, now + (uint64_t)i * G_SHOT_US, W, H);
+    assert(g.kills == 1 && g.hits == G_HP && g.a[0].used && g.a[0].died);
+    game_step(&g, g.a[0].died + G_BURST_US, W, H);
+    assert(!g.a[0].used && g.target == -1);
+
+    /* the magazine empties, then reloads by itself; no shot meanwhile */
+    one(&g, 720, 540, 200);
+    g.a[0].hp = 100;
+    for (now = 1000000; !g.reload_at; now += STEP) game_step(&g, now, W, H);
+    assert(g.ammo == 0 && g.shots == G_MAG);
+    const uint64_t empty = g.reload_at;
+    game_step(&g, empty + G_RELOAD_US - 1, W, H);
+    assert(g.ammo == 0 && g.shots == G_MAG);
+    game_step(&g, empty + G_RELOAD_US, W, H);
+    assert(!g.reload_at && g.shots == G_MAG + 1 && g.ammo == G_MAG - 1);
+
+    /* a growing alien cannot be hit; of two under the crosshair the larger one is aimed at */
+    one(&g, 720, 540, 100);
+    g.a[1] = (g_alien){ .x = 720, .y = 540, .size = 200, .hp = G_HP, .used = true };
+    g.a[2] = (g_alien){ .x = 720, .y = 540, .size = 400, .born = 5000000, .hp = G_HP, .used = true };
+    game_step(&g, 5000000, W, H);
     assert(g.target == 1);
-    ar_tag away = square(1, 50, 50, 60);
-    game_step(&g, 2000 + G_AIM_US - 1, &away, 1, 2.0f, 1440, 1080);
-    assert(g.target == 0 && g.m[1].hp == G_HP && g.m[0].hp == G_HP);
+    g.a[1].x = 100;
+    game_step(&g, 5000000 + STEP, W, H);
+    assert(g.target == 0 && g.shots == 0);
+}
+
+static void save(const uint32_t *px) {
+    FILE *f = fopen("frame.ppm", "wb");
+    assert(f);
+    fprintf(f, "P6 %d %d 255\n", W, H);
+    for (int i = 0; i < W * H; i++) {
+        unsigned char c[3] = { px[i] >> 16, px[i] >> 8, px[i] };
+        if (!(px[i] >> 24)) c[0] = c[1] = c[2] = 110;
+        fwrite(c, 1, 3, f);
+    }
+    fclose(f);
+}
+
+static void test_draw(void) {
+    uint32_t *px = malloc((size_t)W * H * 4);
+    game g;
+    one(&g, 400, 400, 200);
+    g.tracking = true;
+    g.kills = 12, g.ammo = 5, g.shots = 1, g.shot_at = 2000000;
+    g.a[1] = (g_alien){ .x = 1000, .y = 450, .size = 150, .hp = 1, .used = true };
+    g.a[2] = (g_alien){ .x = -200, .y = 600, .size = 150, .hp = 3, .used = true };
+    game_draw(&g, 2000000, px, W, H);
+    save(px);
+    assert(px[58 * W + 60] == 0xFF2F9E44u);                                   /* tracking light */
+    assert(px[600 * W + 2] == 0xFFE03131u);                                   /* arrow to the alien outside */
+    assert(px[(H - 80) * W + W - 360 + 24 + 4] == 0xFFFFD43Bu);               /* first round left */
+    assert(px[(H - 80) * W + W - 360 + 24 + 7 * 35 + 4] == 0xFF495057u);      /* eighth round gone */
+    g.tracking = false, g.reload_at = 2000000, g.ammo = 0;
+    game_draw(&g, 2000000 + G_RELOAD_US / 2, px, W, H);
+    assert(px[58 * W + 60] == 0xFFE03131u);
+    assert(px[(H - 90) * W + W - 360 + 30] == 0xFFFFD43Bu);                   /* reload bar, half full */
+    assert(px[(H - 90) * W + W - 360 + 290] == 0xFF495057u);
+    game_draw(&g, 2000000 + 9 * G_RELOAD_US, px, W, H);                       /* late: bar stays inside */
+    /* growing, dying, partly or wholly outside: nothing is written beyond the card */
+    g.a[0] = (g_alien){ .x = -50, .y = 1100, .size = 900, .hp = 3, .used = true };
+    g.a[1] = (g_alien){ .x = 1460, .y = -20, .size = 900, .hp = 3, .used = true, .died = 2000000 };
+    g.a[2] = (g_alien){ .x = 700, .y = 5000, .size = 10, .born = 2000000, .hp = 3, .used = true };
+    g.kills = 4294967295u / G_POINTS;
+    game_draw(&g, 2000000 + 100000, px, W, H);
+    free(px);
 }
 
 static void test_testcard(void) {
@@ -61,59 +177,11 @@ static void test_testcard(void) {
 
 int main(void) {
     test_testcard();
-    test_half();
-    test_target();
-    uint8_t *img = malloc(W * H);
-    ar_tag t[G_MARKERS];
-    int checked = 0;
-    for (int id = 0; id < 4; id++)
-        for (int size = 40; size <= 200; size += 40)
-            for (int turn = 0; turn < 6; turn++) {
-                memset(img, 110, W * H);
-                marker(img, id, 360, 270, (float)size, (float)turn * 1.05f);
-                int n = look(img, t);
-                if (n != 1 || t[0].id != id) { printf("FAIL id %d size %d turn %d: n=%d\n", id, size, turn, n); return 1; }
-                float x = 0, y = 0;
-                for (int c = 0; c < 4; c++) x += t[0].u[c] / 4, y += t[0].v[c] / 4;
-                assert(fabsf(x - 360) < 1.5f && fabsf(y - 270) < 1.5f);
-                checked++;
-            }
-    printf("markers: %d pictures read correctly\n", checked);
-    memset(img, 110, W * H);
-    assert(look(img, t) == 0);
-    for (int i = 0; i < W * H; i++) img[i] = (uint8_t)(rand() & 255);
-    assert(look(img, t) == 0);
-    puts("markers: none found in empty and noise pictures");
-
-    game g;
-    game_init(&g);
-    memset(img, 110, W * H);
-    marker(img, 2, 360, 270, 80, 0);
-    assert(look(img, t) == 1);
-    uint64_t now = 1000000;
-    for (int i = 0; i < 40; i++, now += 33000) game_step(&g, now, t, 1, 2.0f, 1440, 1080);
-    assert(g.kills == 1 && g.m[2].hp == 0);
-    now += G_RESPAWN_US;
-    game_step(&g, now, t, 1, 2.0f, 1440, 1080);
-    assert(g.m[2].hp == G_HP);
-    uint32_t *px = malloc(1440 * 1080 * 4);
-    game_draw(&g, now, px, 1440, 1080);
-    FILE *f = fopen("frame.ppm", "wb");
-    fprintf(f, "P6 1440 1080 255\n");
-    for (int i = 0; i < 1440 * 1080; i++) {
-        unsigned char c[3] = { px[i] >> 16, px[i] >> 8, px[i] };
-        if (!(px[i] >> 24)) c[0] = c[1] = c[2] = 110;
-        fwrite(c, 1, 3, f);
-    }
-    fclose(f);
-    game_step(&g, now + G_HOLD_US + 1, t, 0, 2.0f, 1440, 1080);
-    assert(g.target == -1);
-    /* monsters partly off the card must not write outside it */
-    g.m[0] = (g_monster){ .x = -50, .y = 1100, .size = 900, .seen = now, .hp = 3, .placed = true };
-    g.m[1] = (g_monster){ .x = 1460, .y = -20, .size = 900, .seen = now, .hp = 3, .placed = true };
-    g.kills = 4294967295u;
-    game_draw(&g, now, px, 1440, 1080);
-    puts("game: aim, shot, respawn, loss and clipping ok");
-    free(px), free(img);
+    test_spawn();
+    test_move();
+    test_away();
+    test_shoot();
+    test_draw();
+    puts("game: spawn, camera motion, aim, shot, reload, HUD and clipping ok");
     return 0;
 }

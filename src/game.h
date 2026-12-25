@@ -4,37 +4,44 @@
 #define FPV_INVADERS_GAME_H
 #include <stdbool.h>
 #include <stdint.h>
-#include "ar_tags.h"
+#include "track.h"
 
-#define G_MARKERS 4                  /* AprilTag 36h11, ids 0..3 */
-#define G_HOLD_US 300000u            /* a monster stays this long after its marker was last read */
-#define G_AIM_US 300000u             /* crosshair this long on a monster = one shot */
+#define G_ALIENS 6                   /* slots; at most G_LIVE are alive at once */
+#define G_LIVE 3
 #define G_HP 3
-#define G_RESPAWN_US 3000000u
+#define G_MAG 8
+#define G_GROW_US 400000u            /* a new alien grows this long and cannot be hit */
+#define G_AIM_US 250000u             /* crosshair this long on an alien before the first shot */
+#define G_SHOT_US 300000u            /* between two shots */
+#define G_RELOAD_US 1500000u
+#define G_BURST_US 500000u
+#define G_SPAWN_US 2000000u
+#define G_AWAY_US 8000000u           /* out of sight this long: gone */
+#define G_POINTS 100
 
 typedef struct {
-    float x, y, size;                /* centre and edge length on the card, px */
-    uint64_t seen, dead_until, hit_at;
+    float x, y, size;                /* centre and width on the card, px */
+    uint64_t born, hit_at, died, away;
     int hp;
-    bool placed;
-} g_monster;
+    bool used;
+} g_alien;
 
 typedef struct {
-    g_monster m[G_MARKERS];
-    int target;                      /* monster under the crosshair, -1 none */
-    uint64_t aim_since;
-    unsigned kills;
+    g_alien a[G_ALIENS];
+    int target;                      /* alien under the crosshair, -1 none */
+    uint64_t aim_since, shot_at, reload_at, next_spawn;
+    int ammo;
+    unsigned kills, shots, hits, spawned;
+    uint32_t rng;
+    bool tracking;
 } game;
 
-void game_init(game *g);
-/* tags in frame pixels; scale: card pixels per frame pixel */
-void game_step(game *g, uint64_t now, const ar_tag *t, int n, float scale, int card_w, int card_h);
+void game_init(game *g, uint32_t seed);
+/* the camera moved by m (track.h, in tracker px); k: card px per tracker px */
+void game_move(game *g, motion m, float k, int card_w, int card_h);
+void game_step(game *g, uint64_t now, int card_w, int card_h);
 /* straight-alpha BGRA (0xAARRGGBB), clears the card first */
 void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h);
-/* A small fixed picture shown first: tells whether the goggles show any card at all. */
+/* A small fixed picture shown first: the mod is on and the goggles show its card. */
 void game_draw_testcard(uint32_t *px, int w, int h);
-/* grey picture at half size into a stride-480 buffer the marker search can read safely */
-void half_picture(const uint8_t *y, int w, int h, uint8_t *half, int *hw, int *hh);
-#define G_HALF_STRIDE 480
-#define G_HALF_H 300
 #endif

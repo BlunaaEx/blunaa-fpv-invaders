@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * fpv_invaders: started from the goggles' menu, and stopped by choosing it again.
- * Camera picture -> marker search -> game -> overlay card over the live picture.
+ * Camera picture -> how it moved -> game -> overlay card over the live picture.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -112,7 +112,8 @@ int main(void) {
     tg_popup_hdr *card = NULL;
     size_t card_len = 0;
     uint32_t *px = NULL;
-    static uint8_t half[G_HALF_STRIDE * G_HALF_H];
+    static uint8_t small[T_MAX_W * T_MAX_H];
+    static tracker tr;
     const char *fail = "Start failed";
     char why[200] = "see game.log";
 
@@ -129,15 +130,12 @@ int main(void) {
     unlink(card_path);                                     /* a previous writer's */
 
     game g;
-    game_init(&g);
-    const int want[G_MARKERS] = { 0, 1, 2, 3 };
+    game_init(&g, (uint32_t)now_us() ^ (uint32_t)getpid());
     int card_w = 0, silent = 0;
-    const uint64_t test_us = strtoull(env_or("FPV_TESTCARD_MS", "10000"), NULL, 10) * 1000u;
-    uint64_t first = 0, beat = 0;
-    unsigned long frames = 0, seen = 0;
-    unsigned in_view = 0;                                 /* marker ids last logged, one bit each */
-    uint64_t view_logged = 0;
-    write_status(status, "green", "Running", "Aim at a monster to shoot");
+    const uint64_t test_us = strtoull(env_or("FPV_TESTCARD_MS", "3000"), NULL, 10) * 1000u;
+    uint64_t first = 0, beat = 0, busy = 0;
+    unsigned long frames = 0, tracked = 0, beat_frames = 0;
+    write_status(status, "green", "Running", "Aim at an alien to shoot");
     while (!g_stop) {
         dframe_t f;
         const int r = drone_next(&f, 200);
@@ -146,6 +144,7 @@ int main(void) {
             if (++silent == 10 && card) {                  /* 2 s without video: take the picture down */
                 munmap(card, card_len), card = NULL, card_w = 0;
                 unlink(card_path);
+                track_reset(&tr);
             }
             continue;
         }
@@ -166,37 +165,32 @@ int main(void) {
             card_w = w;
             vlog("frame %dx%d, %s %dx%d", f.w, f.h, testing ? "test card" : "card", w, h);
         }
-        int hw, hh;
-        half_picture(f.data, f.w, f.h, half, &hw, &hh);
-        const ar_img small = { half, hw, hh, G_HALF_STRIDE }, full = { f.data, f.w, f.h, f.w };
-        ar_tag tags[G_MARKERS];
-        const bool exact = f.w / 2 == hw && f.h / 2 == hh;
-        const int n = ar_tags_search(&small, exact ? &full : NULL, want, G_MARKERS, tags, G_MARKERS);
-        const float scale = (float)SCREEN_H / (float)f.h * (exact ? 1.0f : 2.0f);
-        seen += (unsigned long)n;
-        unsigned view = 0;
-        for (int i = 0; i < n; i++) if (tags[i].id >= 0 && tags[i].id < G_MARKERS) view |= 1u << tags[i].id;
-        if (view != in_view && now - view_logged >= 1000000u) {   /* at most once a second */
-            in_view = view, view_logged = now;
-            vlog("markers in view: %s%s%s%s%s", view ? "" : "none", view & 1 ? "0 " : "", view & 2 ? "1 " : "",
-                 view & 4 ? "2 " : "", view & 8 ? "3" : "");
-        }
+        int sw, sh;
+        const int shrink = track_shrink(f.data, f.w, f.h, small, &sw, &sh);
+        motion step;
+        const bool known = track_step(&tr, small, sw, sh, &step);
+        tracked += known;
         if (testing) game_draw_testcard(px, w, h);
         else {
-            game_step(&g, now, tags, n, scale, w, h);
+            g.tracking = known;
+            game_move(&g, step, (float)SCREEN_H / (float)f.h * (float)shrink, w, h);
+            game_step(&g, now, w, h);
             game_draw(&g, now, px, w, h);
         }
         tg_popup_write_card(card, px, w, 0);
+        const int fw = f.w, fh = f.h;
         free(f.data);
-        if (now - beat >= 5000000u) {                      /* every 5 s: what the game gets */
-            beat = now;
-            char d[120];
-            snprintf(d, sizeof d, "Frames %lu, markers seen %lu, hits %u", frames, seen, g.kills);
+        busy += now_us() - now;
+        if (now - beat >= 5000000u) {                      /* every 5 s: what the game does */
+            char d[160];
+            snprintf(d, sizeof d, "Frames %lu, tracked %lu, aliens %u, shots %u, kills %u", frames, tracked, g.spawned,
+                     g.shots, g.kills);
             unsigned long light = 0;                        /* mean grey: 0 black .. 255 white */
-            for (int j = 0; j < hh; j++)
-                for (int i = 0; i < hw; i++) light += half[j * G_HALF_STRIDE + i];
-            vlog("%s, picture %dx%d, brightness %lu", d, f.w, f.h, hw && hh ? light / (unsigned long)(hw * hh) : 0);
+            for (int i = 0; i < sw * sh; i++) light += small[i];
+            vlog("%s, picture %dx%d, brightness %lu, %lu ms per frame", d, fw, fh,
+                 sw && sh ? light / (unsigned long)(sw * sh) : 0, (unsigned long)(busy / 1000u / (frames - beat_frames)));
             write_status(status, "green", "Running", d);
+            beat = now, busy = 0, beat_frames = frames;
         }
     }
     rc = 0;

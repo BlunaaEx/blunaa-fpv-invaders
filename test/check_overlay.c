@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* Reads the overlay card as core.display does.  check_overlay FILE WIDTH [kills]
- * check_overlay FILE testcard: the small card shown first.
- * kills: the yellow score digit must show 1 or more. */
+/* Reads the overlay card as core.display does.  check_overlay FILE WIDTH [tracked]
+ * check_overlay FILE testcard: the small card shown first. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,18 +26,10 @@ int main(int argc, char **argv) {
     assert(h.magic == TG_POPUP_MAGIC && h.w == w && h.h == 1080 && h.x == (1920 - w) / 2 && h.y == 0 && h.seq != 0);
     uint32_t *px = malloc((size_t)w * 1080 * 4);
     assert(px && fread(px, 4, (size_t)w * 1080, f) == (size_t)w * 1080);
-    assert(px[540 * w + w / 2 - 24] >> 24);                 /* crosshair */
-    assert(px[0] == 0);                                     /* the rest is see-through */
-    /* marker boxes: left edge of the inner square of id 0 and id 2 */
-    const uint32_t box0 = px[(size_t)(1080 - 100) * w + w / 2 - 134 + 26];
-    const uint32_t box2 = px[(size_t)(1080 - 100) * w + w / 2 - 134 + 2 * 72 + 26];
-    assert(box0 == 0xFF101418u);
-    assert(box2 == (argc > 3 ? 0xFF2F9E44u : 0xFF101418u));
-    if (argc > 3) {
-        /* "0" lights the left column of the middle row of the digit, "1" does not */
-        const uint32_t p = px[(size_t)145 * w + w / 2 - 20 + 5];
-        assert(p != 0xFFFFD43Bu);
-    }
+    assert(px[540 * w + w / 2 - 24] >> 24);                             /* crosshair */
+    assert(px[0] == 0);                                                 /* the rest is see-through */
+    assert(px[58 * w + 60] == (argc > 3 ? 0xFF2F9E44u : 0xFFE03131u));  /* tracking light */
+    assert(px[(size_t)1000 * w + w - 360 + 24 + 4] == 0xFFFFD43Bu);     /* a full magazine */
     free(px);
     fclose(f);
     return 0;
