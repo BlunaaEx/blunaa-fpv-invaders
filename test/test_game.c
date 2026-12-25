@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "card_write.h"
 #include "game.h"
 
 #define W 1440
@@ -149,15 +150,15 @@ static void test_draw(void) {
     g.a[2] = (g_alien){ .x = -200, .y = 600, .size = 150, .hp = 3, .used = true };
     game_draw(&g, 2000000, px, W, H);
     save(px);
-    assert(px[58 * W + 60] == 0xFF2F9E44u);                                   /* tracking light */
-    assert(px[600 * W + 2] == 0xFFE03131u);                                   /* arrow to the alien outside */
-    assert(px[(H - 80) * W + W - 360 + 24 + 4] == 0xFFFFD43Bu);               /* first round left */
-    assert(px[(H - 80) * W + W - 360 + 24 + 7 * 35 + 4] == 0xFF495057u);      /* eighth round gone */
+    assert(px[58 * W + 60] == 0xFF3DFFA2u);                                   /* tracking light */
+    assert(px[600 * W + 14] == 0xFFFF3B5Cu);                                   /* arrow to the alien outside */
+    assert(px[(H - 80) * W + W - 360 + 24 + 10] == 0xFF38E1FFu);              /* first cell left */
+    assert(px[(H - 80) * W + W - 360 + 24 + 7 * 35 + 10] == 0xFF2A3440u);     /* eighth cell gone */
     g.tracking = false, g.reload_at = 2000000, g.ammo = 0;
     game_draw(&g, 2000000 + G_RELOAD_US / 2, px, W, H);
-    assert(px[58 * W + 60] == 0xFFE03131u);
-    assert(px[(H - 90) * W + W - 360 + 30] == 0xFFFFD43Bu);                   /* reload bar, half full */
-    assert(px[(H - 90) * W + W - 360 + 290] == 0xFF495057u);
+    assert(px[58 * W + 60] == 0xFFFF3B5Cu);
+    assert(px[(H - 90) * W + W - 360 + 30] == 0xFFFFC043u);                   /* reload bar, half full */
+    assert(px[(H - 90) * W + W - 360 + 290] == 0xFF2A3440u);
     game_draw(&g, 2000000 + 9 * G_RELOAD_US, px, W, H);                       /* late: bar stays inside */
     /* growing, dying, partly or wholly outside: nothing is written beyond the card */
     g.a[0] = (g_alien){ .x = -50, .y = 1100, .size = 900, .hp = 3, .used = true };
@@ -166,6 +167,39 @@ static void test_draw(void) {
     g.kills = 4294967295u / G_POINTS;
     game_draw(&g, 2000000 + 100000, px, W, H);
     free(px);
+}
+
+/* drawing only what changed gives the same picture, on the canvas and on the card, as drawing all */
+static void test_partial(void) {
+    uint32_t *a = malloc((size_t)W * H * 4), *b = malloc((size_t)W * H * 4);
+    const size_t len = sizeof(tg_popup_hdr) + (size_t)W * H * 4;
+    tg_popup_hdr *part = calloc(1, len), *full = calloc(1, len);
+    part->w = full->w = W, part->h = full->h = H;
+    game g;
+    game_init(&g, 9);
+    g.tracking = true;
+    uint64_t now = 1000000;
+    game_canvas_reset();
+    for (int i = 0; i < 120; i++, now += 90000u) {
+        game_move(&g, (motion){ 1, 0, i % 40 < 20 ? 9.0f : -9.0f, 1 }, 2, W, H);
+        game_step(&g, now, W, H);
+        if (i == 30) g.a[0] = (g_alien){ .x = 720, .y = 540, .size = 220, .hp = G_HP, .used = true };
+        game_draw(&g, now, a, W, H);
+        card_write_tiles(part, a, game_changed());
+        if (i % 7) continue;
+        tg_popup_write_card(full, a, W, 0);
+        assert(!memcmp(tg_popup_pixels(part), tg_popup_pixels(full), (size_t)W * H * 4));
+        memcpy(b, a, (size_t)W * H * 4);
+        game_canvas_reset();
+        game_draw(&g, now, a, W, H);
+        assert(!memcmp(a, b, (size_t)W * H * 4));            /* no leftovers of earlier pictures */
+    }
+    assert(g.shots > 0);
+    const uint32_t seq = part->seq;
+    static uint8_t none[GFX_TILES];
+    card_write_tiles(part, a, none);
+    assert(part->seq == seq);
+    free(a), free(b), free(part), free(full);
 }
 
 static void test_testcard(void) {
@@ -177,6 +211,7 @@ static void test_testcard(void) {
 
 int main(void) {
     test_testcard();
+    test_partial();
     test_spawn();
     test_move();
     test_away();

@@ -14,11 +14,15 @@ trap '[ -z "$APP_PID" ] || kill "$APP_PID" 2>/dev/null || true' EXIT
 cd "$B"
 mkdir obj
 obj() { $CC $F -c "$1" -o "obj/$2.o"; }
-for s in game track ar_tags main; do obj "$M/src/$s.c" "$s"; done
+for s in game gfx art track ar_tags main; do obj "$M/src/$s.c" "$s"; done
 
 echo "== game"
 obj "$M/test/test_game.c" test_game
-$CC $F obj/test_game.o obj/game.o -lm -o t_game && ./t_game
+$CC $F obj/test_game.o obj/game.o obj/gfx.o obj/art.o -lm -o t_game && ./t_game
+
+echo "== drawing"
+obj "$M/test/test_gfx.c" test_gfx
+$CC $F obj/test_gfx.o obj/gfx.o obj/art.o -lm -o t_gfx && ./t_gfx
 
 echo "== camera motion"
 obj "$M/test/test_track.c" test_track
@@ -45,7 +49,7 @@ $CC $F obj/test_mdc.o -ldl -o t_mdc && ./t_mdc "$B/full" "$B/partial" "$B/empty"
 
 echo "== program"
 obj "$M/test/fake_drone.c" fake_drone
-$CC $F obj/main.o obj/game.o obj/track.o obj/fake_drone.o -lm -o app
+$CC $F obj/main.o obj/game.o obj/gfx.o obj/art.o obj/track.o obj/fake_drone.o -lm -o app
 $CC $F "$M/test/check_overlay.c" -o check_overlay
 
 fail() { echo "FAIL program: $*"; cat run/game.log 2>/dev/null || true; exit 1; }
@@ -131,7 +135,7 @@ fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
     echo "== line coverage"
-    for s in game:game track:track main:main; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in game:game gfx:gfx art:art track:track main:main; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
     for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
 fi
 echo "ALL TESTS PASSED"
