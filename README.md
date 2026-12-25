@@ -1,4 +1,4 @@
-# Blunaa - FPV Invaders 0.1.2 (alpha)
+# Blunaa - FPV Invaders 0.1.3 (alpha)
 
 AR monster hunt for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. **Not tested on goggles.**
 
@@ -11,6 +11,12 @@ Setup and risks: `docs/`. Markers: `docs/marker_A4.pdf`, **pages 1 to 4** (ids 0
 1. Open the published app in Chrome or Edge, goggles on USB, **Connect**.
 2. More → Developer mode on. Mods → Add or remove mods, tick **Blunaa - FPV Invaders**.
 3. **Just try it (until restart)**. Do not press Install.
+
+## Play
+- Test card for 10 seconds, then the game.
+- Monsters appear only on the printed markers in the camera picture. No remote control needed; shooting is automatic when the crosshair rests on a monster.
+- Four boxes at the bottom (markers 0 to 3) turn green while the camera reads that marker.
+- **Download report** in the app (before restarting the goggles) includes the game's log: frames, markers, brightness.
 
 ## Tests
     TG=<tinkerglass 0.4.0 checkout> ./test/run.sh

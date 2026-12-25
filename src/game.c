@@ -96,10 +96,18 @@ void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h) {
         for (int k = 0; k < m->hp; k++) rect(px, w, h, x0 + k * cell * 4, y0 - cell * 2, cell * 3, cell, 0xFFE03131u);
     }
     const uint32_t cross = g->target >= 0 ? 0xFFE03131u : 0xC0FFFFFFu;
-    rect(px, w, h, w / 2 - 24, h / 2 - 2, 16, 4, cross);
-    rect(px, w, h, w / 2 + 8, h / 2 - 2, 16, 4, cross);
-    rect(px, w, h, w / 2 - 2, h / 2 - 24, 4, 16, cross);
-    rect(px, w, h, w / 2 - 2, h / 2 + 8, 4, 16, cross);
+    rect(px, w, h, w / 2 - 48, h / 2 - 3, 32, 6, cross);
+    rect(px, w, h, w / 2 + 16, h / 2 - 3, 32, 6, cross);
+    rect(px, w, h, w / 2 - 3, h / 2 - 48, 6, 32, cross);
+    rect(px, w, h, w / 2 - 3, h / 2 + 16, 6, 32, cross);
+    /* one box per marker id, left to right 0..3: green while the camera reads it */
+    for (int i = 0; i < G_MARKERS; i++) {
+        const g_monster *m = &g->m[i];
+        const bool read = m->placed && now - m->seen <= G_HOLD_US;
+        const int x = w / 2 - 134 + i * 72, y = h - 120;
+        rect(px, w, h, x, y, 52, 52, 0xC0FFFFFFu);
+        rect(px, w, h, x + 6, y + 6, 40, 40, read ? 0xFF2F9E44u : 0xFF101418u);
+    }
     char d[10];
     int n = 0;
     unsigned v = g->kills;
