@@ -63,13 +63,17 @@ await 'test -s root/display/overlay && grep -q tone=green run/status'
 sleep 0.5; "$B/check_overlay" root/display/overlay 1440
 stop; echo "program: start, overlay, switch-off ok"
 
-fresh; FPV_TESTCARD_MS=3000; start ""
+fresh; FPV_TESTCARD_MS=3000
+mkdir snd; : > snd/pcmC1D0p; echo " 1 [Headset ]: USB-Audio" > cards
+export FPV_SND_CARDS=cards FPV_SND_DIR=snd; start ""
 await 'test -s root/display/overlay && grep -q "test card 640x360" run/game.log'
 sleep 0.5; "$B/check_overlay" root/display/overlay testcard
 await 'grep -q ", card 1440x1080" run/game.log'
 sleep 0.5; "$B/check_overlay" root/display/overlay 1440
 await 'grep -q "value=Running" run/status && grep -q "detail=Frames " run/status'
 grep -q "picture 720x540, brightness 110" run/game.log || fail "heartbeat line"
+await 'grep -q "audio:.*USB-Audio.*nodes: pcmC1D0p" run/game.log'
+unset FPV_SND_CARDS FPV_SND_DIR
 stop; FPV_TESTCARD_MS=300; echo "program: test card first, then the game, counters reported ok"
 
 fresh; start pan

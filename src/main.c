@@ -3,6 +3,7 @@
  * fpv_invaders: started from the goggles' menu, and stopped by choosing it again.
  * Camera picture -> how it moved -> game -> overlay card over the live picture.
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -90,6 +91,23 @@ static tg_popup_hdr *card_create(const char *path, int w, int h, size_t *len) {
     *m = (tg_popup_hdr){ .magic = TG_POPUP_MAGIC, .x = (SCREEN_W - w) / 2, .y = (SCREEN_H - h) / 2, .w = w, .h = h };
     if (rename(tmp, path) != 0) { munmap(m, *len); unlink(tmp); return NULL; }
     return m;
+}
+
+/* Which sound devices the goggles show, logged when it changes (headphones on USB-C). Read only. */
+static void probe_audio(const char *cards, const char *dir) {
+    static char last[512] = "?";
+    char now[512] = "";
+    size_t n = 0;
+    FILE *f = fopen(cards, "r");
+    if (f) n = fread(now, 1, 300, f), fclose(f);
+    for (size_t i = 0; i < n; i++)
+        if (now[i] == '\n') now[i] = ' ';
+    n += (size_t)snprintf(now + n, sizeof now - n, "| nodes:");
+    DIR *d = opendir(dir);
+    for (struct dirent *e; d && (e = readdir(d));)
+        if (e->d_name[0] != '.' && n < sizeof now - 32) n += (size_t)snprintf(now + n, sizeof now - n, " %.24s", e->d_name);
+    if (d) closedir(d);
+    if (strcmp(now, last)) memcpy(last, now, sizeof last), vlog("audio: %s", now);
 }
 
 int main(void) {
@@ -190,6 +208,7 @@ int main(void) {
             vlog("%s, picture %dx%d, brightness %lu, %lu ms per frame", d, fw, fh,
                  sw && sh ? light / (unsigned long)(sw * sh) : 0, (unsigned long)(busy / 1000u / (frames - beat_frames)));
             write_status(status, "green", "Running", d);
+            probe_audio(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"));
             beat = now, busy = 0, beat_frames = frames;
         }
     }

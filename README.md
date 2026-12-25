@@ -1,4 +1,4 @@
-# Blunaa - FPV Invaders 0.2.0 (alpha)
+# Blunaa - FPV Invaders 0.2.1 (alpha)
 
 AR alien shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. **Not tested on goggles.**
 
@@ -17,7 +17,7 @@ Setup and risks: `docs/`.
 - Up to three aliens appear at random. Their place is kept by estimating the camera's movement from the picture, so they **can drift**; after flips or in dark or plain surroundings the place is lost.
 - Shooting is automatic when the crosshair rests on an alien. 8 shots, then it reloads by itself.
 - HUD: tracking light (green TRACK, red LOST), aliens, weapon and score, ammunition. Red marks at the edge point to aliens outside the picture.
-- **Download report** in the app (before restarting the goggles) includes the game's log: frames, tracked frames, time per frame.
+- **Download report** in the app (before restarting the goggles) includes the game's log: frames, tracked frames, time per frame, and which sound devices the goggles show (for a later sound feature; no sound yet).
 
 The marker mode of 0.1.3 is in the git history (commit "0.1.3: ...").
 
@@ -31,6 +31,6 @@ Needs gcc or clang, python3 and `pdftoppm`; with node and the checkout's package
 - Contributions: `CONTRIBUTING.md`.
 - `src/drone.c`, `src/mdc.c`, `src/mdc.h`: unchanged from tinkerglass `mods/screencast`, AGPL-3.0-or-later
 - `test/test_drone.c`: adapted from tinkerglass `mods/screencast/test/drone_test.c`, AGPL-3.0-or-later
-- `src/ar_tags.*`, `src/ar_codes.inc` (not used since 0.2.0): unchanged from [fr0gzero-Goggle](https://github.com/fr0gzero/fr0gzero-Goggle/tree/fr0g-ar), MIT (`LICENSE-MIT-hdzero`)
-- `docs/marker_A4.pdf` (not used since 0.2.0): from [fr0gOS](https://github.com/fr0gzero/fr0gOS) (GPL-3.0)
+- `src/ar_tags.*`, `src/ar_codes.inc` (not used since 0.2.1): unchanged from [fr0gzero-Goggle](https://github.com/fr0gzero/fr0gzero-Goggle/tree/fr0g-ar), MIT (`LICENSE-MIT-hdzero`)
+- `docs/marker_A4.pdf` (not used since 0.2.1): from [fr0gOS](https://github.com/fr0gzero/fr0gOS) (GPL-3.0)
 - Idea: fr0gOS Live AR by FR0GZERO. Not affiliated with fr0gzero, tinkerglass or DJI.
