@@ -30,4 +30,10 @@ assert "VITE_TG_SOURCE: preview" in flow, "published app must be built as previe
 # the version has to be readable in tinkerglass: install list (name) and goggles menu (label)
 for shown in (m["name"], menu["label"]):
     assert shown.endswith(" v" + m["version"]), f"{shown!r} does not show version {m['version']}"
+# public release: only on a version tag, same pinned tinkerglass commit as the build check
+rel = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+pin = lambda t: re.findall(r"tinkerglass/\.github/workflows/mod-[a-z]+\.ya?ml@([0-9a-f]{40})", t)
+assert 'tags: ["v*"]' in rel and "branches" not in rel and "pull_request" not in rel, "release must be tag-only"
+assert pin(rel) and pin(rel) == pin((root / ".github/workflows/modpack.yml").read_text(encoding="utf-8"))
+assert re.fullmatch(r"\d+\.\d+\.\d+", m["version"]), "release workflow needs a plain version"
 print("manifest: consistent")

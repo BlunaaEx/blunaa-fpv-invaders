@@ -21,6 +21,12 @@ Setup and risks: `docs/`.
 
 The marker mode of 0.1.3 is in the git history (commit "0.1.3: ...").
 
+## Public release (not done yet)
+1. Repository → About → add the topic `tinkerglass-mod`.
+2. Push a tag `v<version of mod.json>` (GitHub Desktop: History → Create Tag, then Push). Do not create the release by hand: `release.yml` creates it.
+3. Built with tinkerglass SDK 1.9.0 (main), so it installs with `dev.tinkerglass.org` or a later tinkerglass release, not with 0.4.0.
+4. Listed as trusted only after a review in [tinkerglass-mods](https://github.com/tinkerglass-org/tinkerglass-mods).
+
 ## Tests
     TG=<tinkerglass 0.4.0 checkout> ./test/run.sh
 
