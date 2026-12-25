@@ -30,6 +30,8 @@
         "src": [
           "src/main.c",
           "src/game.c",
+          "src/gfx.c",
+          "src/art.c",
           "src/track.c",
           "src/drone.c",
           "src/mdc.c"

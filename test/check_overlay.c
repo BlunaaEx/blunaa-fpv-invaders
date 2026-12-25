@@ -28,8 +28,8 @@ int main(int argc, char **argv) {
     assert(px && fread(px, 4, (size_t)w * 1080, f) == (size_t)w * 1080);
     assert(px[540 * w + w / 2 - 24] >> 24);                             /* crosshair */
     assert(px[0] == 0);                                                 /* the rest is see-through */
-    assert(px[58 * w + 60] == (argc > 3 ? 0xFF2F9E44u : 0xFFE03131u));  /* tracking light */
-    assert(px[(size_t)1000 * w + w - 360 + 24 + 4] == 0xFFFFD43Bu);     /* a full magazine */
+    assert(px[58 * w + 60] == (argc > 3 ? 0xFF3DFFA2u : 0xFFFF3B5Cu));  /* tracking light */
+    assert(px[(size_t)1000 * w + w - 360 + 24 + 10] == 0xFF38E1FFu);     /* a full magazine */
     free(px);
     fclose(f);
     return 0;
