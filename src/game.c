@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "game.h"
+#include "art.h"
 #include <math.h>
 #include <string.h>
 
@@ -88,57 +89,14 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
     if (!g->ammo) g->reload_at = now;
 }
 
-static void rect(uint32_t *px, int w, int h, int x, int y, int rw, int rh, uint32_t c) {
-    if (x < 0) rw += x, x = 0;
-    if (y < 0) rh += y, y = 0;
-    if (x + rw > w) rw = w - x;
-    if (y + rh > h) rh = h - y;
-    for (int j = 0; j < rh; j++)
-        for (int i = 0; i < rw; i++) px[(size_t)(y + j) * (size_t)w + (size_t)(x + i)] = c;
-}
-
-/* own pixel art: . clear, B body, D outline, E eye, P pupil, T tooth */
-static const char *const ART[12] = {
-    "..D......D..",
-    "..DD....DD..",
-    "...DDDDDD...",
-    "..DBBBBBBD..",
-    ".DBEEBBEEBD.",
-    ".DBEPBBPEBD.",
-    "DBBBBBBBBBBD",
-    "DBDTDTDTDDBD",
-    "DBDDDDDDDDBD",
-    ".DBTDTDTDBD.",
-    "..DBBBBBBD..",
-    "..DD....DD..",
-};
-
-/* 5x7 letters and digits, one byte per row, bit 4 is the left column */
-static const struct { char c; uint8_t r[7]; } FONT[] = {
-    { '0', { 14, 17, 19, 21, 25, 17, 14 } }, { '1', { 4, 12, 4, 4, 4, 4, 14 } },  { '2', { 14, 17, 1, 2, 4, 8, 31 } },
-    { '3', { 31, 2, 4, 2, 1, 17, 14 } },     { '4', { 2, 6, 10, 18, 31, 2, 2 } }, { '5', { 31, 16, 30, 1, 1, 17, 14 } },
-    { '6', { 6, 8, 16, 30, 17, 17, 14 } },   { '7', { 31, 1, 2, 4, 8, 8, 8 } },   { '8', { 14, 17, 17, 14, 17, 17, 14 } },
-    { '9', { 14, 17, 17, 15, 1, 2, 12 } },   { 'A', { 14, 17, 17, 31, 17, 17, 17 } },
-    { 'B', { 30, 17, 17, 30, 17, 17, 30 } }, { 'C', { 14, 17, 16, 16, 16, 17, 14 } },
-    { 'D', { 30, 17, 17, 17, 17, 17, 30 } }, { 'E', { 31, 16, 16, 30, 16, 16, 31 } },
-    { 'I', { 14, 4, 4, 4, 4, 4, 14 } },      { 'K', { 17, 18, 20, 24, 20, 18, 17 } },
-    { 'L', { 16, 16, 16, 16, 16, 16, 31 } }, { 'M', { 17, 27, 21, 21, 17, 17, 17 } },
-    { 'N', { 17, 17, 25, 21, 19, 17, 17 } }, { 'O', { 14, 17, 17, 17, 17, 17, 14 } },
-    { 'R', { 30, 17, 17, 30, 20, 18, 17 } }, { 'S', { 15, 16, 16, 14, 1, 1, 30 } },
-    { 'T', { 31, 4, 4, 4, 4, 4, 4 } },
-};
-
-static int text_width(const char *s, int px_size) { return (int)strlen(s) * 6 * px_size - px_size; }
-
-static void text(uint32_t *px, int w, int h, int x, int y, int size, const char *s, uint32_t col) {
-    for (; *s; s++, x += 6 * size)
-        for (size_t i = 0; i < sizeof FONT / sizeof *FONT; i++) {
-            if (FONT[i].c != *s) continue;
-            for (int r = 0; r < 7; r++)
-                for (int c = 0; c < 5; c++)
-                    if (FONT[i].r[r] >> (4 - c) & 1) rect(px, w, h, x + c * size, y + r * size, size, size, col);
-        }
-}
+#define WHITE 0xFFF1F5F9u
+#define CYAN 0xFF38E1FFu
+#define AMBER 0xFFFFC043u
+#define RED 0xFFFF3B5Cu
+#define GREEN 0xFF3DFFA2u
+#define EMPTY 0xFF2A3440u
+#define PANEL 0xA8060D18u
+#define DIM 0x8038E1FFu
 
 static void number(char *out, unsigned v) {
     char d[12];
@@ -148,124 +106,211 @@ static void number(char *out, unsigned v) {
     out[n] = 0;
 }
 
-#define WHITE 0xFFF1F3F5u
-#define AMBER 0xFFFFD43Bu
-#define RED 0xFFE03131u
-#define GREEN 0xFF2F9E44u
-#define PANEL 0xB0101418u
-
-static void panel(uint32_t *px, int w, int h, int x, int y, int rw, int rh) {
-    rect(px, w, h, x, y, rw, rh, PANEL);
-    rect(px, w, h, x, y, rw, 4, 0xFF4C9AD4u);
+static void line(surface s, float x0, float y0, float x1, float y1, float r, uint32_t c) {
+    gfx_line(s, (pt){ x0, y0 }, (pt){ x1, y1 }, r, r, c);
 }
 
-static void draw_alien(uint32_t *px, int w, int h, const g_alien *a, uint64_t now) {
-    float size = a->size;
+/* glass panel with cut corners */
+static void panel_draw(surface s, float x, float y, float w, float h) {
+    const float k = 18;
+    const pt v[] = { { x + k, y }, { x + w, y }, { x + w, y + h - k }, { x + w - k, y + h }, { x, y + h }, { x, y + k } };
+    gfx_poly(s, v, 6, PANEL, PANEL);
+    for (int i = 0, j = 5; i < 6; j = i++) line(s, v[j].x, v[j].y, v[i].x, v[i].y, 1, DIM);
+    line(s, x + k, y, x + k + w * .3f, y, 2.5f, CYAN);
+    line(s, x, y + k, x + k, y, 2.5f, CYAN);
+}
+
+/* panels never change: each size is drawn once and then copied */
+static void panel(surface s, float x, float y, int w, int h) {
+    static uint32_t store[3][324 * 168];
+    static int size[3][2];
+    int i = 0;
+    while (i < 2 && size[i][0] && (size[i][0] != w || size[i][1] != h)) i++;
+    const surface p = { store[i], w + 4, h + 4, NULL };
+    if (size[i][0] != w || size[i][1] != h) {
+        memset(store[i], 0, sizeof store[i]);
+        panel_draw(p, 2, 2, (float)w, (float)h);
+        size[i][0] = w, size[i][1] = h;
+    }
+    gfx_sprite(s, p, x - 2, y - 2, (float)p.w, (float)p.h, 0);
+}
+
+static void draw_alien(surface s, const g_alien *a, int slot, uint64_t now) {
+    float size = a->size * 1.35f;                  /* the body fills about three quarters of its picture */
     if (now - a->born < G_GROW_US) size *= (float)(now - a->born) / (float)G_GROW_US;
-    const int cell = (int)(size / 12);
-    if (cell < 1) return;
-    const int x0 = (int)a->x - cell * 6, y0 = (int)a->y - cell * 6;
-    if (a->died) {                                  /* pieces fly apart */
-        const int far = (int)((float)(now - a->died) / G_BURST_US * a->size);
-        for (int k = 0; k < 12; k++) {
-            const float turn = (float)k * 0.5236f;
-            rect(px, w, h, (int)(a->x + cosf(turn) * (float)far), (int)(a->y + sinf(turn) * (float)far), cell, cell,
-                 k & 1 ? GREEN : AMBER);
+    if (a->died) {                                 /* flash, shock ring, sparks */
+        const float t = (float)(now - a->died) / G_BURST_US, keep = t >= 1 ? 0 : 1 - t;
+        const uint32_t alpha = (uint32_t)(255 * keep) << 24;
+        gfx_glow(s, a->x, a->y, a->size * (.5f + t * .4f), alpha | 0xFFE9A8u);
+        gfx_arc(s, a->x, a->y, a->size * (.2f + t), 3 + 9 * keep, 0, 1, alpha | 0x38E1FFu);
+        for (int k = 0; k < 18; k++) {
+            const float turn = (float)k * .349f + (float)slot, reach = a->size * t * (.7f + (float)(k % 4) * .2f);
+            const float c = cosf(turn), n = sinf(turn);
+            gfx_line(s, (pt){ a->x + c * reach * .7f, a->y + n * reach * .7f }, (pt){ a->x + c * reach, a->y + n * reach },
+                     .5f, 1 + 5 * keep, alpha | (k & 1 ? 0xFF5C8Au : 0xFFC043u));
         }
         return;
     }
+    const int frame = (int)((now / 110000u + (uint64_t)slot * 3) % ART_FRAMES);
+    const float bob = sinf((float)(now % 6283185u) / 260000.0f + (float)slot * 2) * a->size * .04f;
     const bool flash = a->hit_at && now - a->hit_at < 120000u;
-    for (int r = 0; r < 12; r++)
-        for (int c = 0; c < 12; c++) {
-            uint32_t col;
-            switch (ART[r][c]) {
-            case 'B': col = GREEN; break;
-            case 'D': col = 0xFF0B3D1Au; break;
-            case 'E': col = AMBER; break;
-            case 'P': col = 0xFFC92A2Au; break;
-            case 'T': col = WHITE; break;
-            default: continue;
-            }
-            rect(px, w, h, x0 + c * cell, y0 + r * cell, cell, cell, flash ? 0xFFFFFFFFu : col);
-        }
-    for (int k = 0; k < a->hp; k++) rect(px, w, h, x0 + k * cell * 4, y0 - cell * 2, cell * 3, cell, RED);
+    gfx_sprite(s, art_alien(slot % ART_KINDS, frame), a->x - size / 2, a->y + bob - size / 2, size, size, flash ? 200 : 0);
+    const float bar = a->size * .7f, step = bar / G_HP, top = a->y - a->size * .66f;
+    for (int k = 0; k < G_HP; k++)
+        line(s, a->x - bar / 2 + (float)k * step + 6, top, a->x - bar / 2 + (float)(k + 1) * step - 6, top, 4,
+             k < a->hp ? RED : EMPTY);
 }
 
-/* a red mark at the edge points to an alien that is out of the picture */
-static void draw_arrow(uint32_t *px, int w, int h, const g_alien *a) {
-    if (a->x >= 0 && a->x < (float)w && a->y >= 0 && a->y < (float)h) return;
-    int x = a->x < 0 ? 0 : a->x >= (float)w ? w - 16 : (int)a->x - 30;
-    int y = a->y < 0 ? 0 : a->y >= (float)h ? h - 16 : (int)a->y - 30;
-    const bool side = a->x < 0 || a->x >= (float)w;
-    rect(px, w, h, x, y, side ? 16 : 60, side ? 60 : 16, RED);
-}
-
-static void draw_gun(uint32_t *px, int w, int h, const game *g, uint64_t now) {
-    const bool firing = g->shots && now - g->shot_at < 100000u;
-    const int cx = w / 2, down = firing ? 24 : g->reload_at ? 90 : 0, top = h - 250 + down;
-    if (firing) {
-        rect(px, w, h, cx - 50, top - 70, 100, 70, 0xD0FF922Bu);
-        rect(px, w, h, cx - 24, top - 100, 48, 110, AMBER);
+/* corners closing in on the alien under the crosshair */
+static void draw_lock(surface s, const g_alien *a, uint64_t since, uint64_t now) {
+    float t = (float)(now - since) / G_AIM_US;
+    if (t > 1) t = 1;
+    const float r = a->size * (.95f - .3f * t), k = r * .35f;
+    for (int i = 0; i < 4; i++) {
+        const float dx = i & 1 ? 1 : -1, dy = i & 2 ? 1 : -1, x = a->x + dx * r, y = a->y + dy * r;
+        line(s, x, y, x - dx * k, y, 3, RED);
+        line(s, x, y, x, y - dy * k, 3, RED);
     }
-    rect(px, w, h, cx - 30, top, 60, 110, 0xFF495057u);           /* barrel */
-    rect(px, w, h, cx - 38, top, 76, 18, 0xFF868E96u);
-    rect(px, w, h, cx - 70, top + 100, 140, 80, 0xFF343A40u);     /* body */
-    rect(px, w, h, cx - 54, top + 116, 108, 14, g->reload_at ? AMBER : 0xFF4C9AD4u);
-    rect(px, w, h, cx - 100, top + 170, 200, 200, 0xFF212529u);   /* grip, down to the edge */
+}
+
+/* a chevron at the edge points to an alien that is out of the picture */
+static void draw_arrow(surface s, const g_alien *a) {
+    const float w = (float)s.w, h = (float)s.h;
+    if (a->x >= 0 && a->x < w && a->y >= 0 && a->y < h) return;
+    const float ox = a->x < 0 ? -1 : a->x >= w ? 1 : 0, oy = ox != 0 ? 0 : a->y < 0 ? -1 : 1;
+    const float x = ox < 0 ? 4 : ox > 0 ? w - 4 : a->x < 40 ? 40 : a->x > w - 40 ? w - 40 : a->x;
+    const float y = oy < 0 ? 4 : oy > 0 ? h - 4 : a->y < 40 ? 40 : a->y > h - 40 ? h - 40 : a->y;
+    const pt v[] = { { x, y }, { x - ox * 44 - oy * 30, y - oy * 44 - ox * 30 }, { x - ox * 26, y - oy * 26 },
+                     { x - ox * 44 + oy * 30, y - oy * 44 + ox * 30 } };
+    gfx_poly(s, v, 4, RED, RED);
+}
+
+static void draw_gun(surface s, const game *g, uint64_t now) {
+    const bool firing = g->shots && now - g->shot_at < 100000u;
+    const float cx = (float)s.w / 2;
+    float down = 40;
+    if (firing) down = 40 + 26 * (1 - (float)(now - g->shot_at) / 100000.0f);       /* kick back */
+    else if (g->reload_at) {
+        const float t = fminf((float)(now - g->reload_at) / G_RELOAD_US, 1);
+        down = 40 + 130 * sinf(t * 3.14159f);                                       /* lowered and up again */
+    }
+    const float top = (float)s.h - ART_GUN_H + down;
+    if (firing) {                                   /* bolt to the crosshair and muzzle flash */
+        const pt muzzle = { cx, top + 30 }, aim = { cx, (float)s.h / 2 };
+        gfx_line(s, muzzle, aim, 22, 6, 0x6038E1FFu);
+        gfx_line(s, muzzle, aim, 7, 2, 0xFFE0F9FFu);
+        gfx_glow(s, cx, top + 30, 120, 0xF038E1FFu);
+        for (int k = 0; k < 7; k++) {
+            const float turn = 3.14159f * (1.05f + (float)k * .15f);
+            gfx_line(s, muzzle, (pt){ cx + cosf(turn) * 100, top + 30 + sinf(turn) * 80 }, 8, .5f, 0xE0E0F9FFu);
+        }
+    }
+    gfx_sprite(s, art_gun(), cx - ART_GUN_W / 2.0f, top, ART_GUN_W, ART_GUN_H, firing ? 40 : 0);
+    if (g->reload_at) gfx_glow(s, cx, top + 232, 70, 0xD0FFC043u);
+}
+
+static void draw_crosshair(surface s, const game *g) {
+    const float cx = (float)s.w / 2, cy = (float)s.h / 2;
+    const uint32_t c = g->target >= 0 ? RED : 0xE0E6FBFFu;
+    for (int i = 0; i < 4; i++) {
+        const float dx = i == 0 ? -1 : i == 1 ? 1 : 0, dy = i == 2 ? -1 : i == 3 ? 1 : 0;
+        line(s, cx + dx * 16, cy + dy * 16, cx + dx * 34, cy + dy * 34, 2.5f, c);
+        gfx_arc(s, cx, cy, 52, 3, (float)i / 4 + .06f, (float)i / 4 + .19f, g->target >= 0 ? RED : DIM);
+    }
+    gfx_ellipse(s, cx, cy, 3.5f, 3.5f, c, c);
+}
+
+/* what the last picture painted, so only that has to be cleared and sent again */
+static uint8_t painted[GFX_TILES], changed[GFX_TILES];
+static uint32_t *canvas;
+static int canvas_w, canvas_h;
+
+void game_canvas_reset(void) { canvas = NULL; }
+const uint8_t *game_changed(void) { return changed; }
+
+static void clear_painted(uint32_t *px, int w, int h) {
+    if (px != canvas || w != canvas_w || h != canvas_h) {
+        memset(px, 0, (size_t)w * (size_t)h * 4);
+        memset(changed, 1, sizeof changed);
+        canvas = px, canvas_w = w, canvas_h = h;
+        return;
+    }
+    memcpy(changed, painted, sizeof changed);
+    const int cols = (w + GFX_TILE - 1) / GFX_TILE;
+    for (int y = 0; y < h; y++)
+        for (int i = 0; i < cols; i++)
+            if (painted[y / GFX_TILE * cols + i]) {
+                const int x = i * GFX_TILE, n = x + GFX_TILE > w ? w - x : GFX_TILE;
+                memset(px + (size_t)y * (size_t)w + x, 0, (size_t)n * 4);
+            }
 }
 
 void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h) {
-    memset(px, 0, (size_t)w * (size_t)h * 4);
+    clear_painted(px, w, h);
+    memset(painted, 0, sizeof painted);
+    art_prepare();
+    const surface s = { px, w, h, painted };
     unsigned live = 0;
     for (int i = 0; i < G_ALIENS; i++) {
         const g_alien *a = &g->a[i];
         if (!a->used) continue;
-        draw_alien(px, w, h, a, now);
-        if (!a->died) live++, draw_arrow(px, w, h, a);
+        draw_alien(s, a, i, now);
+        if (!a->died) live++, draw_arrow(s, a);
     }
-    draw_gun(px, w, h, g, now);
-    const uint32_t cross = g->target >= 0 ? RED : 0xC0FFFFFFu;
-    rect(px, w, h, w / 2 - 48, h / 2 - 3, 32, 6, cross);
-    rect(px, w, h, w / 2 + 16, h / 2 - 3, 32, 6, cross);
-    rect(px, w, h, w / 2 - 3, h / 2 - 48, 6, 32, cross);
-    rect(px, w, h, w / 2 - 3, h / 2 + 16, 6, 32, cross);
+    if (g->target >= 0) draw_lock(s, &g->a[g->target], g->aim_since, now);
+    draw_gun(s, g, now);
+    draw_crosshair(s, g);
 
     char n[12];
+    const float fw = (float)w, fh = (float)h;
     /* top left: is the picture being followed */
-    panel(px, w, h, 40, 40, 220, 60);
-    rect(px, w, h, 56, 58, 28, 28, g->tracking ? GREEN : RED);
-    text(px, w, h, 100, 60, 4, g->tracking ? "TRACK" : "LOST", WHITE);
+    panel(s, 36, 36, 250, 58);
+    gfx_glow(s, 64, 64, 24, g->tracking ? 0x903DFFA2u : 0x90FF3B5Cu);
+    gfx_ellipse(s, 64, 64, 11, 11, g->tracking ? GREEN : RED, g->tracking ? GREEN : RED);
+    gfx_text(s, 92, 53, 24, g->tracking ? "TRACK" : "LOST", WHITE);
     /* top middle: aliens alive */
-    panel(px, w, h, w / 2 - 140, 40, 280, 60);
-    text(px, w, h, w / 2 - 120, 58, 4, "ALIENS", WHITE);
+    panel(s, fw / 2 - 150, 36, 300, 58);
+    gfx_text(s, fw / 2 - 126, 54, 22, "HOSTILES", WHITE);
     number(n, live);
-    text(px, w, h, w / 2 + 70, 58, 4, n, AMBER);
+    gfx_text(s, fw / 2 + 100, 48, 34, n, AMBER);
     /* bottom left: weapon and score */
-    panel(px, w, h, 40, h - 200, 320, 160);
-    text(px, w, h, 60, h - 175, 5, "BLASTER", WHITE);
-    text(px, w, h, 60, h - 110, 3, "SCORE", WHITE);
+    panel(s, 36, fh - 200, 320, 164);
+    gfx_text(s, 60, fh - 178, 28, "PULSE", CYAN);
+    gfx_text(s, 60, fh - 138, 16, "SCORE", DIM | 0xFF000000u);
     number(n, g->kills * G_POINTS);
-    text(px, w, h, 180, h - 116, 6, n, AMBER);
-    /* bottom right: ammunition or reload */
-    const int right = w - 360;
-    panel(px, w, h, right, h - 200, 320, 160);
+    gfx_text(s, 60, fh - 108, 48, n, AMBER);
+    /* bottom right: energy cells or reload */
+    const float right = fw - 360;
+    panel(s, right, fh - 200, 320, 164);
     if (g->reload_at) {
         uint64_t done = now - g->reload_at;
         if (done > G_RELOAD_US) done = G_RELOAD_US;
-        text(px, w, h, right + 160 - text_width("RELOAD", 5) / 2, h - 165, 5, "RELOAD", AMBER);
-        rect(px, w, h, right + 24, h - 100, 272, 28, 0xFF495057u);
-        rect(px, w, h, right + 24, h - 100, (int)(272 * done / G_RELOAD_US), 28, AMBER);
+        gfx_text(s, right + 160 - gfx_text_width("RELOAD", 36) / 2, fh - 164, 36, "RELOAD", AMBER);
+        const float end = right + 24 + 272 * (float)done / G_RELOAD_US;
+        const pt back[] = { { right + 24, fh - 100 }, { right + 296, fh - 100 }, { right + 296, fh - 72 }, { right + 24, fh - 72 } };
+        const pt part[] = { back[0], { end, fh - 100 }, { end, fh - 72 }, back[3] };
+        gfx_poly(s, back, 4, EMPTY, EMPTY);
+        if (done) gfx_poly(s, part, 4, AMBER, AMBER);
     } else {
-        text(px, w, h, right + 24, h - 165, 4, "AMMO", WHITE);
+        const uint32_t col = g->ammo > 2 ? CYAN : RED;
+        gfx_text(s, right + 24, fh - 170, 20, "ENERGY", WHITE);
         number(n, (unsigned)g->ammo);
-        text(px, w, h, right + 296 - text_width(n, 8), h - 175, 8, n, g->ammo > 2 ? AMBER : RED);
-        for (int i = 0; i < G_MAG; i++)
-            rect(px, w, h, right + 24 + i * 35, h - 100, 24, 36, i < g->ammo ? AMBER : 0xFF495057u);
+        gfx_text(s, right + 296 - gfx_text_width(n, 54), fh - 180, 54, n, col);
+        for (int i = 0; i < G_MAG; i++) {
+            const float x = right + 24 + (float)i * 35;
+            const pt cell[] = { { x + 6, fh - 100 }, { x + 24, fh - 100 }, { x + 18, fh - 64 }, { x, fh - 64 } };
+            const uint32_t c = i < g->ammo ? col : EMPTY;
+            gfx_poly(s, cell, 4, c, c);
+        }
     }
+    for (int i = 0; i < GFX_TILES; i++) changed[i] |= painted[i];
 }
 
 void game_draw_testcard(uint32_t *px, int w, int h) {
+    art_prepare();                                  /* while the test card is up */
     for (size_t i = 0; i < (size_t)w * (size_t)h; i++) px[i] = 0xFFC2255Cu;      /* magenta frame */
-    rect(px, w, h, 20, 20, w - 40, h - 40, 0xFF101418u);
-    rect(px, w, h, w / 4, h / 4, w / 2, h / 2, 0xFFFFD43Bu);                     /* yellow block */
+    for (int y = 20; y < h - 20; y++)
+        for (int x = 20; x < w - 20; x++) px[(size_t)y * (size_t)w + (size_t)x] = 0xFF101418u;
+    for (int y = h / 4; y < h / 4 + h / 2; y++)
+        for (int x = w / 4; x < w / 4 + w / 2; x++) px[(size_t)y * (size_t)w + (size_t)x] = 0xFFFFD43Bu;   /* yellow block */
 }
