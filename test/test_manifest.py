@@ -23,4 +23,7 @@ for f in (root / "src").glob("*.[ch]"):
 flow = (root / ".github/workflows/build.yml").read_text(encoding="utf-8")
 # an official build offers no "Just try it" over an installed tinkerglass, only a permanent install
 assert "VITE_TG_SOURCE: preview" in flow, "published app must be built as preview"
+# the version has to be readable in tinkerglass: install list (name) and goggles menu (label)
+for shown in (m["name"], menu["label"]):
+    assert shown.endswith(" v" + m["version"]), f"{shown!r} does not show version {m['version']}"
 print("manifest: consistent")
