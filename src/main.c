@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "bridge.h"
+#include "card_write.h"
 #include "game.h"
 #include "tg_contract.h"
 #include "tg_popup.h"
@@ -151,7 +152,7 @@ int main(void) {
     game_init(&g, (uint32_t)now_us() ^ (uint32_t)getpid());
     int card_w = 0, silent = 0;
     const uint64_t test_us = strtoull(env_or("FPV_TESTCARD_MS", "3000"), NULL, 10) * 1000u;
-    uint64_t first = 0, beat = 0, busy = 0;
+    uint64_t first = 0, beat = 0, busy = 0, spent[3] = { 0, 0, 0 };
     unsigned long frames = 0, tracked = 0, beat_frames = 0;
     write_status(status, "green", "Running", "Aim at an alien to shoot");
     while (!g_stop) {
@@ -178,6 +179,7 @@ int main(void) {
             if (card) munmap(card, card_len), card = NULL;
             free(px);
             px = malloc((size_t)w * h * 4);
+            game_canvas_reset();
             card = px ? card_create(card_path, w, h, &card_len) : NULL;
             if (!card) { free(f.data); snprintf(why, sizeof why, "no overlay memory"); goto out; }
             card_w = w;
@@ -188,14 +190,18 @@ int main(void) {
         motion step;
         const bool known = track_step(&tr, small, sw, sh, &step);
         tracked += known;
-        if (testing) game_draw_testcard(px, w, h);
+        const uint64_t tracked_at = now_us();
+        uint64_t drawn_at = tracked_at;
+        if (testing) game_draw_testcard(px, w, h), tg_popup_write_card(card, px, w, 0);
         else {
             g.tracking = known;
             game_move(&g, step, (float)SCREEN_H / (float)f.h * (float)shrink, w, h);
             game_step(&g, now, w, h);
             game_draw(&g, now, px, w, h);
+            drawn_at = now_us();
+            card_write_tiles(card, px, game_changed());
         }
-        tg_popup_write_card(card, px, w, 0);
+        spent[0] += tracked_at - now, spent[1] += drawn_at - tracked_at, spent[2] += now_us() - drawn_at;
         const int fw = f.w, fh = f.h;
         free(f.data);
         busy += now_us() - now;
@@ -207,6 +213,10 @@ int main(void) {
             for (int i = 0; i < sw * sh; i++) light += small[i];
             vlog("%s, picture %dx%d, brightness %lu, %lu ms per frame", d, fw, fh,
                  sw && sh ? light / (unsigned long)(sw * sh) : 0, (unsigned long)(busy / 1000u / (frames - beat_frames)));
+            const uint64_t n_ = (frames - beat_frames) * 1000u;
+            vlog("time per frame: track %lu ms, draw %lu ms, send %lu ms", (unsigned long)(spent[0] / n_),
+                 (unsigned long)(spent[1] / n_), (unsigned long)(spent[2] / n_));
+            memset(spent, 0, sizeof spent);
             write_status(status, "green", "Running", d);
             probe_audio(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"));
             beat = now, busy = 0, beat_frames = frames;

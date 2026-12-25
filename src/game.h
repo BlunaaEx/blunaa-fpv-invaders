@@ -42,6 +42,10 @@ void game_move(game *g, motion m, float k, int card_w, int card_h);
 void game_step(game *g, uint64_t now, int card_w, int card_h);
 /* straight-alpha BGRA (0xAARRGGBB), clears the card first */
 void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h);
+/* Call after allocating a new canvas. */
+void game_canvas_reset(void);
+/* Tiles (gfx.h) that may differ from the picture before the last game_draw. */
+const uint8_t *game_changed(void);
 /* A small fixed picture shown first: the mod is on and the goggles show its card. */
 void game_draw_testcard(uint32_t *px, int w, int h);
 #endif
