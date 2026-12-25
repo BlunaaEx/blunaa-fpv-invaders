@@ -27,7 +27,8 @@ The marker mode of 0.1.3 is in the git history (commit "0.1.3: ...").
 Needs gcc or clang, python3 and `pdftoppm`; with node and the checkout's packages installed, `mod.json` is also checked by tinkerglass. They run on every push and pull request. Everything runs on the computer: **no Android build and no goggles are tested by them.** New code comes with a test.
 
 ## Credits and licences
-- AGPL-3.0-or-later (`LICENSE`)
+- © 2026 Blunaa ([BlunaaEx](https://github.com/BlunaaEx)). AGPL-3.0-or-later (`LICENSE`) with an attribution term under section 7(b) (`NOTICE`): keep the name Blunaa and the GitHub user.
+- Contributions: `CONTRIBUTING.md`.
 - `src/drone.c`, `src/mdc.c`, `src/mdc.h`: unchanged from tinkerglass `mods/screencast`, AGPL-3.0-or-later
 - `test/test_drone.c`: adapted from tinkerglass `mods/screencast/test/drone_test.c`, AGPL-3.0-or-later
 - `src/ar_tags.*`, `src/ar_codes.inc` (not used since 0.2.0): unchanged from [fr0gzero-Goggle](https://github.com/fr0gzero/fr0gzero-Goggle/tree/fr0g-ar), MIT (`LICENSE-MIT-hdzero`)
