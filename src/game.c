@@ -85,11 +85,11 @@ static g_alien shown(const game *g, const g_alien *a, int w, int h) {
 static bool alive(const g_alien *a) { return a->used && !a->died; }
 
 static void spawn(game *g, uint64_t now, int w, int h) {
+    for (int i = 0; i < G_ALIENS; i++)          /* one at a time: one left far behind makes way */
+        if (g->a[i].used && !g->a[i].died) g->a[i].used = false;
     int slot = -1;
-    for (int i = 0; i < G_ALIENS; i++) {
-        if (!g->a[i].used) { slot = i; break; }
-        if (g->a[i].away && !g->a[i].died && (slot < 0 || g->a[i].away < g->a[slot].away)) slot = i;
-    }
+    for (int i = 0; i < G_ALIENS && slot < 0; i++)
+        if (!g->a[i].used) slot = i;
     if (slot >= 0) {
         g_alien *a = &g->a[slot];
         const float size = (float)h * (0.14f + 0.10f * chance(g));
@@ -129,8 +129,14 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
         if (!a->away || now - a->away < G_AWAY_US) live++;
     }
     if (!g->next_spawn) g->next_spawn = now + G_SPAWN_US / 2;
-    if (live >= G_LIVE) g->next_spawn = now + G_SPAWN_US;
-    else if (now >= g->next_spawn) spawn(g, now, card_w, card_h), g->next_spawn = now + G_SPAWN_US;
+    if (live >= G_LIVE) g->occupied = true;
+    else if (g->next_spawn != G_NEVER) {
+        if (g->occupied) {                       /* it just went: a few seconds of peace */
+            g->occupied = false;
+            g->next_spawn = now + G_PAUSE_MIN_US + (uint64_t)(chance(g) * (float)(G_PAUSE_MAX_US - G_PAUSE_MIN_US));
+        }
+        if (now >= g->next_spawn) spawn(g, now, card_w, card_h), g->occupied = true;
+    }
 
     const g_weapon *arm = &G_ARMS[g->weapon];
     if (g->reload_at && now - g->reload_at >= arm->reload_us) g->ammo = arm->mag, g->reload_at = 0;

@@ -6,8 +6,11 @@
 #include <stdint.h>
 #include "track.h"
 
-#define G_ALIENS 6                   /* slots; at most G_LIVE are alive at once */
-#define G_LIVE 3
+#define G_ALIENS 6                   /* slots: the living one and those still bursting */
+#define G_LIVE 1                     /* one monster at a time */
+#define G_PAUSE_MIN_US 3000000u      /* after one is gone, this long to the next, */
+#define G_PAUSE_MAX_US 6000000u      /* ... up to this long */
+#define G_NEVER UINT64_MAX           /* next_spawn: none will come (tests) */
 #define G_HP 3
 #define G_MAG 8
 #define G_GROW_US 400000u            /* a new alien grows this long and cannot be hit */
@@ -15,7 +18,7 @@
 #define G_SHOT_US 300000u            /* between two shots */
 #define G_RELOAD_US 1500000u
 #define G_BURST_US 500000u
-#define G_SPAWN_US 2000000u
+#define G_SPAWN_US 2000000u          /* the first one comes after half of this */
 #define G_AWAY_US 8000000u           /* out of sight this long: a new one may come in its place */
 #define G_FORGET_US 60000000u        /* out of sight this long: gone */
 #define G_POINTS 100                /* per normal alien; heavier ones count 3 and 6 times */
@@ -51,6 +54,7 @@ typedef struct {
     unsigned kills, score, shots, hits, spawned;
     uint32_t rng;
     bool tracking;
+    bool occupied;                   /* a monster is there; the pause starts when it goes */
     float k1;                        /* lens correction, as the tracker's */
     motion lead;                     /* movement expected until the picture is shown, card px */
     bool led;                        /* lead is in use */
