@@ -73,19 +73,73 @@ static void test_away(void) {
     one(&g, -100, 500, 100);
     uint64_t now = 1000;
     game_step(&g, now, W, H);
-    game_step(&g, now + G_AWAY_US - 1, W, H);
+    game_step(&g, now + G_FORGET_US - 1, W, H);
     assert(g.a[0].used);                                     /* it waits outside the picture */
     g.a[0].x = 300;
-    game_step(&g, now + G_AWAY_US, W, H);
+    game_step(&g, now + G_FORGET_US, W, H);
     g.a[0].x = -100;
-    game_step(&g, now + G_AWAY_US + 1, W, H);
-    game_step(&g, now + 2 * G_AWAY_US, W, H);
+    game_step(&g, now + G_FORGET_US + 1, W, H);
+    game_step(&g, now + 2 * G_FORGET_US, W, H);
     assert(g.a[0].used);                                     /* coming back restarted the clock */
-    game_step(&g, now + 2 * G_AWAY_US + 1, W, H);
+    game_step(&g, now + 2 * G_FORGET_US + 1, W, H);
     assert(!g.a[0].used);
-    one(&g, 4000, 500, 100);
+    one(&g, 9000, 500, 100);
     game_step(&g, now, W, H);
     assert(!g.a[0].used);                                    /* far too far */
+
+    /* out of sight for a while: a new one may come, the old one is remembered */
+    game_init(&g, 3);
+    now = 1000000;
+    for (int i = 0; i < 300; i++, now += STEP) game_step(&g, now, W, H);
+    assert(count(&g) == G_LIVE);
+    for (int i = 0; i < G_ALIENS; i++)
+        if (g.a[i].used) g.a[i].x = -500;
+    for (int i = 0; i < 500; i++, now += STEP) game_step(&g, now, W, H);
+    assert(count(&g) == 2 * G_LIVE);                         /* all slots: three waiting, three new */
+    for (int i = 0; i < G_ALIENS; i++)
+        if (g.a[i].x > 0) g.a[i].x = -500;
+    const unsigned spawned = g.spawned;
+    for (int i = 0; i < 500; i++, now += STEP) game_step(&g, now, W, H);
+    assert(g.spawned > spawned && count(&g) == G_ALIENS);    /* a full table gives up the oldest */
+}
+
+/* aliens are noted per remembered view and put back when it is recognised again */
+static void test_places(void) {
+    game g;
+    one(&g, 820, 540, 120);
+    const motion from = { 1, 0, 5, 0 };                      /* the view was taken 5 tracker px ago */
+    game_place(&g, 2, 7, from, false, 4, W, H);
+    assert(g.a[0].home[2].serial == 7 && fabsf(g.a[0].home[2].x - 800) < .01f && g.a[0].x == 820);
+    game_move(&g, (motion){ 1, 0, 40, 3 }, 4, W, H);         /* drifted */
+    game_place(&g, 2, 7, motion_still(), false, 4, W, H);    /* same view, not recognised again: nothing moves */
+    assert(g.a[0].x == 980);
+    game_place(&g, 2, 7, (motion){ 1, 0, -2, 1 }, true, 4, W, H);
+    assert(fabsf(g.a[0].x - 792) < .01f && fabsf(g.a[0].y - 544) < .01f && fabsf(g.a[0].size - 120) < .01f);
+    game_place(&g, 2, 8, motion_still(), true, 4, W, H);     /* the slot holds another view now */
+    assert(g.a[0].home[2].serial == 8 && fabsf(g.a[0].x - 792) < .01f);
+    game_place(&g, -1, 9, motion_still(), true, 4, W, H);
+    game_place(&g, T_PLACES, 9, motion_still(), true, 4, W, H);
+    /* a lens setting is undone on the way */
+    one(&g, 1200, 800, 120);
+    g.k1 = 0.1f;
+    game_place(&g, 0, 1, from, false, 4, W, H);
+    game_place(&g, 0, 1, from, true, 4, W, H);
+    assert(fabsf(g.a[0].x - 1200) < .5f && fabsf(g.a[0].y - 800) < .5f);
+}
+
+/* the lead shifts what is shown and aimed at, not where the alien is */
+static void test_lead(void) {
+    game g;
+    one(&g, 920, 540, 150);
+    g.lead = (motion){ 1, 0, -200, 0 }, g.led = true;
+    float x, y;
+    game_shown(&g, &g.a[0], W, H, &x, &y);
+    assert(fabsf(x - 720) < .01f && fabsf(y - 540) < .01f);
+    game_step(&g, 1000000, W, H);
+    assert(g.target == 0 && g.a[0].x == 920);
+    g.led = false;
+    game_step(&g, 1000000 + STEP, W, H);
+    assert(g.target == -1);
 }
 
 static void test_shoot(void) {
@@ -266,6 +320,34 @@ static void test_partial(void) {
     free(a), free(b), free(part), free(full);
 }
 
+static void test_layers(void) {
+    uint32_t *a = malloc((size_t)W * H * 4);
+    game g;
+    one(&g, 300, 400, 200);
+    game_canvas_reset();
+    game_draw(&g, 1000000, a, W, H);
+    game_draw(&g, 1000000, a, W, H);
+    int tiles = 0;
+    for (int i = 0; i < GFX_TILES; i++) tiles += game_changed()[i];
+    const int cols = (W + GFX_TILE - 1) / GFX_TILE;
+    assert(!game_changed()[(H - 40) / GFX_TILE * cols + W / 2 / GFX_TILE]);   /* the resting gun */
+    assert(tiles > 0 && tiles < cols * ((H + GFX_TILE - 1) / GFX_TILE) / 2);
+    g.score = 700;                                                            /* the HUD changes */
+    game_draw(&g, 1000000, a, W, H);
+    assert(game_changed()[(H - 100) / GFX_TILE * cols + 60 / GFX_TILE]);
+    uint32_t *b = malloc((size_t)W * H * 4);
+    memcpy(b, a, (size_t)W * H * 4);
+    game_canvas_reset();
+    game_draw(&g, 1000000, a, W, H);
+    assert(!memcmp(a, b, (size_t)W * H * 4));
+    /* the small gun covers less */
+    g.small_gun = true;
+    game_draw(&g, 1000000, b, W, H);
+    assert(memcmp(a, b, (size_t)W * H * 4));
+    assert(a[(size_t)(H - 10) * W + 520] >> 24 && !(b[(size_t)(H - 10) * W + 520] >> 24));
+    free(a), free(b);
+}
+
 static void test_testcard(void) {
     static uint32_t px[640 * 360];
     game_draw_testcard(px, 640, 360);
@@ -276,9 +358,12 @@ static void test_testcard(void) {
 int main(void) {
     test_testcard();
     test_partial();
+    test_layers();
     test_spawn();
     test_move();
     test_away();
+    test_places();
+    test_lead();
     test_shoot();
     test_weapons();
     test_draw();

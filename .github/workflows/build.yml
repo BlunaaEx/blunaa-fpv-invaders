@@ -21,7 +21,7 @@ jobs:
           path: platform
           persist-credentials: false
       - name: Test tools
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.23.0
