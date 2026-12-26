@@ -2,8 +2,8 @@
   "schema": 3,
   "sdk": "^1.0.0",
   "id": "blunaa_fpv_invaders",
-  "name": "Blunaa - FPV Invaders v2.2.0",
-  "version": "2.2.0",
+  "name": "Blunaa - FPV Invaders v2.3.0",
+  "version": "2.3.0",
   "summary": "AR alien shooter over the drone's camera picture.",
   "description": "Aliens appear at random and stay with the picture as the camera moves (estimated from the picture, so they can drift). Keep the crosshair on one to shoot. Visual only: nothing is sent to the drone. Experimental.",
   "authors": [
@@ -47,7 +47,7 @@
   },
   "menu": [
     {
-      "label": "Blunaa - FPV Invaders v2.2.0",
+      "label": "Blunaa - FPV Invaders v2.3.0",
       "subtitle": "AR alien shooter",
       "run": "fpv_invaders",
       "args": [],
@@ -61,6 +61,7 @@
   "memory": { "type": "bool", "label": "Remember places", "default": true, "live": true, "help": "Recognises views seen before and puts the aliens back where they were." },
   "threads": { "type": "bool", "label": "Two threads", "default": true, "help": "Follows the picture and draws on two processor cores. Applies at the next start." },
   "volume": { "type": "enum", "label": "Sound volume", "default": "Medium", "options": ["Off", "Low", "Medium", "High"], "live": true, "help": "Shot and reload sounds on a USB-C sound adapter. Turn down before putting headphones on." },
+  "turning": { "type": "enum", "label": "Turning monsters", "default": "Toward flight", "options": ["Toward flight", "Away", "Off"], "live": true, "help": "While the picture moves sideways the monsters show a turned view. Turning the drone on the spot counts too." },
   "small_gun": { "type": "bool", "label": "Small gun", "default": false, "live": true },
   "lens": { "type": "int", "label": "Lens correction", "default": 0, "min": -20, "max": 20, "unit": "%", "live": true, "help": "Leave at 0: the value for this camera has not been measured yet." }
  },

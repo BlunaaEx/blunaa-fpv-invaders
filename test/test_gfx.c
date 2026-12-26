@@ -107,6 +107,31 @@ int main(void) {
             const surface a = art_alien(k, f);
             assert(painted(a) > ART_ALIEN * ART_ALIEN / 6 && !a.px[0] && !a.px[ART_ALIEN * ART_ALIEN - 1]);
             assert(memcmp(a.px, art_alien(k, (f + 1) % ART_FRAMES).px, ART_ALIEN * ART_ALIEN * 4));
+    for (int k = 0; k < ART_KINDS; k++) {                   /* the turned views */
+        const size_t len = ART_ALIEN * ART_ALIEN * 4;
+        assert(art_view(k, ART_FRONT, 3).px == art_alien(k, 3).px);
+        for (int f = 0; f < ART_FRAMES; f++) {
+            const surface l = art_view(k, ART_LEFT, f), r = art_view(k, ART_RIGHT, f);
+            assert(painted(l) > 8000 && painted(r) > 8000);
+            assert(memcmp(l.px, r.px, len) && memcmp(l.px, art_alien(k, f).px, len));
+        }
+    }
+    /* the face really moves: the middle of the eyes' brightest pixels goes left and right */
+    for (int k = 0; k < ART_KINDS; k++) {
+        float mid[3];
+        for (int view = ART_FRONT; view <= ART_RIGHT; view++) {
+            const surface a = art_view(k, view, 0);
+            double sum = 0, n = 0;
+            for (int y = 0; y < a.h; y++)
+                for (int x = 0; x < a.w; x++) {
+                    const uint32_t q = a.px[y * a.w + x];
+                    if (q >> 24 == 255 && (q >> 8 & 255) > 235 && (q >> 16 & 255) > 200) sum += x, n++;
+                }
+            assert(n > 0);
+            mid[view] = (float)(sum / n);
+        }
+        assert(mid[ART_LEFT] < mid[ART_FRONT] - 8 && mid[ART_RIGHT] > mid[ART_FRONT] + 8);
+    }
         }
     for (int i = 0; i < ART_GUNS; i++) {
         const surface g = art_gun(i);

@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "card_write.h"
+#include "art.h"
 #include "game.h"
 
 #define W 1440
@@ -374,7 +375,54 @@ static void test_testcard(void) {
     assert(px[30 * 640 + 30] == 0xFF101418u && px[180 * 640 + 320] == 0xFFFFD43Bu);
 }
 
+/* sideways movement for `n` pictures of `us`, `px` card px each */
+static void fly(game *g, uint64_t *now, float px, int n, uint64_t us) {
+    for (int i = 0; i < n; i++) {
+        game_move(g, (motion){ 1, 0, px / 4, 0 }, 4, W, H);
+        *now += us, game_step(g, *now, W, H);
+    }
+}
+
+static void test_turn(void) {
+    static const uint64_t RATE[] = { 33000, 130000 };       /* fast and slow picture rates */
+    for (int r = 0; r < 2; r++) {
+        const uint64_t us = RATE[r];
+        const float per = (float)us / 1e6f * W;             /* px per picture at 1 width/s */
+        const int sec = (int)(1000000 / us) + 1;
+        game g;
+        game_init(&g, 1);
+        g.next_spawn = G_NEVER;
+        uint64_t now = 1000000;
+        game_step(&g, now, W, H);
+        fly(&g, &now, 0, sec, us);
+        assert(g.view == ART_FRONT);
+        fly(&g, &now, .4f * per, sec, us);                  /* scene goes right: the drone flies left */
+        assert(g.view == ART_LEFT);
+        fly(&g, &now, 0, 2 * sec, us);
+        assert(g.view == ART_FRONT);
+        fly(&g, &now, -.4f * per, sec, us);
+        assert(g.view == ART_RIGHT);
+        fly(&g, &now, .4f * per, sec, us);                  /* straight over to the other side */
+        assert(g.view == ART_LEFT);
+        fly(&g, &now, 0, 2 * sec, us);
+        for (int i = 0; i < 4 * sec; i++) {                 /* jitter and slow drift do not turn them */
+            fly(&g, &now, (i & 1 ? .3f : -.3f) * per, 1, us);
+            assert(us > 50000 || g.view == ART_FRONT);
+        }
+        fly(&g, &now, 0, 2 * sec, us);
+        fly(&g, &now, .03f * per, 2 * sec, us);
+        assert(g.view == ART_FRONT);
+        g.turning = -1;
+        fly(&g, &now, .4f * per, sec, us);
+        assert(g.view == ART_RIGHT);
+        g.turning = 0;
+        fly(&g, &now, .4f * per, sec, us);
+        assert(g.view == ART_FRONT);
+    }
+}
+
 int main(void) {
+    test_turn();
     test_testcard();
     test_partial();
     test_layers();

@@ -27,6 +27,10 @@
 #define G_BRUTE_HP 6
 #define G_LORD_HP 12
 #define G_BANNER_US 2500000u
+/* the monsters turn while the drone flies sideways; speeds in card widths per second */
+#define G_TURN_ON .12f               /* faster than this: show a turned view */
+#define G_TURN_OFF .05f              /* slower than this: front view again */
+#define G_TURN_SMOOTH_US 250000.0f   /* the speed is averaged over about this */
 
 typedef struct {
     const char *name;
@@ -59,6 +63,10 @@ typedef struct {
     motion lead;                     /* movement expected until the picture is shown, card px */
     bool led;                        /* lead is in use */
     bool small_gun;
+    int turning;                     /* setting: 1 faces the way the drone flies, -1 away from it, 0 never */
+    int view;                        /* ART_FRONT, ART_LEFT or ART_RIGHT (art.h) */
+    float shifted, speed;            /* sideways scene movement: since the last step in card px; averaged, widths/s */
+    uint64_t stepped;
 } game;
 
 void game_init(game *g, uint32_t seed);
