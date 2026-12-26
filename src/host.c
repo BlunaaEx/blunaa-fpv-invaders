@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/* See host.h. */
+#include "host.h"
+#include <dirent.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <time.h>
+#include <unistd.h>
+#include "bridge.h"
+#include "tg_status.h"
+
+static volatile sig_atomic_t g_stop;
+/* atomic: the camera thread reads it too */
+static void on_signal(int s) { (void)s; __atomic_store_n(&g_stop, 1, __ATOMIC_RELAXED); }
+int stopping(void) { return __atomic_load_n(&g_stop, __ATOMIC_RELAXED); }
+
+void host_catch_signals(void) {
+    struct sigaction sa = { .sa_handler = on_signal };
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+}
+
+uint64_t now_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
+}
+
+/* one line to stderr, which main points at game.log */
+void vlog(const char *fmt, ...) {
+    va_list a;
+    va_start(a, fmt);
+    vfprintf(stderr, fmt, a);
+    va_end(a);
+    fputc('\n', stderr);
+}
+
+const char *env_or(const char *name, const char *fallback) {
+    const char *v = getenv(name);
+    return v && *v ? v : fallback;
+}
+
+void write_status(const char *path, const char *tone, const char *value, const char *detail) {
+    char s[512];
+    int n = tg_status_self(s, sizeof s);        /* tinkerglass's own first lines */
+    if (n < 0 || (size_t)n >= sizeof s) return;
+    snprintf(s + n, sizeof s - (size_t)n, "tone=%s\nvalue=%s\ndetail=%s\n", tone, value, detail);
+    if (tg_status_store(path, s) != 0) vlog("status not written");
+}
+
+int take_or_stop(const char *path) {
+    const int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0) return 0;
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        char b[32] = "";
+        if (pread(fd, b, sizeof b - 1, 0) > 0) {
+            const long pid = strtol(b, NULL, 10);          /* the lock is held, so its writer lives */
+            if (pid > 1) kill((pid_t)pid, SIGTERM);
+        }
+        close(fd);
+        return 0;
+    }
+    char b[32];
+    const int n = snprintf(b, sizeof b, "%ld\n", (long)getpid());
+    if (ftruncate(fd, 0) != 0 || pwrite(fd, b, (size_t)n, 0) != n) { close(fd); return 0; }
+    return 1;                                              /* fd stays open: it holds the lock */
+}
+
+void probe_audio(const char *cards, const char *dir) {
+    static char last[512] = "?";
+    char now[512] = "";
+    size_t n = 0;
+    FILE *f = fopen(cards, "r");
+    if (f) n = fread(now, 1, 300, f), fclose(f);
+    for (size_t i = 0; i < n; i++)
+        if (now[i] == '\n') now[i] = ' ';
+    n += (size_t)snprintf(now + n, sizeof now - n, "| nodes:");
+    DIR *d = opendir(dir);
+    for (struct dirent *e; d && (e = readdir(d));)
+        if (e->d_name[0] != '.' && n < sizeof now - 32) n += (size_t)snprintf(now + n, sizeof now - n, " %.24s", e->d_name);
+    if (d) closedir(d);
+    if (strcmp(now, last)) memcpy(last, now, sizeof last), vlog("audio: %s", now);
+}

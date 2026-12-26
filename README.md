@@ -1,11 +1,11 @@
-# Blunaa - FPV Invaders 2.3.0 (alpha)
+# Blunaa - FPV Invaders 2.4.0 (alpha)
 
-AR alien shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. Version 2.0.0 ran on goggles; **2.3.0 is not tested on goggles.** Mod and documents carry the same version.
+AR alien shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. Versions 2.0.0 and 2.2.0 ran on goggles; **2.4.0 is not tested on goggles.** 2.4.0 reorganises and documents the code; it is meant to behave like 2.3.0. Mod and documents carry the same version.
 
 The workflow builds tinkerglass 0.4.0 with this mod and publishes its web app with GitHub Pages
 (Settings → Pages → Source: GitHub Actions). Source of the published app: tinkerglass tag `v0.4.0` plus this repository.
 
-Setup and risks: `docs/`.
+How the code is put together: `docs/ARCHITECTURE.md`. Setup and risks: `docs/`.
 
 ## Install (try only, gone after a restart)
 1. Open the published app in Chrome or Edge, goggles on USB, **Connect**.
@@ -32,6 +32,10 @@ Setup and risks: `docs/`.
     TG=<tinkerglass 0.4.0 checkout> ./test/run.sh
 
 Needs gcc or clang and python3; with node and the checkout's packages installed, `mod.json` is also checked by tinkerglass. They run on every push and pull request. Everything runs on the computer: **no Android build and no goggles are tested by them.** New code comes with a test.
+
+After a change that must not alter what is drawn or how the game plays:
+
+    TG=<tinkerglass checkout> tools/compare_golden.sh <earlier commit>
 
 ## Credits and licences
 - © 2026 Blunaa ([BlunaaEx](https://github.com/BlunaaEx)). AGPL-3.0-or-later (`LICENSE`) with an attribution term under section 7(b) (`NOTICE`): keep the name Blunaa and the GitHub user.

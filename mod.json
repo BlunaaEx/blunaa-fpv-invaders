@@ -2,8 +2,8 @@
   "schema": 3,
   "sdk": "^1.0.0",
   "id": "blunaa_fpv_invaders",
-  "name": "Blunaa - FPV Invaders v2.3.0",
-  "version": "2.3.0",
+  "name": "Blunaa - FPV Invaders v2.4.0",
+  "version": "2.4.0",
   "summary": "AR alien shooter over the drone's camera picture.",
   "description": "Aliens appear at random and stay with the picture as the camera moves (estimated from the picture, so they can drift). Keep the crosshair on one to shoot. Visual only: nothing is sent to the drone. Experimental.",
   "authors": [
@@ -29,7 +29,14 @@
       "fpv_invaders": {
         "src": [
           "src/main.c",
+          "src/host.c",
+          "src/camera.c",
+          "src/frame.c",
+          "src/overlay.c",
           "src/game.c",
+          "src/render.c",
+          "src/draw_world.c",
+          "src/draw_hud.c",
           "src/gfx.c",
           "src/art.c",
           "src/sound.c",
@@ -47,7 +54,7 @@
   },
   "menu": [
     {
-      "label": "Blunaa - FPV Invaders v2.3.0",
+      "label": "Blunaa - FPV Invaders v2.4.0",
       "subtitle": "AR alien shooter",
       "run": "fpv_invaders",
       "args": [],

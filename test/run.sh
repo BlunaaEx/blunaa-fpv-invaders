@@ -14,11 +14,23 @@ trap '[ -z "$APP_PID" ] || kill "$APP_PID" 2>/dev/null || true' EXIT
 cd "$B"
 mkdir obj
 obj() { $CC $F -c "$1" -o "obj/$2.o"; }
-for s in game gfx art sound track main; do obj "$M/src/$s.c" "$s"; done
+RENDER="render draw_world draw_hud gfx art"
+APP="main host camera frame overlay game $RENDER sound track"
+for s in $APP; do obj "$M/src/$s.c" "$s"; done
+objs() { for s in "$@"; do printf 'obj/%s.o ' "$s"; done; }
+srcs() { for s in "$@"; do printf '%s/src/%s.c ' "$M" "$s"; done; }
 
 echo "== game"
 obj "$M/test/test_game.c" test_game
-$CC $F obj/test_game.o obj/game.o obj/gfx.o obj/art.o -lm -o t_game && ./t_game
+$CC $F obj/test_game.o $(objs game $RENDER) -lm -o t_game && ./t_game
+
+echo "== sighting to world"
+obj "$M/test/test_frame.c" test_frame
+$CC $F obj/test_frame.o $(objs frame game track) -lm -o t_frame && ./t_frame
+
+echo "== overlay file"
+obj "$M/test/test_overlay.c" test_overlay
+$CC $F obj/test_overlay.o obj/overlay.o -o t_overlay && ./t_overlay
 
 echo "== drawing"
 obj "$M/test/test_gfx.c" test_gfx
@@ -61,12 +73,12 @@ $CC $F obj/test_mdc.o -ldl -o t_mdc && ./t_mdc "$B/full" "$B/partial" "$B/empty"
 
 echo "== program"
 obj "$M/test/fake_drone.c" fake_drone
-$CC $F obj/main.o obj/game.o obj/gfx.o obj/art.o obj/sound.o obj/track.o obj/fake_drone.o -lm -lpthread -o app
+$CC $F $(objs $APP) obj/fake_drone.o -lm -lpthread -o app
 $CC $F "$M/test/check_overlay.c" -o check_overlay
 
 # the two threads under the thread sanitizer
 TSAN_F="-std=gnu11 -g -O1 -fsanitize=thread -I $M/src -I $M/test -I $TG/device/sdk"
-$CC $TSAN_F "$M"/src/main.c "$M"/src/game.c "$M"/src/gfx.c "$M"/src/art.c "$M"/src/sound.c "$M"/src/track.c "$M"/test/fake_drone.c -lm -lpthread -o app_tsan
+$CC $TSAN_F $(srcs $APP) "$M"/test/fake_drone.c -lm -lpthread -o app_tsan
 
 fail() { echo "FAIL program: $*"; cat run/game.log 2>/dev/null || true; exit 1; }
 n=0
@@ -152,7 +164,8 @@ if command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/
     A="aarch64-linux-gnu-gcc -O3 -std=gnu11 -static -Wall -Wextra -Wno-unused-parameter -Werror -I $M/src -I $M/test -I $TG/device/sdk"
     $A "$M/test/test_kern.c" -o a_kern && qemu-aarch64 ./a_kern
     $A "$M/test/test_track.c" "$M/src/track.c" -lm -o a_track && qemu-aarch64 ./a_track
-    $A "$M/test/test_game.c" "$M/src/game.c" "$M/src/gfx.c" "$M/src/art.c" -lm -o a_game && qemu-aarch64 ./a_game
+    $A "$M/test/test_game.c" $(srcs game $RENDER) -lm -o a_game && qemu-aarch64 ./a_game
+    $A "$M/test/test_frame.c" $(srcs frame game track) -lm -o a_frame && qemu-aarch64 ./a_frame
 else
     echo "ARM (NEON) tests SKIPPED (no aarch64-linux-gnu-gcc and qemu-aarch64)"
 fi
@@ -173,7 +186,7 @@ fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
     echo "== line coverage"
-    for s in game:game gfx:gfx art:art sound:test_sound track:track main:main; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in main:main host:host camera:camera frame:frame overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound track:track; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
     for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
 fi
 echo "ALL TESTS PASSED"

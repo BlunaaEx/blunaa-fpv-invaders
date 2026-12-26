@@ -6,7 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* predict, memory, threads, small_gun: 0 or 1; lens: -20..20 %; volume: 0 off .. 3 high;
+ * turning: 1 toward flight, -1 away, 0 off */
 typedef struct { int predict, memory, threads, small_gun, lens, volume, turning; } settings;
+
+/* Defaults, then whatever the file says. Unknown lines and values are ignored; path may be NULL. */
 
 static inline void settings_read(settings *s, const char *path) {
     *s = (settings){ .predict = 1, .memory = 1, .threads = 1, .small_gun = 0, .lens = 0, .volume = 2, .turning = 1 };

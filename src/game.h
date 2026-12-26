@@ -1,89 +1,107 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* Game and renderer: no device calls, so it runs in the host tests. */
+/*
+ * The game world: the monsters, the weapons and the rules. No drawing and no device calls, so it
+ * runs unchanged in the host tests. Drawing is in render.h.
+ *
+ * Coordinates: everything here is in "card pixels", the pixels of the overlay picture, origin top
+ * left. The crosshair is the centre of the card. Camera motion arrives in tracker pixels (the
+ * reduced picture of track.h) together with the factor k that turns them into card pixels.
+ *
+ * Times are microseconds of the monotonic clock, passed in by the caller; the world has no clock.
+ */
 #ifndef FPV_INVADERS_GAME_H
 #define FPV_INVADERS_GAME_H
 #include <stdbool.h>
 #include <stdint.h>
 #include "track.h"
+#include "views.h"
 
 #define G_ALIENS 6                   /* slots: the living one and those still bursting */
 #define G_LIVE 1                     /* one monster at a time */
 #define G_PAUSE_MIN_US 3000000u      /* after one is gone, this long to the next, */
 #define G_PAUSE_MAX_US 6000000u      /* ... up to this long */
 #define G_NEVER UINT64_MAX           /* next_spawn: none will come (tests) */
-#define G_HP 3
-#define G_MAG 8
+#define G_HP 3                       /* hit points of a normal monster */
+#define G_MAG 8                      /* shots per magazine of the first weapon */
 #define G_GROW_US 400000u            /* a new alien grows this long and cannot be hit */
 #define G_AIM_US 250000u             /* crosshair this long on an alien before the first shot */
-#define G_SHOT_US 300000u            /* between two shots */
-#define G_RELOAD_US 1500000u
-#define G_BURST_US 500000u
+#define G_SHOT_US 300000u            /* between two shots of the first weapon */
+#define G_RELOAD_US 1500000u         /* reload time of the first two weapons */
+#define G_BURST_US 500000u           /* how long a killed monster's burst is shown */
 #define G_SPAWN_US 2000000u          /* the first one comes after half of this */
 #define G_AWAY_US 8000000u           /* out of sight this long: a new one may come in its place */
 #define G_FORGET_US 60000000u        /* out of sight this long: gone */
-#define G_POINTS 100                /* per normal alien; heavier ones count 3 and 6 times */
+#define G_POINTS 100                 /* per normal alien; heavier ones count 3 and 6 times */
 #define G_WEAPONS 3
 #define G_KINDS 5                    /* 0..2 normal, 3 brute, 4 overlord */
 #define G_BRUTE_HP 6
 #define G_LORD_HP 12
-#define G_BANNER_US 2500000u
+#define G_BANNER_US 2500000u         /* how long "NEW WEAPON" is shown */
 /* the monsters turn while the drone flies sideways; speeds in card widths per second */
 #define G_TURN_ON .12f               /* faster than this: show a turned view */
 #define G_TURN_OFF .05f              /* slower than this: front view again */
 #define G_TURN_SMOOTH_US 250000.0f   /* the speed is averaged over about this */
 
+/* One weapon. The game starts with G_ARMS[0]; the others come with kills. */
 typedef struct {
-    const char *name;
-    int damage, mag;
+    const char *name;                /* as shown in the HUD */
+    int damage, mag;                 /* hit points per shot; shots per magazine */
     unsigned from_kills;             /* unlocked after this many kills */
-    uint64_t shot_us, reload_us;
-    uint32_t colour;
+    uint64_t shot_us, reload_us;     /* between two shots; for a reload */
+    uint32_t colour;                 /* HUD and muzzle flash, 0xAARRGGBB */
 } g_weapon;
 extern const g_weapon G_ARMS[G_WEAPONS];
 
+/* One monster slot. */
 typedef struct {
     float x, y, size;                /* centre and width on the card, px */
-    uint64_t born, hit_at, died, away;
-    int hp, max_hp, kind;
-    bool used;
+    uint64_t born, hit_at, died, away; /* when it appeared, was last hit, was killed, left the card; 0: not */
+    int hp, max_hp, kind;            /* hit points left and full; kind 0..G_KINDS-1 */
+    bool used;                       /* the slot holds a monster (living or bursting) */
     struct { unsigned serial; float x, y, size; } home[T_PLACES];   /* where it was in each remembered view */
 } g_alien;
 
+/* The whole game. Set from outside: tracking and the fields under "settings and inputs". */
 typedef struct {
     g_alien a[G_ALIENS];
     int target;                      /* alien under the crosshair, -1 none */
-    uint64_t aim_since, shot_at, reload_at, next_spawn;
-    int ammo, weapon;
+    uint64_t aim_since, shot_at, reload_at, next_spawn; /* reload_at 0: not reloading */
+    int ammo, weapon;                /* shots left in the magazine; index into G_ARMS */
     uint64_t unlocked_at;            /* when the last new weapon came, 0: none yet */
     unsigned kills, score, shots, hits, spawned;
-    uint32_t rng;
-    bool tracking;
+    uint32_t rng;                    /* state of the random numbers */
+    bool tracking;                   /* the tracker knows how the picture moved (HUD: TRACK/LOST) */
     bool occupied;                   /* a monster is there; the pause starts when it goes */
+    /* settings and inputs */
     float k1;                        /* lens correction, as the tracker's */
     motion lead;                     /* movement expected until the picture is shown, card px */
     bool led;                        /* lead is in use */
     bool small_gun;
     int turning;                     /* setting: 1 faces the way the drone flies, -1 away from it, 0 never */
-    int view;                        /* ART_FRONT, ART_LEFT or ART_RIGHT (art.h) */
+    /* turned views */
+    int view;                        /* ART_FRONT, ART_LEFT or ART_RIGHT (views.h) */
     float shifted, speed;            /* sideways scene movement: since the last step in card px; averaged, widths/s */
-    uint64_t stepped;
+    uint64_t stepped;                /* time of the last step */
 } game;
 
+/* An empty world with the first weapon. The same seed gives the same game. */
 void game_init(game *g, uint32_t seed);
-/* the camera moved by m (track.h, in tracker px); k: card px per tracker px */
+
+/* The camera moved by m (track.h, in tracker px); k: card px per tracker px. Moves the monsters
+ * with the picture, so that they seem to stay where they were in the room. */
 void game_move(game *g, motion m, float k, int card_w, int card_h);
-/* the tracker's reference view is `place`/`serial` and the camera moved by `from` since it: note where
- * the aliens are in it, or, when it was recognised again (returned), put them back where they were */
+
+/* The tracker's reference view is `place`/`serial` and the camera moved by `from` since it: note
+ * where the aliens are in it, or, when it was recognised again (returned), put them back where they
+ * were. This removes the error that builds up while following. */
 void game_place(game *g, int place, unsigned serial, motion from, bool returned, float k, int card_w, int card_h);
-/* where an alien is shown: its place plus the lead */
+
+/* Where an alien is shown: its place plus the lead. */
 void game_shown(const game *g, const g_alien *a, int card_w, int card_h, float *x, float *y);
+
+/* A copy of the alien as it is drawn and aimed at: shown position and size. */
+g_alien game_seen(const game *g, const g_alien *a, int card_w, int card_h);
+
+/* One step of the rules at time `now`: turn, forget, spawn, reload, aim and shoot. */
 void game_step(game *g, uint64_t now, int card_w, int card_h);
-/* straight-alpha BGRA (0xAARRGGBB), clears the card first */
-void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h);
-/* Call after allocating a new canvas. */
-void game_canvas_reset(void);
-/* Tiles (gfx.h) that may differ from the picture before the last game_draw. */
-const uint8_t *game_changed(void);
-/* A small fixed picture shown first: the mod is on and the goggles show its card. */
-void game_draw_testcard(uint32_t *px, int w, int h);
 #endif

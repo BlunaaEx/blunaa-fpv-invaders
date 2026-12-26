@@ -16,6 +16,7 @@
 
 typedef struct { float v[4]; bool have; } predictor;     /* per us: x, y, roll, zoom */
 
+/* one quantity: now and before are speeds per us, lead the time to look ahead, max the limit */
 static inline float predict_part(float now, float before, float lead, float max) {
     if (now * before <= 0) return 0;
     float x = (fabsf(now) < fabsf(before) ? now : before) * lead * 0.8f;

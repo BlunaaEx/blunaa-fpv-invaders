@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* What drone.c (taken unchanged from tinkerglass mods/screencast) needs from its host program. */
+/*
+ * What drone.c (taken unchanged from tinkerglass mods/screencast, as are mdc.c and mdc.h) needs
+ * from its host program (host.c), and what it offers. frame: copy of the brightness and colour
+ * planes; the caller frees data.
+ */
 #ifndef FPV_INVADERS_BRIDGE_H
 #define FPV_INVADERS_BRIDGE_H
 #include <stddef.h>
