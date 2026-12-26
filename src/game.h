@@ -16,7 +16,8 @@
 #define G_RELOAD_US 1500000u
 #define G_BURST_US 500000u
 #define G_SPAWN_US 2000000u
-#define G_AWAY_US 8000000u           /* out of sight this long: gone */
+#define G_AWAY_US 8000000u           /* out of sight this long: a new one may come in its place */
+#define G_FORGET_US 60000000u        /* out of sight this long: gone */
 #define G_POINTS 100                /* per normal alien; heavier ones count 3 and 6 times */
 #define G_WEAPONS 3
 #define G_KINDS 5                    /* 0..2 normal, 3 brute, 4 overlord */
@@ -38,6 +39,7 @@ typedef struct {
     uint64_t born, hit_at, died, away;
     int hp, max_hp, kind;
     bool used;
+    struct { unsigned serial; float x, y, size; } home[T_PLACES];   /* where it was in each remembered view */
 } g_alien;
 
 typedef struct {
@@ -49,11 +51,20 @@ typedef struct {
     unsigned kills, score, shots, hits, spawned;
     uint32_t rng;
     bool tracking;
+    float k1;                        /* lens correction, as the tracker's */
+    motion lead;                     /* movement expected until the picture is shown, card px */
+    bool led;                        /* lead is in use */
+    bool small_gun;
 } game;
 
 void game_init(game *g, uint32_t seed);
 /* the camera moved by m (track.h, in tracker px); k: card px per tracker px */
 void game_move(game *g, motion m, float k, int card_w, int card_h);
+/* the tracker's reference view is `place`/`serial` and the camera moved by `from` since it: note where
+ * the aliens are in it, or, when it was recognised again (returned), put them back where they were */
+void game_place(game *g, int place, unsigned serial, motion from, bool returned, float k, int card_w, int card_h);
+/* where an alien is shown: its place plus the lead */
+void game_shown(const game *g, const g_alien *a, int card_w, int card_h, float *x, float *y);
 void game_step(game *g, uint64_t now, int card_w, int card_h);
 /* straight-alpha BGRA (0xAARRGGBB), clears the card first */
 void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h);

@@ -2,6 +2,7 @@
 #include "game.h"
 #include "art.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 const g_weapon G_ARMS[G_WEAPONS] = {
@@ -23,26 +24,74 @@ static float chance(game *g) {
     return (float)(g->rng >> 8) / 16777216.0f;
 }
 
+/* a motion in tracker px as one in card px */
+static motion scaled(motion m, float k) { return (motion){ m.a, m.b, m.tx * k, m.ty * k }; }
+
+static void move_point(float k1, motion m, int w, int h, float *x, float *y) {
+    const float cx = (float)w / 2, cy = (float)h / 2;
+    float u = *x - cx, v = *y - cy;
+    motion_point(m, k1, hypotf(cx, cy), &u, &v);
+    *x = cx + u, *y = cy + v;
+}
+
+static float fit_size(float size, int card_h) {
+    return size > (float)card_h ? (float)card_h : size < 36 ? 36 : size;
+}
+
 void game_move(game *g, motion m, float k, int card_w, int card_h) {
-    const float cx = (float)card_w / 2, cy = (float)card_h / 2, zoom = hypotf(m.a, m.b);
+    const motion c = scaled(m, k);
+    const float zoom = hypotf(m.a, m.b);
     for (int i = 0; i < G_ALIENS; i++) {
         g_alien *a = &g->a[i];
         if (!a->used) continue;
-        const float x = a->x - cx, y = a->y - cy;
-        a->x = cx + m.a * x - m.b * y + m.tx * k;
-        a->y = cy + m.b * x + m.a * y + m.ty * k;
-        a->size *= zoom;
-        if (a->size > (float)card_h) a->size = (float)card_h;
-        if (a->size < 36) a->size = 36;
+        move_point(g->k1, c, card_w, card_h, &a->x, &a->y);
+        a->size = fit_size(a->size * zoom, card_h);
     }
+}
+
+void game_place(game *g, int place, unsigned serial, motion from, bool returned, float k, int card_w, int card_h) {
+    if (place < 0 || place >= T_PLACES || !serial) return;
+    const motion to = scaled(from, k), back = motion_inverse(to);
+    const float zoom = hypotf(from.a, from.b);
+    for (int i = 0; i < G_ALIENS; i++) {
+        g_alien *a = &g->a[i];
+        if (!a->used) continue;
+        if (a->home[place].serial != serial) {                  /* first time in this view */
+            float x = a->x, y = a->y;
+            move_point(g->k1, back, card_w, card_h, &x, &y);
+            a->home[place].serial = serial, a->home[place].x = x, a->home[place].y = y;
+            a->home[place].size = a->size / zoom;
+        } else if (returned) {
+            a->x = a->home[place].x, a->y = a->home[place].y;
+            move_point(g->k1, to, card_w, card_h, &a->x, &a->y);
+            a->size = fit_size(a->home[place].size * zoom, card_h);
+        }
+    }
+}
+
+void game_shown(const game *g, const g_alien *a, int card_w, int card_h, float *x, float *y) {
+    *x = a->x, *y = a->y;
+    if (g->led) move_point(g->k1, g->lead, card_w, card_h, x, y);
+}
+
+/* the alien as it is drawn and aimed at */
+static g_alien shown(const game *g, const g_alien *a, int w, int h) {
+    g_alien s = *a;
+    game_shown(g, a, w, h, &s.x, &s.y);
+    if (g->led) s.size = fit_size(a->size * hypotf(g->lead.a, g->lead.b), h);
+    return s;
 }
 
 static bool alive(const g_alien *a) { return a->used && !a->died; }
 
 static void spawn(game *g, uint64_t now, int w, int h) {
+    int slot = -1;
     for (int i = 0; i < G_ALIENS; i++) {
-        g_alien *a = &g->a[i];
-        if (a->used) continue;
+        if (!g->a[i].used) { slot = i; break; }
+        if (g->a[i].away && !g->a[i].died && (slot < 0 || g->a[i].away < g->a[slot].away)) slot = i;
+    }
+    if (slot >= 0) {
+        g_alien *a = &g->a[slot];
         const float size = (float)h * (0.14f + 0.10f * chance(g));
         float x, y;
         int tries = 0;
@@ -57,7 +106,6 @@ static void spawn(game *g, uint64_t now, int w, int h) {
         const float grown = size * (kind == 4 ? 1.7f : kind == 3 ? 1.35f : 1.0f);
         *a = (g_alien){ .x = x, .y = y, .size = grown, .born = now, .hp = hp, .max_hp = hp, .kind = kind, .used = true };
         g->spawned++;
-        return;
     }
 }
 
@@ -71,13 +119,14 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
             if (now - a->died >= G_BURST_US) a->used = false;
             continue;
         }
-        if (a->x >= 0 && a->x < w && a->y >= 0 && a->y < h) a->away = 0;
+        const g_alien seen = shown(g, a, card_w, card_h);
+        if (seen.x >= 0 && seen.x < w && seen.y >= 0 && seen.y < h) a->away = 0;
         else if (!a->away) a->away = now;
-        if ((a->away && now - a->away >= G_AWAY_US) || fabsf(a->x - w / 2) > 2 * w || fabsf(a->y - h / 2) > 2 * w) {
+        if ((a->away && now - a->away >= G_FORGET_US) || fabsf(a->x - w / 2) > 4 * w || fabsf(a->y - h / 2) > 4 * w) {
             a->used = false;
             continue;
         }
-        live++;
+        if (!a->away || now - a->away < G_AWAY_US) live++;
     }
     if (!g->next_spawn) g->next_spawn = now + G_SPAWN_US / 2;
     if (live >= G_LIVE) g->next_spawn = now + G_SPAWN_US;
@@ -88,10 +137,10 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
 
     int under = -1;
     for (int i = 0; i < G_ALIENS; i++) {
-        const g_alien *a = &g->a[i];
-        if (!alive(a) || now - a->born < G_GROW_US) continue;
-        if (fabsf(a->x - w / 2) > a->size / 2 || fabsf(a->y - h / 2) > a->size / 2) continue;
-        if (under < 0 || a->size > g->a[under].size) under = i;    /* the nearest one */
+        if (!alive(&g->a[i]) || now - g->a[i].born < G_GROW_US) continue;
+        const g_alien a = shown(g, &g->a[i], card_w, card_h);
+        if (fabsf(a.x - w / 2) > a.size / 2 || fabsf(a.y - h / 2) > a.size / 2) continue;
+        if (under < 0 || g->a[i].size > g->a[under].size) under = i;    /* the nearest one */
     }
     if (under != g->target) g->target = under, g->aim_since = now;
     if (under < 0 || !g->ammo || now - g->aim_since < G_AIM_US || (g->shots && now - g->shot_at < arm->shot_us)) return;
@@ -206,37 +255,41 @@ static void draw_arrow(surface s, const g_alien *a) {
     gfx_poly(s, v, 4, RED, RED);
 }
 
+static bool gun_busy(const game *g, uint64_t now) {
+    return (g->shots && now - g->shot_at < 100000u) || g->reload_at;
+}
+
 static void draw_gun(surface s, const game *g, uint64_t now) {
     const g_weapon *arm = &G_ARMS[g->weapon];
     const uint32_t tint = arm->colour & 0xFFFFFFu;
     const bool firing = g->shots && now - g->shot_at < 100000u;
-    const float cx = (float)s.w / 2;
+    const float cx = (float)s.w / 2, k = g->small_gun ? 2.0f / 3 : 1;
     float down = 40;
     if (firing) down = 40 + 26 * (1 - (float)(now - g->shot_at) / 100000.0f);       /* kick back */
     else if (g->reload_at) {
         const float t = fminf((float)(now - g->reload_at) / (float)arm->reload_us, 1);
         down = 40 + 130 * sinf(t * 3.14159f);                                       /* lowered and up again */
     }
-    const float top = (float)s.h - ART_GUN_H + down;
+    const float top = (float)s.h - (ART_GUN_H - down) * k;
     if (firing) {                                   /* bolt to the crosshair and muzzle flash */
         const float thick = g->weapon == 2 ? 2.0f : 1.0f;
         const int barrels = g->weapon == 1 ? 2 : 1;
         const pt aim = { cx, (float)s.h / 2 };
         for (int b = 0; b < barrels; b++) {
-            const pt muzzle = { cx + (barrels == 2 ? (b ? 54.0f : -54.0f) : 0), top + 30 };
+            const pt muzzle = { cx + (barrels == 2 ? (b ? 54.0f : -54.0f) * k : 0), top + 30 * k };
             gfx_line(s, muzzle, aim, 22 * thick, 6 * thick, 0x60000000u | tint);
             gfx_line(s, muzzle, aim, 7 * thick, 2 * thick, 0xFFF0FCFFu);
-            gfx_glow(s, muzzle.x, muzzle.y, 90 * thick, 0xF0000000u | tint);
-            for (int k = 0; k < 7; k++) {
-                const float turn = 3.14159f * (1.05f + (float)k * .15f);
-                gfx_line(s, muzzle, (pt){ muzzle.x + cosf(turn) * 80 * thick, muzzle.y + sinf(turn) * 66 * thick }, 7, .5f,
-                         0xE0F0FCFFu);
+            gfx_glow(s, muzzle.x, muzzle.y, 90 * thick * k, 0xF0000000u | tint);
+            for (int i = 0; i < 7; i++) {
+                const float turn = 3.14159f * (1.05f + (float)i * .15f);
+                gfx_line(s, muzzle, (pt){ muzzle.x + cosf(turn) * 80 * thick * k, muzzle.y + sinf(turn) * 66 * thick * k },
+                         7 * k, .5f, 0xE0F0FCFFu);
             }
         }
         if (g->weapon == 2) gfx_glow(s, aim.x, aim.y, 110, 0xE0000000u | tint);
     }
-    gfx_sprite(s, art_gun(g->weapon), cx - ART_GUN_W / 2.0f, top, ART_GUN_W, ART_GUN_H, firing ? 40 : 0);
-    if (g->reload_at) gfx_glow(s, cx, top + 232, 70, 0xD0FFC043u);
+    gfx_sprite(s, art_gun(g->weapon), cx - ART_GUN_W * k / 2, top, ART_GUN_W * k, ART_GUN_H * k, firing ? 40 : 0);
+    if (g->reload_at) gfx_glow(s, cx, top + 232 * k, 70 * k, 0xD0FFC043u);
 }
 
 static void draw_crosshair(surface s, const game *g) {
@@ -250,47 +303,52 @@ static void draw_crosshair(surface s, const game *g) {
     gfx_ellipse(s, cx, cy, 3.5f, 3.5f, c, c);
 }
 
-/* what the last picture painted, so only that has to be cleared and sent again */
-static uint8_t painted[GFX_TILES], changed[GFX_TILES];
-static uint32_t *canvas;
+/* The picture is two layers. What moves (aliens, lock, a firing or reloading gun) is drawn anew
+ * each time; the HUD, crosshair and resting gun are kept and only redrawn when something in them
+ * changes. Only the tiles of either that may differ are put together and sent. */
+typedef struct {
+    int weapon, ammo, bar, banner, locked, tracking, gun, small;
+    unsigned live, score, next;
+} hud_key;
+
+static uint8_t moving[GFX_TILES], moved[GFX_TILES], still[GFX_TILES], changed[GFX_TILES];
+static uint32_t *canvas, *front, *back;          /* front: what moves; back: the kept layer */
 static int canvas_w, canvas_h;
+static hud_key kept;
 
 void game_canvas_reset(void) { canvas = NULL; }
 const uint8_t *game_changed(void) { return changed; }
 
-static void clear_painted(uint32_t *px, int w, int h) {
-    if (px != canvas || w != canvas_w || h != canvas_h) {
-        memset(px, 0, (size_t)w * (size_t)h * 4);
-        memset(changed, 1, sizeof changed);
-        canvas = px, canvas_w = w, canvas_h = h;
-        return;
-    }
-    memcpy(changed, painted, sizeof changed);
+static void clear_tiles(uint32_t *px, const uint8_t *tiles, int w, int h) {
     const int cols = (w + GFX_TILE - 1) / GFX_TILE;
     for (int y = 0; y < h; y++)
         for (int i = 0; i < cols; i++)
-            if (painted[y / GFX_TILE * cols + i]) {
+            if (tiles[y / GFX_TILE * cols + i]) {
                 const int x = i * GFX_TILE, n = x + GFX_TILE > w ? w - x : GFX_TILE;
                 memset(px + (size_t)y * (size_t)w + x, 0, (size_t)n * 4);
             }
 }
 
-void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h) {
-    clear_painted(px, w, h);
-    memset(painted, 0, sizeof painted);
-    art_prepare();
-    const surface s = { px, w, h, painted };
-    unsigned live = 0;
-    for (int i = 0; i < G_ALIENS; i++) {
-        const g_alien *a = &g->a[i];
-        if (!a->used) continue;
-        draw_alien(s, a, i, now);
-        if (!a->died) live++, draw_arrow(s, a);
+/* out = top over bottom */
+static void stack(uint32_t *out, const uint32_t *top, const uint32_t *bottom, int n) {
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint32_t t = 0, b = 0;
+        for (int k = 0; k < 8; k++) t |= top[i + k], b |= bottom[i + k];
+        if (!(t >> 24)) memcpy(out + i, bottom + i, 32);
+        else if (!(b >> 24)) memcpy(out + i, top + i, 32);
+        else
+            for (int k = 0; k < 8; k++) {
+                out[i + k] = bottom[i + k];
+                gfx_blend(out + i + k, top[i + k], 255);
+            }
     }
-    if (g->target >= 0) draw_lock(s, &g->a[g->target], g->aim_since, now);
-    draw_gun(s, g, now);
-    draw_crosshair(s, g);
+    for (; i < n; i++) out[i] = bottom[i], gfx_blend(out + i, top[i], 255);
+}
 
+static void draw_hud(surface s, const game *g, uint64_t now, unsigned live, int bar, bool banner) {
+    const int w = s.w, h = s.h;
+    const g_weapon *arm = &G_ARMS[g->weapon];
     char n[12];
     const float fw = (float)w, fh = (float)h;
     /* top left: is the picture being followed */
@@ -305,7 +363,6 @@ void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h) {
     gfx_text(s, fw / 2 + 100, 48, 34, n, AMBER);
     /* bottom left: weapon and score */
     panel(s, 36, fh - 200, 320, 164);
-    const g_weapon *arm = &G_ARMS[g->weapon];
     gfx_text(s, 60, fh - 178, 28, arm->name, arm->colour);
     if (g->weapon + 1 < G_WEAPONS) {                 /* kills until the next weapon */
         const unsigned want = G_ARMS[g->weapon + 1].from_kills;
@@ -320,14 +377,12 @@ void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h) {
     const float right = fw - 360;
     panel(s, right, fh - 200, 320, 164);
     if (g->reload_at) {
-        uint64_t done = now - g->reload_at;
-        if (done > arm->reload_us) done = arm->reload_us;
         gfx_text(s, right + 160 - gfx_text_width("RELOAD", 36) / 2, fh - 164, 36, "RELOAD", AMBER);
-        const float end = right + 24 + 272 * (float)done / (float)arm->reload_us;
+        const float end = right + 24 + (float)bar;
         const pt back[] = { { right + 24, fh - 100 }, { right + 296, fh - 100 }, { right + 296, fh - 72 }, { right + 24, fh - 72 } };
         const pt part[] = { back[0], { end, fh - 100 }, { end, fh - 72 }, back[3] };
         gfx_poly(s, back, 4, EMPTY, EMPTY);
-        if (done) gfx_poly(s, part, 4, AMBER, AMBER);
+        if (bar) gfx_poly(s, part, 4, AMBER, AMBER);
     } else {
         const uint32_t col = g->ammo > 2 ? arm->colour : RED;
         gfx_text(s, right + 24, fh - 170, 20, "ENERGY", WHITE);
@@ -341,12 +396,84 @@ void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h) {
             gfx_poly(s, cell, 4, c, c);
         }
     }
-    if (g->unlocked_at && now - g->unlocked_at < G_BANNER_US) {
+    if (banner) {
         panel(s, fw / 2 - 210, 140, 420, 96);
         gfx_text(s, fw / 2 - gfx_text_width("NEW WEAPON", 26) / 2, 154, 26, "NEW WEAPON", WHITE);
         gfx_text(s, fw / 2 - gfx_text_width(arm->name, 34) / 2, 192, 34, arm->name, arm->colour);
     }
-    for (int i = 0; i < GFX_TILES; i++) changed[i] |= painted[i];
+}
+
+void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h) {
+    const size_t len = (size_t)w * (size_t)h * 4;
+    const bool fresh = px != canvas || w != canvas_w || h != canvas_h;
+    if (fresh) {
+        free(front), free(back);
+        front = calloc(1, len), back = calloc(1, len);
+        if (!front || !back) { canvas = NULL; memset(px, 0, len); memset(changed, 1, sizeof changed); return; }
+        memset(px, 0, len);
+        memset(moving, 0, sizeof moving), memset(still, 0, sizeof still);
+        canvas = px, canvas_w = w, canvas_h = h;
+    }
+    art_prepare();
+
+    /* what moves */
+    memcpy(moved, moving, sizeof moved);
+    clear_tiles(front, moving, w, h);
+    memset(moving, 0, sizeof moving);
+    const surface f = { front, w, h, moving };
+    unsigned live = 0;
+    for (int i = 0; i < G_ALIENS; i++) {
+        if (!g->a[i].used) continue;
+        if (g->a[i].away && now - g->a[i].away >= G_AWAY_US) continue;   /* remembered, not shown */
+        const g_alien a = shown(g, &g->a[i], w, h);
+        draw_alien(f, &a, i, now);
+        if (!a.died) live++, draw_arrow(f, &a);
+    }
+    if (g->target >= 0) {
+        const g_alien a = shown(g, &g->a[g->target], w, h);
+        draw_lock(f, &a, g->aim_since, now);
+    }
+    const bool busy = gun_busy(g, now);
+    if (busy) draw_gun(f, g, now);
+
+    /* what stays */
+    const g_weapon *arm = &G_ARMS[g->weapon];
+    hud_key key;
+    memset(&key, 0, sizeof key);
+    key.weapon = g->weapon, key.ammo = g->ammo, key.locked = g->target >= 0, key.tracking = g->tracking;
+    key.gun = !busy, key.small = g->small_gun, key.live = live, key.score = g->score;
+    key.next = g->weapon + 1 < G_WEAPONS && G_ARMS[g->weapon + 1].from_kills > g->kills
+                   ? G_ARMS[g->weapon + 1].from_kills - g->kills : 0;
+    key.bar = -1;
+    if (g->reload_at) {
+        uint64_t done = now - g->reload_at;
+        if (done > arm->reload_us) done = arm->reload_us;
+        key.bar = (int)(272 * done / arm->reload_us);
+    }
+    key.banner = g->unlocked_at && now - g->unlocked_at < G_BANNER_US;
+
+    memcpy(changed, moving, sizeof changed);
+    for (int i = 0; i < GFX_TILES; i++) changed[i] |= moved[i];
+    if (fresh || memcmp(&key, &kept, sizeof key)) {
+        kept = key;
+        for (int i = 0; i < GFX_TILES; i++) changed[i] |= still[i];
+        clear_tiles(back, still, w, h);
+        memset(still, 0, sizeof still);
+        const surface b = { back, w, h, still };
+        if (!busy) draw_gun(b, g, now);
+        draw_crosshair(b, g);
+        draw_hud(b, g, now, live, key.bar, key.banner);
+        for (int i = 0; i < GFX_TILES; i++) changed[i] |= still[i];
+    }
+    if (fresh) memset(changed, 1, sizeof changed);
+
+    const int cols = (w + GFX_TILE - 1) / GFX_TILE;
+    for (int y = 0; y < h; y++)
+        for (int i = 0; i < cols; i++)
+            if (changed[y / GFX_TILE * cols + i]) {
+                const size_t x = (size_t)(i * GFX_TILE), at = (size_t)y * (size_t)w + x;
+                stack(px + at, back + at, front + at, x + GFX_TILE > (size_t)w ? w - (int)x : GFX_TILE);
+            }
 }
 
 void game_draw_testcard(uint32_t *px, int w, int h) {

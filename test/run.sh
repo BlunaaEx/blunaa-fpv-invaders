@@ -28,6 +28,14 @@ echo "== sound"
 obj "$M/test/test_sound.c" test_sound
 $CC $F obj/test_sound.o -lm -lpthread -o t_sound && ./t_sound
 
+echo "== fast loops"
+obj "$M/test/test_kern.c" test_kern
+$CC $F obj/test_kern.o -o t_kern && ./t_kern
+
+echo "== settings and prediction"
+obj "$M/test/test_small.c" test_small
+$CC $F obj/test_small.o -lm -o t_small && ./t_small
+
 echo "== camera motion"
 obj "$M/test/test_track.c" test_track
 $CC $F obj/test_track.o obj/track.o -lm -o t_track && ./t_track
@@ -55,6 +63,10 @@ echo "== program"
 obj "$M/test/fake_drone.c" fake_drone
 $CC $F obj/main.o obj/game.o obj/gfx.o obj/art.o obj/sound.o obj/track.o obj/fake_drone.o -lm -lpthread -o app
 $CC $F "$M/test/check_overlay.c" -o check_overlay
+
+# the two threads under the thread sanitizer
+TSAN_F="-std=gnu11 -g -O1 -fsanitize=thread -I $M/src -I $M/test -I $TG/device/sdk"
+$CC $TSAN_F "$M"/src/main.c "$M"/src/game.c "$M"/src/gfx.c "$M"/src/art.c "$M"/src/sound.c "$M"/src/track.c "$M"/test/fake_drone.c -lm -lpthread -o app_tsan
 
 fail() { echo "FAIL program: $*"; cat run/game.log 2>/dev/null || true; exit 1; }
 n=0
@@ -113,6 +125,21 @@ rc=0; wait "$APP_PID" || rc=$?; APP_PID=
 [ $rc = 1 ] && [ ! -e run/status ] && [ ! -e root/display/overlay ] || fail "dead service: rc=$rc"
 echo "program: media service died ok"
 
+fresh; printf 'threads=0\npredict=0\nmemory=0\nsmall_gun=1\nlens=3\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
+await 'grep -q "aliens [1-9]" run/status'
+grep -q "switches: predict 0, memory 0, threads 0, small gun 1, lens 3 %" run/game.log || fail "switches"
+grep -q "views 1, recognised 0" run/game.log || fail "memory switch"
+unset TG_CONFIG_FILE
+stop; echo "program: all switches off, one thread ok"
+
+fresh; FPV_TESTCARD_MS=300
+FAKE_DRONE=pan TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan" & APP_PID=$!
+await 'grep -q "aliens [1-9]" run/status'
+grep -q "threads 1" run/game.log || fail "not threaded"
+TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan"; wait "$APP_PID" || fail "thread sanitizer"; APP_PID=
+! grep -q "ThreadSanitizer" run/game.log || fail "thread sanitizer report"
+echo "program: two threads, no data race reported ok"
+
 fresh; : > root/display/overlay.lock
 flock root/display/overlay.lock sleep 6 & HOLDER=$!
 sleep 0.3; start ""
@@ -120,6 +147,16 @@ await 'grep -q "overlay in use" run/status 2>/dev/null'
 stop; kill $HOLDER 2>/dev/null || true; echo "program: overlay already in use reported ok"
 
 cd "$B"
+if command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/null; then
+    echo "== ARM (NEON) under qemu"
+    A="aarch64-linux-gnu-gcc -O3 -std=gnu11 -static -Wall -Wextra -Wno-unused-parameter -Werror -I $M/src -I $M/test -I $TG/device/sdk"
+    $A "$M/test/test_kern.c" -o a_kern && qemu-aarch64 ./a_kern
+    $A "$M/test/test_track.c" "$M/src/track.c" -lm -o a_track && qemu-aarch64 ./a_track
+    $A "$M/test/test_game.c" "$M/src/game.c" "$M/src/gfx.c" "$M/src/art.c" -lm -o a_game && qemu-aarch64 ./a_game
+else
+    echo "ARM (NEON) tests SKIPPED (no aarch64-linux-gnu-gcc and qemu-aarch64)"
+fi
+
 echo "== manifest"
 python3 "$M/test/test_manifest.py"
 if command -v node >/dev/null && [ -d "$TG/node_modules" ]; then
