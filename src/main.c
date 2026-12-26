@@ -205,6 +205,7 @@ static void apply_settings(const settings *set, game *g) {
     __atomic_store_n(&g_memory, set->memory, __ATOMIC_RELAXED);
     g->k1 = (float)set->lens / 100.0f;
     g->small_gun = set->small_gun;
+    g->turning = set->turning;
     g->led = set->predict;
     sound_volume(set->volume);
 }

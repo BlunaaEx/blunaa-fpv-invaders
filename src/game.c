@@ -16,6 +16,7 @@ void game_init(game *g, uint32_t seed) {
     g->target = -1;
     g->ammo = G_MAG;
     g->rng = seed ? seed : 1;
+    g->turning = 1;
 }
 
 /* xorshift: 0 <= result < 1 */
@@ -41,6 +42,7 @@ static float fit_size(float size, int card_h) {
 void game_move(game *g, motion m, float k, int card_w, int card_h) {
     const motion c = scaled(m, k);
     const float zoom = hypotf(m.a, m.b);
+    g->shifted += c.tx;
     for (int i = 0; i < G_ALIENS; i++) {
         g_alien *a = &g->a[i];
         if (!a->used) continue;
@@ -109,7 +111,24 @@ static void spawn(game *g, uint64_t now, int w, int h) {
     }
 }
 
+/* The drone flying left moves the picture to the right. Turning on the spot does the same: the picture
+ * alone cannot tell the two apart. */
+static void turn_step(game *g, uint64_t now, float width) {
+    if (g->stepped && now > g->stepped) {
+        const float us = (float)(now - g->stepped), share = us / (us + G_TURN_SMOOTH_US);
+        g->speed += share * (g->shifted / width / (us / 1e6f) - g->speed);
+        g->shifted = 0;
+    } else if (!g->stepped) g->shifted = 0;
+    g->stepped = now;
+    const float v = g->speed * (float)g->turning;        /* > 0: face left */
+    if (g->view == ART_LEFT && v < G_TURN_OFF) g->view = ART_FRONT;
+    if (g->view == ART_RIGHT && v > -G_TURN_OFF) g->view = ART_FRONT;
+    if (v > G_TURN_ON) g->view = ART_LEFT;
+    else if (v < -G_TURN_ON) g->view = ART_RIGHT;
+}
+
 void game_step(game *g, uint64_t now, int card_w, int card_h) {
+    turn_step(g, now, (float)card_w);
     const float w = (float)card_w, h = (float)card_h;
     int live = 0;
     for (int i = 0; i < G_ALIENS; i++) {
@@ -210,7 +229,7 @@ static void panel(surface s, float x, float y, int w, int h) {
     gfx_sprite(s, p, x - 2, y - 2, (float)p.w, (float)p.h, 0);
 }
 
-static void draw_alien(surface s, const g_alien *a, int slot, uint64_t now) {
+static void draw_alien(surface s, const g_alien *a, int slot, uint64_t now, int view) {
     float size = a->size * 1.35f;                                   /* the body fills about three quarters of its picture */
     if (now - a->born < G_GROW_US) size *= (float)(now - a->born) / (float)G_GROW_US;
     if (a->died) {                                 /* flash, shock ring, sparks */
@@ -229,7 +248,7 @@ static void draw_alien(surface s, const g_alien *a, int slot, uint64_t now) {
     const int frame = (int)((now / 110000u + (uint64_t)slot * 3) % ART_FRAMES);
     const float bob = sinf((float)(now % 6283185u) / 260000.0f + (float)slot * 2) * a->size * .04f;
     const bool flash = a->hit_at && now - a->hit_at < 120000u;
-    gfx_sprite(s, art_alien(a->kind, frame), a->x - size / 2, a->y + bob - size / 2, size, size, flash ? 200 : 0);
+    gfx_sprite(s, art_view(a->kind, view, frame), a->x - size / 2, a->y + bob - size / 2, size, size, flash ? 200 : 0);
     const int full = a->max_hp ? a->max_hp : G_HP;
     const float bar = a->size * .7f, step = bar / (float)full, top = a->y - a->size * .66f, gap = step * .18f;
     for (int k = 0; k < full; k++)
@@ -432,7 +451,7 @@ void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h) {
         if (!g->a[i].used) continue;
         if (g->a[i].away && now - g->a[i].away >= G_AWAY_US) continue;   /* remembered, not shown */
         const g_alien a = shown(g, &g->a[i], w, h);
-        draw_alien(f, &a, i, now);
+        draw_alien(f, &a, i, now, g->view);
         if (!a.died) live++, draw_arrow(f, &a);
     }
     if (g->target >= 0) {

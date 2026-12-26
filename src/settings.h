@@ -6,10 +6,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { int predict, memory, threads, small_gun, lens, volume; } settings;
+typedef struct { int predict, memory, threads, small_gun, lens, volume, turning; } settings;
 
 static inline void settings_read(settings *s, const char *path) {
-    *s = (settings){ .predict = 1, .memory = 1, .threads = 1, .small_gun = 0, .lens = 0, .volume = 2 };
+    *s = (settings){ .predict = 1, .memory = 1, .threads = 1, .small_gun = 0, .lens = 0, .volume = 2, .turning = 1 };
     FILE *f = path && *path ? fopen(path, "r") : NULL;
     if (!f) return;
     char line[128];
@@ -27,6 +27,11 @@ static inline void settings_read(settings *s, const char *path) {
             static const char *const STEP[] = { "Off", "Low", "Medium", "High" };
             for (int i = 0; i < 4; i++)
                 if (!strcmp(v, STEP[i])) s->volume = i;
+        }
+        if (!strcmp(line, "turning")) {
+            if (!strcmp(v, "Toward flight")) s->turning = 1;
+            if (!strcmp(v, "Away")) s->turning = -1;
+            if (!strcmp(v, "Off")) s->turning = 0;
         }
         if (!strcmp(line, "lens")) {
             char *end;
