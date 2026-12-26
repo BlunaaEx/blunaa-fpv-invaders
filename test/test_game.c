@@ -8,6 +8,7 @@
 #include "card_write.h"
 #include "art.h"
 #include "game.h"
+#include "render.h"
 
 #define W 1440
 #define H 1080

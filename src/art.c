@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+/*
+ * The pictures of monsters and guns, described as shapes (gfx.h) and drawn once at start into
+ * memory. Monster pictures are 256x256 with the middle at 128,128; gun pictures 760x380 with the
+ * muzzle at the top. w is the animation phase in radians, one turn per loop.
+ */
 #include "art.h"
 #include <math.h>
 #include <stdbool.h>
@@ -8,6 +13,7 @@ static uint32_t aliens[ART_KINDS][ART_FRAMES][ART_ALIEN * ART_ALIEN];
 static uint32_t turned[ART_KINDS][2][ART_TURN_FRAMES][ART_ALIEN * ART_ALIEN];
 static uint32_t gun[ART_GUNS][ART_GUN_W * ART_GUN_H];
 
+/* a point; a polygon given corner by corner, c0 at its top and c1 at its bottom */
 #define P(x, y) ((pt){ (x), (y) })
 #define POLY(s, c0, c1, ...) do { const pt v_[] = { __VA_ARGS__ }; gfx_poly(s, v_, (int)(sizeof v_ / sizeof *v_), c0, c1); } while (0)
 
@@ -21,6 +27,7 @@ static float nearness(float x) { return 1 - (x - 128) * ys * .0018f; }
 static float X(float x, float z) { return ys == 0 ? x : 128 + ((x - 128) * yc + z * ys) * nearness(x); }
 static pt Q(float x, float y, float z) { return (pt){ X(x, z), ys == 0 ? y : 128 + (y - 128) * nearness(x) }; }
 
+/* a glowing eye with slit pupil; look: how far the pupil is off centre */
 static void eye(surface s, float x, float y, float z, float r, uint32_t iris, float look) {
     const float cx = X(x, z), cy = Q(x, y, z).y, shift = look + ys * r * .7f;
     r *= nearness(x);
@@ -184,6 +191,7 @@ static void overlord(surface s, float w, int frame) {
     gfx_ellipse(s, X(128, 55), 170, heat * yc, heat, 0xFFFEF9C3u, 0xFFF97316u);
 }
 
+/* kind 0..4 as in game.h */
 static void monster(surface s, int kind, int frame) {
     const float w = (float)frame / ART_FRAMES * 6.2831853f;
     if (kind == 0) jelly(s, w);

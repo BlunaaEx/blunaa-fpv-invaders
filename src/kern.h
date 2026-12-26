@@ -2,6 +2,7 @@
 /*
  * The hot loops, integer only. Each has a plain C form (*_c) and, on ARM, a NEON form; both give
  * bit-identical results, which test/test_kern.c checks (on a PC under qemu for the NEON form).
+ * Use the names without _c. Users: track.c (shrink, sad, sample, mismatch), card_write.h (premul).
  */
 #ifndef FPV_INVADERS_KERN_H
 #define FPV_INVADERS_KERN_H

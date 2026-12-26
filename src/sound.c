@@ -116,6 +116,9 @@ static int synth(int which, int rate, int channels, int16_t *out) {
     return n;
 }
 
+/* ---- the kernel's PCM interface ------------------------------------------------------------- */
+
+/* hardware parameters: allow only this one value of a choice, or of a number */
 static void only(struct snd_pcm_hw_params *p, int param, unsigned bit) {
     struct snd_mask *m = &p->masks[param - SNDRV_PCM_HW_PARAM_FIRST_MASK];
     memset(m, 0, sizeof *m);
@@ -173,6 +176,7 @@ static void play(int which) {
     if (!said_bad) said_bad = 1, vlog("sound: card %d cannot be used: %s", card, strerror(errno));
 }
 
+/* the player thread: takes sounds from the queue, one after the other */
 static void *run(void *arg) {
     (void)arg;
     pthread_mutex_lock(&mu);

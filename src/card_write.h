@@ -7,6 +7,8 @@
 #include "kern.h"
 #include "tg_popup.h"
 
+/* h: the mapped card; card: the straight-alpha canvas of the card's size; tiles: from
+ * game_changed(). seq is odd while writing, so the reader can tell a half-written picture. */
 static inline void card_write_tiles(tg_popup_hdr *h, const uint32_t *card, const uint8_t *tiles) {
     const uint32_t seq = __atomic_load_n(&h->seq, __ATOMIC_RELAXED);
     const int first = seq == 0, cols = (h->w + GFX_TILE - 1) / GFX_TILE;

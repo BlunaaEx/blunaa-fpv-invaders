@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/*
+ * One sighting applied to the game world: move the monsters with the picture, note or restore
+ * their places, look ahead by the delay, run the rules and play the sounds that follow.
+ * The settings go to both sides separately, in main.c.
+ */
+#ifndef FPV_INVADERS_FRAME_H
+#define FPV_INVADERS_FRAME_H
+#include "camera.h"
+#include "game.h"
+#include "predict.h"
+
+/* What has to be remembered from one picture to the next. Start with all zero. */
+typedef struct {
+    predictor pre;                       /* the last movement, for the look-ahead */
+    unsigned last_serial;                /* reference view of the last picture */
+} follower;
+
+/* v: a sighting with a picture (kind 1); now: the time; dt_us: since the previous picture was
+ * taken, 0 unknown; latency_us: from camera picture to overlay card, averaged; w x h: the card;
+ * k: card px per tracker px. */
+void frame_update(game *g, follower *f, const sighting *v, uint64_t now, uint64_t dt_us, uint64_t latency_us,
+                  float k, int w, int h);
+#endif

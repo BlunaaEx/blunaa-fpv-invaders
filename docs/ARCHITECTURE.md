@@ -1,0 +1,50 @@
+# Architecture (since 2.4.0)
+
+One program, `fpv_invaders`, in C. All sources are in `src/`; each header says what its module does.
+
+## Data flow
+
+    drone.c ──picture──> camera.c ──sighting──> frame.c ──> game.c (world)
+                           │ track.c              │              │
+                                                  │              └──> render.c ──> card_write.h ──> overlay card
+                                                  └──> sound.c ──> USB-C sound card
+
+## Modules
+
+| Layer | Files | Job | Knows nothing about |
+|---|---|---|---|
+| Capture | `drone.c`, `mdc.c`, `mdc.h`, `bridge.h` | camera pictures from DJI's media service; unchanged from tinkerglass `mods/screencast` | the game |
+| Tracking | `camera.c`, `track.c`, `kern.h` | reduce the picture, estimate its motion, remember views; optionally on its own thread | monsters, drawing |
+| World | `game.c`, `predict.h` | monsters, weapons, rules, look-ahead | devices, pixels |
+| Link | `frame.c` | applies one sighting to the world and starts the sounds | files, devices |
+| Rendering | `render.c`, `draw_world.c`, `draw_hud.c`, `draw.h`, `gfx.c`, `art.c` | layers, tiles, shapes, pre-drawn pictures; reads the world only | devices |
+| Output | `overlay.c`, `card_write.h`, `sound.c` | the overlay card file, PCM sound | rules |
+| Program | `main.c`, `host.c`, `settings.h` | start, loop, report, shut-down, signals, status, settings | |
+| Shared | `views.h` | the three view numbers used by world and art | |
+
+## Coordinates and time
+
+- Camera picture: 720×540, about 30 per second.
+- Tracker px: the picture reduced by 3 (240×180); motion is measured from the centre.
+- Card px: the overlay picture, 1440×1080; the crosshair is its centre. `k = 1080 / picture height × reduction` converts tracker px to card px.
+- Time: microseconds of the monotonic clock, passed into the world and the renderer.
+
+## Threads
+
+- Main: settings, world, drawing, output.
+- Camera (setting "Two threads"): capture and tracking; hands over through a one-place box and waits while it is full.
+- Sound: plays queued sounds.
+- DJI's binder thread: copies frames into a queue (`drone.c`).
+
+## Tests
+
+| What | Where |
+|---|---|
+| world and renderer | `test/test_game.c`, `test/test_gfx.c` |
+| sighting to world | `test/test_frame.c` |
+| overlay file | `test/test_overlay.c` |
+| tracking, fast loops, sound, settings, prediction, capture | the other `test/test_*.c` |
+| the whole program with a fake camera, also under the thread sanitizer | `test/run.sh` |
+| same pixels and rules as an earlier commit (run by hand) | `tools/compare_golden.sh` |
+
+Not covered: the Android build of the mod and anything on real goggles.

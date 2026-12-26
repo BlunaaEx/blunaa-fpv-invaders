@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <string.h>
 
+/* "over" for straight alpha */
 void gfx_blend(uint32_t *dst, uint32_t src, unsigned cover) {
     const unsigned sa = ((src >> 24) * cover + 127) / 255;
     if (!sa) return;
@@ -17,6 +18,7 @@ void gfx_blend(uint32_t *dst, uint32_t src, unsigned cover) {
     *dst = out;
 }
 
+/* between colour a (t = 0) and b (t = 1), all four channels */
 static uint32_t mix(uint32_t a, uint32_t b, float t) {
     if (a == b) return a;
     const unsigned u = t <= 0 ? 0 : t >= 1 ? 256 : (unsigned)(t * 256);
@@ -30,6 +32,7 @@ static unsigned cover_of(float distance) {          /* signed distance, negative
     return c <= 0 ? 0 : c >= 1 ? 255 : (unsigned)(c * 255);
 }
 
+/* the pixels a shape can touch, x1 and y1 excluded; clipping also marks the dirty tiles */
 typedef struct { int x0, y0, x1, y1; } box;
 static box clip(surface s, float x0, float y0, float x1, float y1) {
     box b = { (int)floorf(x0) - 1, (int)floorf(y0) - 1, (int)ceilf(x1) + 1, (int)ceilf(y1) + 1 };
@@ -45,6 +48,7 @@ static box clip(surface s, float x0, float y0, float x1, float y1) {
     return b;
 }
 
+/* every pixel of the box; AT: address of a pixel. Shapes are tested at pixel centres (+.5). */
 #define EACH(b) for (int y = (b).y0; y < (b).y1; y++) for (int x = (b).x0; x < (b).x1; x++)
 #define AT(s, x, y) (&(s).px[(size_t)(y) * (size_t)(s).w + (size_t)(x)])
 
@@ -198,6 +202,7 @@ static const char *const GLYPH[36] = {
     "00 46|40 06", "00 23 40|23 26", "00 40 06 46",
 };
 
+/* glyph order: 0-9 then A-Z */
 float gfx_text_width(const char *t, float height) {
     const size_t n = strlen(t);
     return n ? (float)n * height - height / 3 : 0;      /* glyph 2/3 of the height, gap 1/3 */

@@ -8,7 +8,7 @@
 #define GFX_TILES ((1920 / GFX_TILE) * ((1080 + GFX_TILE - 1) / GFX_TILE))
 /* dirty: one byte per 32x32 tile, set where something may have been painted; may be NULL */
 typedef struct { uint32_t *px; int w, h; uint8_t *dirty; } surface;
-typedef struct { float x, y; } pt;
+typedef struct { float x, y; } pt;   /* px from the top left */
 
 /* src over dst; cover 0..255 scales the source's alpha */
 void gfx_blend(uint32_t *dst, uint32_t src, unsigned cover);

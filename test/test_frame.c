@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/* Host test: a sighting applied to the world (frame.c): motion, places, look-ahead and sounds. */
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include "frame.h"
+#include "sound.h"
+
+#define W 1440
+#define H 1080
+
+static int played[32], plays;
+void sound_play(int which) { assert(plays < 32); played[plays++] = which; }
+
+static sighting still(void) {
+    return (sighting){ .kind = 1, .step = motion_still(), .from = motion_still(), .known = true, .serial = 1 };
+}
+
+static void one(game *g, float x, float y) {
+    game_init(g, 1);
+    g->next_spawn = G_NEVER;
+    g->a[0] = (g_alien){ .x = x, .y = y, .size = 150, .hp = 99, .max_hp = 99, .used = true };
+}
+
+static void test_motion_and_places(void) {
+    game g;
+    one(&g, 300, 300);
+    follower f = { 0 };
+    sighting v = still();
+    v.step.tx = 5, v.step.ty = -2;
+    frame_update(&g, &f, &v, 1000000, 0, 0, 6, W, H);
+    assert(g.tracking && g.a[0].x == 330 && g.a[0].y == 288);
+    assert(g.a[0].home[0].serial == 1 && f.last_serial == 1);
+    /* lost: the monster stays put and the HUD is told; no new place is noted for the same view */
+    v = still(), v.known = false;
+    g.a[0].home[0].x = 111;
+    frame_update(&g, &f, &v, 1033000, 33000, 0, 6, W, H);
+    assert(!g.tracking && g.a[0].x == 330 && g.a[0].home[0].x == 111);
+}
+
+static void test_lead(void) {
+    game g;
+    one(&g, 300, 300);
+    g.led = true;
+    follower f = { 0 };
+    sighting v = still();
+    v.step.tx = 2;
+    for (int i = 0; i < 3; i++) frame_update(&g, &f, &v, 1000000 + 33000u * i, 33000, 66000, 6, W, H);
+    assert(g.lead.tx > 0 && fabsf(g.lead.ty) < .001f);     /* it will have moved on */
+}
+
+static void test_sounds(void) {
+    game g;
+    one(&g, W / 2.0f, H / 2.0f);
+    follower f = { 0 };
+    sighting v = still();
+    uint64_t now = 1000000;
+    int shots = 0, reload = 0, ready = 0;
+    for (int i = 0; i < 200; i++, now += 33000) {
+        frame_update(&g, &f, &v, now, 33000, 0, 6, W, H);
+        for (int k = 0; k < plays; k++)
+            if (played[k] == SOUND_RELOAD) reload++;
+            else if (played[k] == SOUND_READY) ready++;
+            else assert(played[k] == 0), shots++;          /* the first weapon's shot */
+        plays = 0;
+    }
+    assert((unsigned)shots == g.shots && shots > G_MAG && reload >= 1 && ready >= 1);
+}
+
+int main(void) {
+    test_motion_and_places();
+    test_lead();
+    test_sounds();
+    puts("frame: motion, places, look-ahead and sounds ok");
+    return 0;
+}

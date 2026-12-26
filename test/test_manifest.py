@@ -9,6 +9,8 @@ main_c = (root / "src/main.c").read_text(encoding="utf-8")
 menu = m["menu"][0]
 
 assert re.fullmatch(r"[a-z][a-z0-9_]*", m["id"])
+built = sorted(x for b in m["build"]["bins"].values() for x in b["src"])
+assert built == sorted(f"src/{f.name}" for f in (root / "src").glob("*.c")), "mod.json builds other sources than src/"
 assert menu["run"] in m["build"]["bins"], "menu runs a binary that is not built"
 assert menu["state"] == m["id"] + "/status", "menu toggle watches another file"
 assert "%s/status" in main_c

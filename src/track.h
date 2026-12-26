@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* How the camera picture moved, from the picture alone: shift, roll and zoom. */
+/*
+ * How the camera picture moved, from the picture alone: shift, roll and zoom. No depth: things at
+ * different distances move differently, and one motion can only fit them on average.
+ *
+ * Units are "tracker px", the pixels of the reduced picture track_shrink makes (240x180 for the
+ * 720x540 camera picture). Points are measured from the picture's centre.
+ */
 #ifndef FPV_INVADERS_TRACK_H
 #define FPV_INVADERS_TRACK_H
 #include <math.h>
@@ -53,6 +59,7 @@ static inline void motion_point(motion m, float k1, float radius, float *x, floa
     if (k1 != 0) lens_redo(k1, radius, x, y);
 }
 
+/* a distinctive point in a reference view, px from its top left */
 typedef struct { float x, y; } t_corner;
 
 /* one remembered view */
@@ -60,9 +67,9 @@ typedef struct {
     unsigned serial;                     /* 0: unused; new for every new view in this slot */
     unsigned long used_at;
     motion pose;                         /* from the first picture to this one, as estimated */
-    int corners;
+    int corners;                         /* how many of c are set */
     t_corner c[T_CORNERS];
-    uint8_t pix[T_PIXELS];
+    uint8_t pix[T_PIXELS];               /* its picture pyramid */
 } t_place;
 
 typedef struct {
@@ -75,13 +82,13 @@ typedef struct {
     motion key_to_prev;                  /* from the reference view to the last picture */
     bool returned;                       /* a remembered view was recognised again */
     /* state */
-    int w, h;
-    bool have;
+    int w, h;                            /* size of the pictures */
+    bool have;                           /* there is a previous picture */
     int lost;                            /* pictures in a row without a match */
-    unsigned next_serial, next_try;
-    unsigned long steps;
+    unsigned next_serial, next_try;      /* next_try: where the search through places goes on */
+    unsigned long steps;                 /* pictures seen */
     t_place places[T_PLACES];
-    uint8_t cur[T_PIXELS], prev[T_PIXELS];
+    uint8_t cur[T_PIXELS], prev[T_PIXELS]; /* pyramids of this and the last picture */
 } tracker;
 
 /* Box-average by a whole factor so the result fits T_MAX_W x T_MAX_H. Returns the factor. */
@@ -89,5 +96,5 @@ int track_shrink(const uint8_t *y, int w, int h, uint8_t *out, int *ow, int *oh)
 void track_reset(tracker *t);            /* forgets everything but the settings */
 /* step: motion from the previous picture to this one (identity when unknown). true: it is known. */
 bool track_step(tracker *t, const uint8_t *img, int w, int h, motion *step);
-int track_places(const tracker *t);
+int track_places(const tracker *t);      /* remembered views */
 #endif

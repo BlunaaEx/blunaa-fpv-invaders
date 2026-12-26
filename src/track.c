@@ -36,12 +36,14 @@ int track_shrink(const uint8_t *y, int w, int h, uint8_t *out, int *ow, int *oh)
 
 /* ---- pyramid --------------------------------------------------------------------------------- */
 
+/* offset of pyramid level l in the one buffer that holds them all */
 static size_t level_at(int w, int h, int l) {
     size_t o = 0;
     for (int i = 0; i < l; i++) o += (size_t)(w >> i) * (size_t)(h >> i);
     return o;
 }
 
+/* the picture and its half and quarter size, each pixel the mean of 2x2 */
 static void pyramid(uint8_t *p, const uint8_t *img, int w, int h) {
     memcpy(p, img, (size_t)w * (size_t)h);
     for (int l = 1; l < T_LEVELS; l++) {
@@ -110,6 +112,7 @@ static int find_corners(const uint8_t *img, int w, int h, t_corner *out) {
 
 /* ---- Lucas-Kanade ---------------------------------------------------------------------------- */
 
+/* grey value between pixels (bilinear), clamped to the picture */
 static float grey_at(const uint8_t *img, int w, int h, float x, float y) {
     if (x < 0) x = 0;
     if (y < 0) y = 0;
@@ -197,8 +200,11 @@ static bool follow(const uint8_t *key, const uint8_t *cur, int w, int h, t_corne
 
 /* ---- fit ------------------------------------------------------------------------------------- */
 
+/* one followed corner: from (px,py) to (qx,qy); use: agrees with the fit */
 typedef struct { float px, py, qx, qy; bool use; } pair;
 
+/* least squares for shift, roll and zoom through the pairs in use; p: place in the reference view,
+ * q: where it is now. false: fewer than two, or all in one spot. */
 static bool fit(const pair *p, int n, motion *m) {
     float cpx = 0, cpy = 0, cqx = 0, cqy = 0;
     int k = 0;
@@ -319,6 +325,8 @@ static void remember(tracker *t, int w, int h, motion pose) {
     t->key_to_prev = motion_still();
 }
 
+/* ---- public ---------------------------------------------------------------------------------- */
+
 void track_reset(tracker *t) {
     t->have = false, t->returned = false, t->lost = 0;
     t->place = 0, t->serial = 0, t->key_to_prev = motion_still();
@@ -332,6 +340,8 @@ int track_places(const tracker *t) {
     return n;
 }
 
+/* One picture: follow the reference view into it; when the view has moved on far or is lost, go
+ * back to a remembered one that fits, or make this picture the new reference. */
 bool track_step(tracker *t, const uint8_t *img, int w, int h, motion *step) {
     *step = motion_still();
     t->returned = false;
