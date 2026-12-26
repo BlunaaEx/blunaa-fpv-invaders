@@ -91,6 +91,30 @@ static float come_back(bool memory) {
     return fabsf(x - cam);
 }
 
+/* Two depths, flying closer: the wall far behind grows less than the ground near by. One motion for
+ * the whole picture cannot fit both; this records how far off the near point gets (a known limit). */
+static float two_depths(float far_end, float near_end) {
+    static uint8_t far[W * H], near[W * H];
+    track_reset(&t);
+    float x = 40, y = 35, worst = 0;
+    for (int i = 0; i <= 80; i++) {
+        const float way = i <= 40 ? (float)i / 40 : (float)(80 - i) / 40;
+        const float zn = powf(near_end, way);
+        scene(far, W, H, 0, 0, 0, powf(far_end, way));
+        scene(near, W, H, 0, 0, 0, zn);
+        memcpy(img, far, W * H / 2);
+        memcpy(img + W * H / 2, near + W * H / 2, W * H / 2);
+        motion m;
+        track_step(&t, img, W, H, &m);
+        motion_point(m, 0, 1, &x, &y);
+        const float err = hypotf(x - zn * 40, y - zn * 35);
+        if (err > worst) worst = err;
+    }
+    printf("track: two depths %.2f/%.2f: near point worst %.1f px, back at the start %.1f px\n", far_end, near_end, worst,
+           hypotf(x - 40, y - 35));
+    return worst;
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     assert(follow("still, noisy", 60, 0, 0, 0, 0, 6, 0) < 1.0f);
@@ -106,6 +130,9 @@ int main(void) {
     assert(there_and_back("closer and back", 1.8f, 40) < 3.0f);
     assert(there_and_back("farther and back", 0.6f, 40) < 3.0f);
     assert(there_and_back("fast closer and back", 1.8f, 10) < 5.0f);
+
+    assert(two_depths(1.2f, 1.8f) < 45);      /* measured about 30 px: see the research paper */
+    assert(two_depths(0.85f, 0.6f) < 20);
 
     const float without = come_back(false), with = come_back(true);
     printf("track: after unseen movement: error %.1f px without memory, %.1f px with it\n", without, with);

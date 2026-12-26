@@ -31,7 +31,7 @@ static void test_spawn(void) {
         game_step(&g, now, W, H);
         assert(count(&g) <= G_LIVE);
     }
-    assert(count(&g) == G_LIVE && g.spawned == G_LIVE && g.shots == 0);
+    assert(count(&g) == 1 && G_LIVE == 1 && g.spawned == 1 && g.shots == 0);
     for (int i = 0; i < G_ALIENS; i++) {
         const g_alien *a = &g.a[i];
         if (!a->used) continue;
@@ -48,7 +48,7 @@ static void test_spawn(void) {
 
 static void one(game *g, float x, float y, float size) {
     game_init(g, 1);
-    g->next_spawn = UINT64_MAX;
+    g->next_spawn = G_NEVER;
     g->a[0] = (g_alien){ .x = x, .y = y, .size = size, .hp = G_HP, .used = true };
 }
 
@@ -87,20 +87,39 @@ static void test_away(void) {
     game_step(&g, now, W, H);
     assert(!g.a[0].used);                                    /* far too far */
 
-    /* out of sight for a while: a new one may come, the old one is remembered */
+    /* out of sight for a while: after a pause a new one takes its place */
     game_init(&g, 3);
     now = 1000000;
-    for (int i = 0; i < 300; i++, now += STEP) game_step(&g, now, W, H);
-    assert(count(&g) == G_LIVE);
+    for (int i = 0; i < 100; i++, now += STEP) game_step(&g, now, W, H);
+    assert(count(&g) == 1 && g.spawned == 1);
     for (int i = 0; i < G_ALIENS; i++)
         if (g.a[i].used) g.a[i].x = -500;
-    for (int i = 0; i < 500; i++, now += STEP) game_step(&g, now, W, H);
-    assert(count(&g) == 2 * G_LIVE);                         /* all slots: three waiting, three new */
-    for (int i = 0; i < G_ALIENS; i++)
-        if (g.a[i].x > 0) g.a[i].x = -500;
-    const unsigned spawned = g.spawned;
-    for (int i = 0; i < 500; i++, now += STEP) game_step(&g, now, W, H);
-    assert(g.spawned > spawned && count(&g) == G_ALIENS);    /* a full table gives up the oldest */
+    const uint64_t left = now;
+    while (g.spawned == 1) {
+        assert(count(&g) == 1 && now - left < G_AWAY_US + G_PAUSE_MAX_US + 2 * STEP);
+        now += STEP;
+        game_step(&g, now, W, H);
+    }
+    assert(now - left >= G_AWAY_US + G_PAUSE_MIN_US && count(&g) == 1);
+}
+
+/* after a kill there are a few seconds without a monster */
+static void test_pause(void) {
+    for (uint32_t seed = 1; seed < 9; seed++) {
+        game g;
+        game_init(&g, seed);
+        uint64_t now = 1000000, gone = 0;
+        while (g.kills < 1) {
+            for (int i = 0; i < G_ALIENS; i++)          /* hold it under the crosshair */
+                if (g.a[i].used && !g.a[i].died) g.a[i].x = W / 2, g.a[i].y = H / 2;
+            now += STEP;
+            game_step(&g, now, W, H);
+            assert(now < 60000000u);
+        }
+        gone = now;
+        while (g.spawned == 1) now += STEP, game_step(&g, now, W, H);
+        assert(now - gone >= G_PAUSE_MIN_US && now - gone <= G_PAUSE_MAX_US + 2 * STEP);
+    }
 }
 
 /* aliens are noted per remembered view and put back when it is recognised again */
@@ -186,7 +205,7 @@ static void test_shoot(void) {
 static void test_weapons(void) {
     game g;
     game_init(&g, 5);
-    g.next_spawn = UINT64_MAX;
+    g.next_spawn = G_NEVER;
     uint64_t now = 1000000;
     unsigned seen = 0;
     for (int i = 0; i < 4000 && g.kills < 20; i++, now += STEP) {
@@ -362,6 +381,7 @@ int main(void) {
     test_spawn();
     test_move();
     test_away();
+    test_pause();
     test_places();
     test_lead();
     test_shoot();

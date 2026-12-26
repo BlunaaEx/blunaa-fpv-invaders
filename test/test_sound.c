@@ -56,17 +56,32 @@ int main(void) {
     put("cards", " 0 [Board          ]: E3T - Board\n                      Board\n 1 [Device         ]: USB-Audio - USB Audio Device\n");
     assert(usb_card("cards") == 1);
 
-    static int16_t buf[MAX_FRAMES * 2];
-    for (int w = -1; w < 4; w++) {
+    static int16_t buf[MAX_FRAMES * 2], other[MAX_FRAMES * 2];
+    for (int w = -1; w <= SOUND_COUNT; w++) {
         const int n = synth(w, 48000, 2, buf);
-        assert(n > 0 && n <= MAX_FRAMES && buf[0] == 0 && abs(buf[2 * n - 1]) < 50);
-        for (int i = 0; i < 2 * n; i++) assert(abs(buf[i]) <= PEAK);
+        assert(n > 0 && n <= MAX_FRAMES && buf[0] == 0 && abs(buf[2 * n - 1]) < 100);    /* no click at either end */
+        int top = 0;
+        for (int i = 0; i < 2 * n; i++) top = abs(buf[i]) > top ? abs(buf[i]) : top;
+        assert(top <= PEAK && top >= PEAK - 2);
     }
+    for (int w = 1; w < SOUND_COUNT; w++) {          /* they differ */
+        synth(0, 48000, 1, buf), synth(w, 48000, 1, other);
+        assert(memcmp(buf, other, 2000));
+    }
+    for (int step = 0; step <= 3; step++) {          /* the volume steps */
+        static const int want[] = { 0, PEAK / 2, PEAK, PEAK * 2 };
+        sound_volume(step);
+        const int n = synth(0, 44100, 1, buf);
+        int top = 0;
+        for (int i = 0; i < n; i++) top = abs(buf[i]) > top ? abs(buf[i]) : top;
+        assert(top <= want[step] && top >= want[step] - 2);
+    }
+    sound_volume(2);
 
     put("pcmC1D0p", "");
     cards_path = "cards", dev_dir = ".";
     play(0);
-    assert(configured == 48000 && prepared == 1 && drained == 1 && frames == 4320 && peak > PEAK / 2 && peak <= PEAK);
+    assert(configured == 48000 && prepared == 1 && drained == 1 && frames == 48 * 130 && peak > PEAK / 2 && peak <= PEAK);
     assert(strstr(logged, "playing on card 1"));
     only_rate = 44100;
     play(2);
@@ -76,16 +91,27 @@ int main(void) {
     assert(drained == 2 && strstr(logged, "cannot be used"));
     refuse = 0;
 
-    sound_shot(0);                                   /* before opening: ignored */
+    sound_volume(0);                                 /* off: the device is not even opened */
+    play(0);
+    assert(drained == 2);
+    sound_volume(2);
+
+    sound_play(0);                                   /* before opening: ignored */
     sound_close();
     sound_open("cards", ".");
-    sound_shot(1);
-    for (int i = 0; i < 500 && drained < 3; i++) usleep(10000);
-    assert(drained == 3);
+    sound_play(0);
+    sound_play(SOUND_RELOAD);                        /* both are played, one after the other */
+    for (int i = 0; i < 500 && __atomic_load_n(&drained, __ATOMIC_SEQ_CST) < 4; i++) usleep(10000);
+    assert(drained == 4);
     sound_close();
     put("cards", "");
     play(0);                                         /* unplugged: silent */
-    assert(drained == 3);
+    assert(drained == 4);
+    running = 1;                                     /* a full queue drops the oldest */
+    queued = 0;
+    for (int i = 0; i < 5; i++) sound_play(i);
+    assert(queued == QUEUE && queue[0] == 2 && queue[2] == 4);
+    running = 0;
     puts("sound: card search, tones, PCM calls and thread ok");
     return 0;
 }

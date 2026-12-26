@@ -206,6 +206,7 @@ static void apply_settings(const settings *set, game *g) {
     g->k1 = (float)set->lens / 100.0f;
     g->small_gun = set->small_gun;
     g->led = set->predict;
+    sound_volume(set->volume);
 }
 
 int main(void) {
@@ -311,8 +312,12 @@ int main(void) {
             lead = predict(&pre, step, v.known, last_at ? v.at - last_at : 0, latency, w);
             g.lead = lead;
             const unsigned shots = g.shots;
+            const bool reloading = g.reload_at != 0;
+            const int weapon = g.weapon;                  /* before a kill brings the next one */
             game_step(&g, now, w, h);
-            if (g.shots != shots) sound_shot(g.weapon);
+            if (g.shots != shots) sound_play(weapon);
+            if (!reloading && g.reload_at) sound_play(SOUND_RELOAD);
+            if (reloading && !g.reload_at) sound_play(SOUND_READY);
             game_draw(&g, now, px, w, h);
             drawn_at = now_us();
             card_write_tiles(card, px, game_changed());

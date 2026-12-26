@@ -8,19 +8,19 @@
 static void test_settings(void) {
     settings s;
     settings_read(&s, NULL);
-    assert(s.predict == 1 && s.memory == 1 && s.threads == 1 && s.small_gun == 0 && s.lens == 0);
+    assert(s.predict == 1 && s.memory == 1 && s.threads == 1 && s.small_gun == 0 && s.lens == 0 && s.volume == 2);
     settings_read(&s, "no such file");
     assert(s.predict == 1);
     FILE *f = fopen("test.conf", "w");
-    fputs("predict=0\nmemory=false\nthreads=off\nsmall_gun=1\nlens=-7\nother=3\nnonsense\n", f);
+    fputs("predict=0\nmemory=false\nthreads=off\nsmall_gun=1\nlens=-7\nvolume=High\nother=3\nnonsense\n", f);
     fclose(f);
     settings_read(&s, "test.conf");
-    assert(!s.predict && !s.memory && !s.threads && s.small_gun && s.lens == -7);
+    assert(!s.predict && !s.memory && !s.threads && s.small_gun && s.lens == -7 && s.volume == 3);
     f = fopen("test.conf", "w");
-    fputs("predict=maybe\nlens=99\n", f);
+    fputs("predict=maybe\nlens=99\nvolume=loud\n", f);
     fclose(f);
     settings_read(&s, "test.conf");
-    assert(s.predict == 1 && s.lens == 20);
+    assert(s.predict == 1 && s.lens == 20 && s.volume == 2);
     remove("test.conf");
 }
 
