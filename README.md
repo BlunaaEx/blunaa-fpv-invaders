@@ -1,6 +1,6 @@
-# Blunaa - FPV Invaders 2.4.2 (alpha)
+# Blunaa - FPV Invaders 2.4.3 (alpha)
 
-AR alien shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. Versions 2.0.0, 2.2.0 and 2.4.0 ran on goggles; **2.4.1 and 2.4.2 are not tested on goggles.** 2.4.0 reorganised and documented the code; 2.4.1 fixes two error cases; 2.4.2 reduces drawing load and delay. Mod and documents carry the same version.
+AR alien shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. Versions 2.0.0, 2.2.0 and 2.4.0 ran on goggles; **2.4.1 to 2.4.3 are not tested on goggles.** 2.4.0 reorganised and documented the code; 2.4.1 fixes two error cases; 2.4.2 reduces drawing load and delay; 2.4.3 fixes two timing errors and keeps the previous run's log. Mod and documents carry the same version.
 
 The workflow builds tinkerglass 0.4.0 with this mod and publishes its web app with GitHub Pages
 (Settings → Pages → Source: GitHub Actions). Source of the published app: tinkerglass tag `v0.4.0` plus this repository.
