@@ -133,6 +133,9 @@ stop; echo "program: no video reported ok"
 
 fresh; start dies
 await 'grep -q "value=Stopped" run/status 2>/dev/null'
+# the card had been up; it must be gone at once, not only after the 8 s the message stays
+grep -q "test card 640x360" run/game.log || fail "no card before the service died"
+kill -0 "$APP_PID" && [ ! -e root/display/overlay ] || fail "picture left over the video"
 rc=0; wait "$APP_PID" || rc=$?; APP_PID=
 [ $rc = 1 ] && [ ! -e run/status ] && [ ! -e root/display/overlay ] || fail "dead service: rc=$rc"
 echo "program: media service died ok"
@@ -153,10 +156,13 @@ TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan"; wait "$APP_PID" || fail "thread sani
 echo "program: two threads, no data race reported ok"
 
 fresh; : > root/display/overlay.lock
+echo "another program's card" > root/display/overlay
 flock root/display/overlay.lock sleep 6 & HOLDER=$!
 sleep 0.3; start ""
 await 'grep -q "overlay in use" run/status 2>/dev/null'
-stop; kill $HOLDER 2>/dev/null || true; echo "program: overlay already in use reported ok"
+"$B/app"; wait "$APP_PID" || fail "exit code after switch-off"; APP_PID=
+[ -s root/display/overlay ] || fail "removed another program's card"
+kill $HOLDER 2>/dev/null || true; echo "program: overlay already in use reported, other card left alone ok"
 
 cd "$B"
 if command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/null; then

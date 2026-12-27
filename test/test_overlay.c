@@ -45,6 +45,12 @@ int main(void) {
     overlay_take_down(&o);                            /* twice is harmless */
     assert(overlay_resize(&o, 1440, 1080) && access("card", F_OK) == 0);
 
+    /* a second program finds the card in use and must leave it alone (takes about 2 s) */
+    overlay other = OVERLAY_NONE;
+    assert(!overlay_claim(&other, "card", "lock", why, sizeof why) && strstr(why, "overlay in use"));
+    overlay_close(&other);
+    assert(access("card", F_OK) == 0);
+
     overlay_close(&o);
     assert(o.lock == -1 && !o.px && access("card", F_OK) != 0);
     puts("overlay: claim, resize, take down and close ok");

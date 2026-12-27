@@ -16,9 +16,11 @@ bool overlay_claim(overlay *o, const char *path, const char *lock_path, char *wh
     /* core.display looks at the lock every 20 ms and holds it shared for a moment */
     int tries = 50;
     while (flock(o->lock, LOCK_EX | LOCK_NB) != 0) {
-        /* Known issue, kept from 2.3.0: the descriptor stays set, so overlay_close also removes
-         * the card file of whoever holds the lock. */
-        if (stopping() || --tries == 0) { snprintf(why, n, "overlay in use (switch off Analog HUD)"); return false; }
+        if (stopping() || --tries == 0) {
+            close(o->lock), o->lock = -1;           /* the card is not ours: overlay_close leaves it */
+            snprintf(why, n, "overlay in use (switch off Analog HUD)");
+            return false;
+        }
         usleep(37000);
     }
     unlink(path);                                          /* a previous writer's */
