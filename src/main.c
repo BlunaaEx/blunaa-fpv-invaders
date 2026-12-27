@@ -154,6 +154,7 @@ out:
     camera_stop();
     sound_close();
     if (rc && !stopping()) {
+        overlay_take_down(&card);                          /* no frozen picture over the video */
         vlog("%s: %s", fail, why);
         write_status(status, "red", fail, why);
         sleep(8);                                          /* long enough to read it on Home */
