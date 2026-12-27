@@ -77,6 +77,7 @@ typedef struct {
     motion lead;                     /* movement expected until the picture is shown, card px */
     bool led;                        /* lead is in use */
     bool small_gun;
+    float max_share;                 /* largest size a monster is shown and aimed at, share of the card's height; 0: no limit */
     int turning;                     /* setting: 1 faces the way the drone flies, -1 away from it, 0 never */
     /* turned views */
     int view;                        /* ART_FRONT, ART_LEFT or ART_RIGHT (views.h) */

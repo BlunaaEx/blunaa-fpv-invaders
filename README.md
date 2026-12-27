@@ -1,6 +1,6 @@
-# Blunaa - FPV Invaders 2.4.1 (alpha)
+# Blunaa - FPV Invaders 2.4.2 (alpha)
 
-AR alien shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. Versions 2.0.0, 2.2.0 and 2.4.0 ran on goggles; **2.4.1 is not tested on goggles.** 2.4.0 reorganised and documented the code; 2.4.1 fixes two error cases. Mod and documents carry the same version.
+AR alien shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. Versions 2.0.0, 2.2.0 and 2.4.0 ran on goggles; **2.4.1 and 2.4.2 are not tested on goggles.** 2.4.0 reorganised and documented the code; 2.4.1 fixes two error cases; 2.4.2 reduces drawing load and delay. Mod and documents carry the same version.
 
 The workflow builds tinkerglass 0.4.0 with this mod and publishes its web app with GitHub Pages
 (Settings → Pages → Source: GitHub Actions). Source of the published app: tinkerglass tag `v0.4.0` plus this repository.
@@ -15,8 +15,9 @@ How the code is put together: `docs/ARCHITECTURE.md`. Setup and risks: `docs/`.
 ## Play
 - Small test card for 3 seconds, then the game. No markers, no remote control.
 - One monster at a time, five kinds; a pause of 3–6 s before the next. Their place is kept by following distinctive corners in the picture, so they **can drift**; dark or plain surroundings lose it. Views seen before are recognised, and their aliens put back.
-- Settings (tinkerglass → Mods → the mod): Predict movement, Remember places, Two threads, Small gun, Lens correction (leave 0, not measured). Each can be switched off to compare.
+- Settings (tinkerglass → Mods → the mod): Predict movement, Remember places, Two threads, Small gun, Largest monster, Lens correction (leave 0, not measured). Each can be switched off to compare.
 - Shooting is automatic when the crosshair rests on an alien; the weapon reloads by itself.
+- A monster you fly towards grows to half the picture height; setting "Largest monster: Whole picture" lets it fill the picture as before (much slower to draw).
 - Weapons: PULSE, TWIN from 5 kills, NOVA from 12. With TWIN brutes (6 hits) join, with NOVA overlords (12 hits).
 - While you fly sideways the monsters turn and show a side view (front, left, right). Setting "Turning monsters": toward flight, away, off.
 - Shot, reload and ready sounds on a USB-C sound adapter (a first shot tone was heard on goggles with 2.0.0; the new sounds were not). Volume in the settings; turn it down before putting headphones on. Without an adapter the game is silent.

@@ -28,6 +28,10 @@ echo "== sighting to world"
 obj "$M/test/test_frame.c" test_frame
 $CC $F obj/test_frame.o $(objs frame game track) -lm -o t_frame && ./t_frame
 
+echo "== camera thread"
+obj "$M/test/test_camera.c" test_camera
+$CC $F obj/test_camera.o $(objs camera track) -lm -lpthread -o t_camera && ./t_camera
+
 echo "== overlay file"
 obj "$M/test/test_overlay.c" test_overlay
 $CC $F obj/test_overlay.o obj/overlay.o -o t_overlay && ./t_overlay
@@ -92,6 +96,7 @@ export TG_RUN_ROOT=root TG_RUN_DIR=run      # relative to the scenario directory
 
 fresh; start ""
 await 'test -s root/display/overlay && grep -q tone=green run/status'
+await 'grep -q ", card 1440x1080" run/game.log'     # drawing the art takes a while on a slow machine
 sleep 0.5; "$B/check_overlay" root/display/overlay 1440
 stop; echo "program: start, overlay, switch-off ok"
 
@@ -99,7 +104,7 @@ fresh; FPV_TESTCARD_MS=3000
 mkdir snd; : > snd/pcmC1D0p; echo " 1 [Headset ]: USB-Audio" > cards
 export FPV_SND_CARDS=cards FPV_SND_DIR=snd; start ""
 await 'test -s root/display/overlay && grep -q "test card 640x360" run/game.log'
-sleep 0.5; "$B/check_overlay" root/display/overlay testcard
+await '"$B/check_overlay" root/display/overlay testcard 2>/dev/null'      # drawn once the art is ready
 await 'grep -q ", card 1440x1080" run/game.log'
 sleep 0.5; "$B/check_overlay" root/display/overlay 1440
 await 'grep -q "value=Running" run/status && grep -q "detail=Frames " run/status'

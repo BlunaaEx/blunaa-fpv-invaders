@@ -32,7 +32,7 @@ One program, `fpv_invaders`, in C. All sources are in `src/`; each header says w
 ## Threads
 
 - Main: settings, world, drawing, output.
-- Camera (setting "Two threads"): capture and tracking; hands over through a one-place box and waits while it is full.
+- Camera (setting "Two threads"): capture and tracking; hands over through a one-place box. A newer picture is folded into one the game has not taken yet (`sighting_fold`), so a slow drawing loop still gets a fresh one; where that would lose something, the thread waits.
 - Sound: plays queued sounds.
 - DJI's binder thread: copies frames into a queue (`drone.c`).
 

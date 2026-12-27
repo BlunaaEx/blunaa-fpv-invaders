@@ -38,6 +38,7 @@ static void apply_settings(const settings *set, game *g) {
     g->k1 = (float)set->lens / 100.0f;
     g->small_gun = set->small_gun;
     g->turning = set->turning;
+    g->max_share = set->monster_size < 100 ? (float)set->monster_size / 100.0f : 0;
     g->led = set->predict;
     sound_volume(set->volume);
 }
@@ -47,6 +48,9 @@ typedef struct {
     uint64_t first, beat;                /* time of the first picture and of the last report */
     uint64_t spent[3];                   /* since then: following, drawing, sending, us */
     unsigned long frames, tracked, returns, beat_frames;
+    unsigned long folded;                /* since the last report: pictures folded into a newer one */
+    uint64_t worst;                      /* since then: the longest drawing plus sending, us */
+    float biggest;                       /* since then: the largest monster shown, px */
 } tally;
 
 /* Every five seconds: what the game does, to the log and the Home page. */
@@ -60,7 +64,10 @@ static void report(tally *t, uint64_t now, const game *g, const sighting *v, uin
     vlog("time per frame: track %lu ms, draw %lu ms, send %lu ms; delay %lu ms; views %d, recognised %lu",
          (unsigned long)(t->spent[0] / (n * 1000u)), (unsigned long)(t->spent[1] / (n * 1000u)),
          (unsigned long)(t->spent[2] / (n * 1000u)), (unsigned long)(latency / 1000u), v->places, t->returns);
+    vlog("worst frame: draw and send %lu ms; largest monster %d px; pictures folded %lu",
+         (unsigned long)(t->worst / 1000u), (int)t->biggest, t->folded);
     memset(t->spent, 0, sizeof t->spent);
+    t->worst = 0, t->biggest = 0, t->folded = 0;
     write_status(status, "green", "Running", d);
     probe_audio(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"));
     t->beat = now, t->beat_frames = t->frames;
@@ -133,7 +140,7 @@ int main(void) {
             vlog("frame %dx%d, %s %dx%d", v.fw, v.fh, testing ? "test card" : "card", w, h);
         }
 
-        t.tracked += v.known, t.returns += v.returned;
+        t.tracked += v.known, t.returns += v.returned, t.folded += v.folded;
         uint64_t drawn_at = now;
         if (testing) game_draw_testcard(card.px, w, h), tg_popup_write_card(card.hdr, card.px, w, 0);
         else {
@@ -147,6 +154,12 @@ int main(void) {
         const uint64_t done = now_us(), late = done - v.at;        /* camera picture to card */
         latency = latency ? (latency * 7 + late) / 8 : late;
         t.spent[0] += v.track_us, t.spent[1] += drawn_at - now, t.spent[2] += done - drawn_at;
+        if (done - now > t.worst) t.worst = done - now;
+        for (int i = 0; !testing && i < G_ALIENS; i++)
+            if (g.a[i].used && !g.a[i].died) {
+                const float size = game_seen(&g, &g.a[i], w, h).size;
+                if (size > t.biggest) t.biggest = size;
+            }
         if (now - t.beat >= REPORT_US) report(&t, now, &g, &v, latency, status);
     }
     rc = 0;

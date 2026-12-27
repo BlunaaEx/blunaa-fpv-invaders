@@ -7,13 +7,14 @@
 #include <string.h>
 
 /* predict, memory, threads, small_gun: 0 or 1; lens: -20..20 %; volume: 0 off .. 3 high;
- * turning: 1 toward flight, -1 away, 0 off */
-typedef struct { int predict, memory, threads, small_gun, lens, volume, turning; } settings;
+ * turning: 1 toward flight, -1 away, 0 off; monster_size: largest monster in % of the picture height,
+ * 50 or 100 */
+typedef struct { int predict, memory, threads, small_gun, lens, volume, turning, monster_size; } settings;
 
 /* Defaults, then whatever the file says. Unknown lines and values are ignored; path may be NULL. */
 
 static inline void settings_read(settings *s, const char *path) {
-    *s = (settings){ .predict = 1, .memory = 1, .threads = 1, .small_gun = 0, .lens = 0, .volume = 2, .turning = 1 };
+    *s = (settings){ .predict = 1, .memory = 1, .threads = 1, .small_gun = 0, .lens = 0, .volume = 2, .turning = 1, .monster_size = 50 };
     FILE *f = path && *path ? fopen(path, "r") : NULL;
     if (!f) return;
     char line[128];
@@ -36,6 +37,10 @@ static inline void settings_read(settings *s, const char *path) {
             if (!strcmp(v, "Toward flight")) s->turning = 1;
             if (!strcmp(v, "Away")) s->turning = -1;
             if (!strcmp(v, "Off")) s->turning = 0;
+        }
+        if (!strcmp(line, "monster_size")) {
+            if (!strcmp(v, "Half picture")) s->monster_size = 50;
+            if (!strcmp(v, "Whole picture")) s->monster_size = 100;
         }
         if (!strcmp(line, "lens")) {
             char *end;
