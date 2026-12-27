@@ -75,8 +75,10 @@ static void *camera_thread(void *arg) {
         sighting s;
         look(&s);
         pthread_mutex_lock(&box_mu);
-        box_wait(1);
-        if (!box_full) box = s, box_full = 1, pthread_cond_signal(&box_cv);
+        if (!(box_full && sighting_fold(&box, &s))) {
+            box_wait(1);
+            if (!box_full) box = s, box_full = 1, pthread_cond_signal(&box_cv);
+        }
         pthread_mutex_unlock(&box_mu);
         if (s.kind < 0) break;
     }

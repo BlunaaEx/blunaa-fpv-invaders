@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/* Host test: the box between the camera thread and the game. A drawing loop slower than the camera
+ * must get a fresh picture, with the movement of the pictures in between included. */
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include "bridge.h"
+#include "camera.h"
+#include "scene.h"
+
+#define FW 720
+#define FH 540
+#define PERIOD_US 33000
+#define PAN 6                            /* camera px per picture: 2 px in the tracker's picture */
+
+int stopping(void) { return 0; }
+uint64_t now_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
+}
+
+static int made;                         /* pictures the fake drone has handed out */
+int drone_next(dframe_t *out, int ms) {
+    (void)ms;
+    static uint64_t next;
+    const uint64_t t = now_us();
+    if (next > t) usleep((useconds_t)(next - t));
+    next = now_us() + PERIOD_US;
+    uint8_t *data = malloc(FW * FH * 3 / 2);
+    scene(data, FW, FH, (float)(PAN * made), 0, 0, 1);
+    made++;
+    *out = (dframe_t){ data, FW * FH * 3 / 2, FW, FH, now_us() };
+    return 1;
+}
+
+static void test_fold(void) {
+    const motion right = { 1, 0, 2, 0 }, grow = { 1.1f, 0, 0, 0 };
+    sighting w = { .kind = 1, .fw = FW, .fh = FH, .shrink = 3, .serial = 4, .step = right, .known = true, .at = 10 };
+    sighting n = w;
+    n.step = grow, n.at = 20, n.place = 2;
+    assert(sighting_fold(&w, &n));
+    assert(w.at == 20 && w.place == 2 && w.folded == 1 && w.known);
+    assert(fabsf(w.step.a - 1.1f) < 1e-5f && fabsf(w.step.tx - 2.2f) < 1e-5f);      /* first right, then grow */
+    n.known = false;
+    assert(sighting_fold(&w, &n) && !w.known && w.folded == 2);
+    const sighting before = w;
+    n = w, n.serial = 5;
+    assert(!sighting_fold(&w, &n));                          /* another reference view */
+    n = w, n.fw = 1280;
+    assert(!sighting_fold(&w, &n));                          /* another picture size */
+    n = w, n.kind = 0;
+    assert(!sighting_fold(&w, &n));                          /* the video stopped */
+    assert(!memcmp(&w, &before, sizeof w));
+    n = w, w.returned = true;
+    assert(!sighting_fold(&w, &n));                          /* the correction must still be applied */
+}
+
+/* A game that needs 80 ms a picture, while the camera delivers every 33 ms. */
+static void test_slow_game(void) {
+    camera_configure(0, 1);
+    assert(camera_start_thread());
+    float moved = 0;
+    uint64_t age = 0;
+    unsigned seen = 0, folded = 0, unknown = 0;
+    int taken = 0;
+    while (made < 60) {
+        sighting s;
+        assert(camera_next(&s) && s.kind == 1);
+        const uint64_t a = now_us() - s.at;
+        if (taken++ > 2) age += a, seen++;
+        folded += s.folded;
+        moved += s.step.tx;
+        unknown += !s.known;
+        usleep(80000);
+    }
+    camera_stop();
+    const unsigned long mean = (unsigned long)(age / seen / 1000u);
+    const float want = (float)(taken + (int)folded - 1) * PAN / 3;
+    printf("camera: %d taken, %u folded, mean age %lu ms, moved %.1f of %.1f px\n", taken, folded, mean, moved, want);
+    assert(folded > 10);                                     /* the camera side did not stand still */
+    assert(mean < 60);                                       /* waiting for the game would give about 80 */
+    if (!unknown) assert(fabsf(moved - want) < 0.1f * want); /* no movement lost */
+}
+
+int main(void) {
+    test_fold();
+    test_slow_game();
+    puts("camera ok");
+    return 0;
+}

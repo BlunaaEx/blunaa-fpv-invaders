@@ -84,6 +84,8 @@ g_alien game_seen(const game *g, const g_alien *a, int card_w, int card_h) {
     g_alien s = *a;
     game_shown(g, a, card_w, card_h, &s.x, &s.y);
     if (g->led) s.size = fit_size(a->size * hypotf(g->lead.a, g->lead.b), card_h);
+    /* only the copy is limited: the world keeps the true size, so flying back shrinks it as before */
+    if (g->max_share > 0 && s.size > g->max_share * (float)card_h) s.size = g->max_share * (float)card_h;
     return s;
 }
 

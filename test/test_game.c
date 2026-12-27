@@ -422,11 +422,29 @@ static void test_turn(void) {
     }
 }
 
+/* The size limit: what is shown and aimed at is limited, the world keeps the true size. */
+static void test_size_limit(void) {
+    game g;
+    game_init(&g, 7);
+    g.a[0] = (g_alien){ .x = W / 2, .y = H / 2, .size = 400, .born = 1, .hp = 3, .max_hp = 3, .used = true };
+    assert(game_seen(&g, &g.a[0], W, H).size == 400);              /* 0: no limit */
+    g.max_share = 0.5f;
+    assert(game_seen(&g, &g.a[0], W, H).size == 400);
+    for (int i = 0; i < 20; i++) game_move(&g, (motion){ 1.1f, 0, 0, 0 }, 1, W, H);     /* fly towards it */
+    assert(g.a[0].size == H && game_seen(&g, &g.a[0], W, H).size == H / 2);
+    g.led = true, g.lead = (motion){ 1.2f, 0, 0, 0 };
+    assert(game_seen(&g, &g.a[0], W, H).size == H / 2);
+    g.led = false;
+    for (int i = 0; i < 6; i++) game_move(&g, (motion){ 1 / 1.1f, 0, 0, 0 }, 1, W, H);  /* and back */
+    assert(g.a[0].size > H / 2 && game_seen(&g, &g.a[0], W, H).size == H / 2);
+}
+
 int main(void) {
     test_turn();
     test_testcard();
     test_partial();
     test_layers();
+    test_size_limit();
     test_spawn();
     test_move();
     test_away();
