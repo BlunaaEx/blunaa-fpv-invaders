@@ -83,6 +83,9 @@ int main(void) {
     snprintf(card_lock, sizeof card_lock, "%s/%s", root, TG_FILE_OVERLAY_LOCK);
     mkdir(run, 0755);
     if (!take_or_stop(lock)) return 0;                      /* the menu's switch-off */
+    char previous[300];
+    snprintf(previous, sizeof previous, "%s/game.prev.log", run);
+    rename(log, previous);                                  /* keeps the last run's log for the report */
     if (!freopen(log, "w", stderr)) return 1;
     setvbuf(stderr, NULL, _IOLBF, 0);
     host_catch_signals();

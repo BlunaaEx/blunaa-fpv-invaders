@@ -26,10 +26,11 @@ static void look(sighting *s) {
     static unsigned long pictures;
     static unsigned light;
     memset(s, 0, sizeof *s);
-    if (__atomic_exchange_n(&g_forget, 0, __ATOMIC_ACQ_REL)) track_reset(&tr);
     dframe_t f;
     s->kind = drone_next(&f, 200);
     if (s->kind != 1) return;
+    /* after the wait: the video may have been lost while this thread was waiting for the picture */
+    if (__atomic_exchange_n(&g_forget, 0, __ATOMIC_ACQ_REL)) track_reset(&tr);
     s->at = now_us();
     int sw, sh;
     s->shrink = track_shrink(f.data, f.w, f.h, small, &sw, &sh);   /* brightness plane only */

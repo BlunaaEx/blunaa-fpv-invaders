@@ -28,6 +28,10 @@ echo "== sighting to world"
 obj "$M/test/test_frame.c" test_frame
 $CC $F obj/test_frame.o $(objs frame game track) -lm -o t_frame && ./t_frame
 
+echo "== switch-off"
+obj "$M/test/test_host.c" test_host
+$CC $F obj/test_host.o $(objs host) -o t_host && ./t_host
+
 echo "== camera thread"
 obj "$M/test/test_camera.c" test_camera
 $CC $F obj/test_camera.o $(objs camera track) -lm -lpthread -o t_camera && ./t_camera
@@ -99,6 +103,11 @@ await 'test -s root/display/overlay && grep -q tone=green run/status'
 await 'grep -q ", card 1440x1080" run/game.log'     # drawing the art takes a while on a slow machine
 sleep 0.5; "$B/check_overlay" root/display/overlay 1440
 stop; echo "program: start, overlay, switch-off ok"
+
+start ""                                            # same directory: the log before is kept
+await 'test -s run/game.prev.log && grep -q tone=green run/status'
+grep -q ", card 1440x1080" run/game.prev.log || fail "previous log lost"
+stop; echo "program: the previous log is kept ok"
 
 fresh; FPV_TESTCARD_MS=3000
 mkdir snd; : > snd/pcmC1D0p; echo " 1 [Headset ]: USB-Audio" > cards

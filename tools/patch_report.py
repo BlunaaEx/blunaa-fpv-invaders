@@ -5,9 +5,9 @@ Usage: patch_report.py <tinkerglass>/host/core/src/report.ts. Fails if tinkergla
 import pathlib, sys
 
 ANCHOR = '  for (const f of ["last_crash", "last_boot"]) {\n'
-ADD = '''  {
-    const r = await dev.sh(`cat ${shq(devPath("run", "blunaa_fpv_invaders/game.log"))} 2>/dev/null`);
-    if (r.code === 0 && r.out) logs["blunaa_fpv_invaders/game.log"] = r.out;
+ADD = '''  for (const f of ["game.log", "game.prev.log"]) {
+    const r = await dev.sh(`cat ${shq(devPath("run", "blunaa_fpv_invaders/" + f))} 2>/dev/null`);
+    if (r.code === 0 && r.out) logs["blunaa_fpv_invaders/" + f] = r.out;
   }
 '''
 p = pathlib.Path(sys.argv[1])

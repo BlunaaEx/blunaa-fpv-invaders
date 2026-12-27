@@ -25,12 +25,14 @@ uint64_t now_us(void) {
 }
 
 static int made;                         /* pictures the fake drone has handed out */
+static int lose_at = -1;                 /* the video is reported lost while waiting for this picture */
 int drone_next(dframe_t *out, int ms) {
     (void)ms;
     static uint64_t next;
     const uint64_t t = now_us();
     if (next > t) usleep((useconds_t)(next - t));
     next = now_us() + PERIOD_US;
+    if (made == lose_at) camera_forget();
     uint8_t *data = malloc(FW * FH * 3 / 2);
     scene(data, FW, FH, (float)(PAN * made), 0, 0, 1);
     made++;
@@ -58,6 +60,19 @@ static void test_fold(void) {
     assert(!memcmp(&w, &before, sizeof w));
     n = w, w.returned = true;
     assert(!sighting_fold(&w, &n));                          /* the correction must still be applied */
+}
+
+/* The video is lost while the camera side waits for a picture: that picture starts afresh. */
+static void test_forget_while_waiting(void) {
+    camera_configure(0, 1);
+    sighting s;
+    for (int i = 0; i < 3; i++) assert(camera_next(&s) && s.kind == 1);
+    assert(s.known);                                         /* without a thread: looks itself */
+    lose_at = made;
+    assert(camera_next(&s) && !s.known);
+    lose_at = -1;
+    made = 0;
+    camera_forget();                                         /* the next test starts afresh */
 }
 
 /* A game that needs 80 ms a picture, while the camera delivers every 33 ms. */
@@ -89,6 +104,7 @@ static void test_slow_game(void) {
 
 int main(void) {
     test_fold();
+    test_forget_while_waiting();
     test_slow_game();
     puts("camera ok");
     return 0;

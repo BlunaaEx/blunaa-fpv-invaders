@@ -53,18 +53,32 @@ void write_status(const char *path, const char *tone, const char *value, const c
     if (tg_status_store(path, s) != 0) vlog("status not written");
 }
 
+/* The holder also takes a record lock, so that the system can name its process: the number in the
+ * file may still be an earlier run's for a moment. */
+static struct flock whole_file(void) { return (struct flock){ .l_type = F_WRLCK, .l_whence = SEEK_SET }; }
+
+/* the process that holds the lock, 0 if none can be found */
+static long holder(int fd) {
+    for (int i = 0; i < 50; i++) {                         /* it may be between its two locks */
+        struct flock l = whole_file();
+        if (fcntl(fd, F_GETLK, &l) == 0 && l.l_type != F_UNLCK) return (long)l.l_pid;
+        usleep(10000);
+    }
+    char b[32] = "";                                       /* a holder before 2.4.3: only the file */
+    return pread(fd, b, sizeof b - 1, 0) > 0 ? strtol(b, NULL, 10) : 0;
+}
+
 int take_or_stop(const char *path) {
     const int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
     if (fd < 0) return 0;
     if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
-        char b[32] = "";
-        if (pread(fd, b, sizeof b - 1, 0) > 0) {
-            const long pid = strtol(b, NULL, 10);          /* the lock is held, so its writer lives */
-            if (pid > 1) kill((pid_t)pid, SIGTERM);
-        }
+        const long pid = holder(fd);
+        if (pid > 1) kill((pid_t)pid, SIGTERM);
         close(fd);
         return 0;
     }
+    struct flock l = whole_file();
+    if (fcntl(fd, F_SETLK, &l) != 0) { close(fd); return 0; }
     char b[32];
     const int n = snprintf(b, sizeof b, "%ld\n", (long)getpid());
     if (ftruncate(fd, 0) != 0 || pwrite(fd, b, (size_t)n, 0) != n) { close(fd); return 0; }
