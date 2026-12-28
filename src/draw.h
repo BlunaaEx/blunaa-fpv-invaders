@@ -30,6 +30,10 @@ static inline void draw_line(surface s, float x0, float y0, float x1, float y1, 
 /* A monster at its place, or its burst when it was killed. slot varies the animation.
  * coarse: a monster drawn at more than twice the size of its art takes the nearest pixel. */
 void draw_alien(surface s, const g_alien *a, int slot, uint64_t now, int view, bool coarse);
+/* The same with the up and down movement given: draw_bob for now, or 0 where the picture is moved as a whole. */
+void draw_alien_bobbed(surface s, const g_alien *a, int slot, uint64_t now, int view, bool coarse, float bob);
+/* How far a living monster is above or below its place at `now`, px. */
+float draw_bob(const g_alien *a, int slot, uint64_t now);
 /* Corners closing in on the monster under the crosshair, since: when the aiming began. */
 void draw_lock(surface s, const g_alien *a, uint64_t since, uint64_t now);
 /* A chevron at the edge towards a monster outside the picture; nothing when it is inside. */

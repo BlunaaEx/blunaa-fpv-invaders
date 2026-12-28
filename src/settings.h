@@ -12,7 +12,8 @@
  * soft: 0 or 1, glide into remembered places and steady the look-ahead; coarse: 0 or 1, large
  * monsters take the nearest source pixel (faster, hard edges) */
 typedef struct { int predict, memory, threads, small_gun, lens, volume, turning, monster_size;
-                 int display_delay, soft, coarse; } settings;
+                 int display_delay, soft, coarse;
+                 int late, plane, tag; } settings;       /* Lab only: late correction, own plane, test tag */
 
 /* Defaults, then whatever the file says. Unknown lines and values are ignored; path may be NULL. */
 
@@ -31,7 +32,8 @@ static inline void settings_read(settings *s, const char *path) {
         const int off = !strcmp(v, "0") || !strcmp(v, "false") || !strcmp(v, "off");
         int *flag = !strcmp(line, "predict") ? &s->predict : !strcmp(line, "memory") ? &s->memory
                     : !strcmp(line, "threads") ? &s->threads : !strcmp(line, "small_gun") ? &s->small_gun
-                    : !strcmp(line, "soft") ? &s->soft : !strcmp(line, "coarse") ? &s->coarse : NULL;
+                    : !strcmp(line, "late") ? &s->late : !strcmp(line, "plane") ? &s->plane
+                    : !strcmp(line, "tag") ? &s->tag : !strcmp(line, "soft") ? &s->soft : !strcmp(line, "coarse") ? &s->coarse : NULL;
         if (flag && (on || off)) *flag = on;
         if (!strcmp(line, "volume")) {                  /* an enum: stored as its word */
             static const char *const STEP[] = { "Off", "Low", "Medium", "High" };

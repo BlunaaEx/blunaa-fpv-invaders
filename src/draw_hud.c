@@ -89,6 +89,12 @@ void draw_hud(surface s, const game *g, uint64_t now, unsigned live, int bar, bo
             gfx_poly(s, cell, 4, c, c);
         }
     }
+    if (g->tag & TAG_SHOWN) {                        /* Lab: which variant is running, for recordings */
+        const char *t = (g->tag & TAG_LATE) ? ((g->tag & TAG_PLANE) ? "LAB 38 40" : "LAB 38")
+                                             : ((g->tag & TAG_PLANE) ? "LAB 40" : "LAB");
+        panel(s, fw - 286, 36, 250, 58);
+        gfx_text(s, fw - 260, 53, 24, t, COL_AMBER);
+    }
     if (banner) {
         panel(s, fw / 2 - 210, 140, 420, 96);
         gfx_text(s, fw / 2 - gfx_text_width("NEW WEAPON", 26) / 2, 154, 26, "NEW WEAPON", COL_WHITE);

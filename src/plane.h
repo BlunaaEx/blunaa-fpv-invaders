@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/*
+ * Lab only. A display plane of its own for the living monster: GFX1, above the video and below
+ * the goggles' UI (which shows the overlay card). The picture on it is moved by the display
+ * itself, without drawing or copying anything again.
+ *
+ * GFX1 belongs to DJI's dji_arhome service. It is stopped while the plane is held and started
+ * again when it is given back, as tinkerglass's PC Display does (mods/pcdisplay). A marker file
+ * remembers that we stopped it, so that a later start can put right what a crash left behind.
+ */
+#ifndef FPV_INVADERS_PLANE_H
+#define FPV_INVADERS_PLANE_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define PLANE_MAX_SIDE 1024              /* the picture is square, a multiple of 64 wide */
+
+typedef struct { unsigned long pushed, moves, errors, dropped; } plane_counts_t;
+
+/* Stops dji_arhome and takes the plane. false: the reason is in why, everything is as before. */
+bool plane_open(const char *marker, char *why, size_t n);
+bool plane_is_open(void);
+/* Shows px (side x side, straight alpha) with its top left at the screen's x, y. false: not shown. */
+bool plane_show(const uint32_t *px, int side, int x, int y);
+/* Moves what is shown. */
+bool plane_move(int x, int y);
+void plane_hide(void);
+/* Gives the plane back and starts dji_arhome again. */
+void plane_close(void);
+/* If the marker says that dji_arhome was left stopped: start it again. */
+void plane_restore(const char *marker);
+plane_counts_t plane_counts(void);
+#endif

@@ -102,7 +102,26 @@ static void test_slow_game(void) {
     if (!unknown) assert(fabsf(moved - want) < 0.1f * want); /* no movement lost */
 }
 
+/* The movements of the pictures after a given one, together. */
+static void test_since(void) {
+    motion m;
+    uint64_t newest, first = 0, third = 0;
+    sighting s;
+    for (int i = 0; i < 5; i++) {                              /* without a thread: one by one */
+        assert(camera_next(&s));
+        if (i == 0) first = s.at;
+        if (i == 2) third = s.at;
+    }
+    assert(camera_since(third, &m, &newest) && newest == s.at);
+    assert(fabsf(m.tx - 2 * PAN / 3.0f) < .6f && fabsf(m.ty) < .6f);   /* two pictures, a third of camera px */
+    assert(camera_since(first, &m, &newest) && fabsf(m.tx - 4 * PAN / 3.0f) < 1.2f);
+    assert(!camera_since(s.at, &m, &newest));                   /* nothing newer */
+    for (int i = 0; i < 40; i++) assert(camera_next(&s));
+    assert(!camera_since(first, &m, &newest));                  /* too long ago: not all of it known */
+}
+
 int main(void) {
+    test_since();
     test_fold();
     test_forget_while_waiting();
     test_slow_game();

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""mod.json agrees with itself, the sources and the README."""
+"""mod.json and lab/mod.json agree with themselves, the sources and the README."""
 import json, pathlib, re
 
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -10,7 +10,9 @@ menu = m["menu"][0]
 
 assert re.fullmatch(r"[a-z][a-z0-9_]*", m["id"])
 built = sorted(x for b in m["build"]["bins"].values() for x in b["src"])
-assert built == sorted(f"src/{f.name}" for f in (root / "src").glob("*.c")), "mod.json builds other sources than src/"
+every = sorted(f"src/{f.name}" for f in (root / "src").glob("*.c"))
+LAB_ONLY = ["src/lab.c", "src/plane.c"]
+assert built == [x for x in every if x not in LAB_ONLY], "mod.json builds other sources than src/ without the Lab parts"
 assert menu["run"] in m["build"]["bins"], "menu runs a binary that is not built"
 assert menu["state"] == m["id"] + "/status", "menu toggle watches another file"
 assert "%s/status" in main_c
@@ -37,6 +39,24 @@ pin = lambda t: re.findall(r"tinkerglass/\.github/workflows/mod-[a-z]+\.ya?ml@([
 assert 'tags: ["v*"]' in rel and "branches" not in rel and "pull_request" not in rel, "release must be tag-only"
 assert pin(rel) and pin(rel) == pin((root / ".github/workflows/modpack.yml").read_text(encoding="utf-8"))
 assert re.fullmatch(r"\d+\.\d+\.\d+", m["version"]), "release workflow needs a plain version"
+# the Lab variant: same version, all sources, its own id, binary and files; nothing on by default
+lab = json.loads((root / "lab/mod.json").read_text(encoding="utf-8"))
+assert lab["id"] == m["id"] + "_lab" and lab["version"] == m["version"] and lab["license"] == m["license"]
+assert sorted(x for b in lab["build"]["bins"].values() for x in b["src"]) == every, "lab/mod.json misses a source"
+assert not set(lab["build"]["bins"]) & set(m["build"]["bins"]), "both mods build a binary of one name"
+lm = lab["menu"][0]
+assert lm["run"] in lab["build"]["bins"] and lm["state"] == lab["id"] + "/status"
+for shown in (lab["name"], lm["label"]):
+    assert shown.endswith(" v" + lab["version"]) and "Lab" in shown, f"{shown!r}: Lab or version missing"
+assert lab["home"]["logs"][0]["file"] == m["home"]["logs"][0]["file"]
+for b, c in zip(m["build"]["bins"].values(), lab["build"]["bins"].values()):
+    assert c["cflags"] == b["cflags"] + ["-DFPV_LAB=1"] and c["libs"] == b["libs"], "Lab is built differently"
+assert not set(m["config"]) - set(lab["config"]), "Lab misses a setting of the mod"
+for key, value in m["config"].items():
+    assert lab["config"][key] == value, f"{key}: differs between mod and Lab, the comparison would not be fair"
+for key in ("late", "plane", "tag"):
+    assert key not in m["config"] and lab["config"][key]["default"] is False, f"{key}: must be off by default"
+assert "../mod/lab/mod.json" in flow, "published app misses the Lab"
 # mod and documents carry the same version
 papers = [tuple(map(int, x[1].split("."))) for f in (root / "docs").glob("STATUS_*.md")
           if (x := re.search(r"_v([0-9.]+)\.md$", f.name))]

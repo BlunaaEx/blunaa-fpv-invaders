@@ -9,15 +9,15 @@ static void test_settings(void) {
     settings s;
     settings_read(&s, NULL);
     assert(s.predict == 1 && s.memory == 1 && s.threads == 1 && s.small_gun == 0 && s.lens == 0 && s.volume == 2 && s.turning == 1 && s.monster_size == 50);
-    assert(s.display_delay == 10 && s.soft == 1 && s.coarse == 0);
+    assert(s.display_delay == 10 && s.soft == 1 && s.coarse == 0 && !s.late && !s.plane && !s.tag);
     settings_read(&s, "no such file");
     assert(s.predict == 1);
     FILE *f = fopen("test.conf", "w");
-    fputs("predict=0\nmemory=false\nthreads=off\nsmall_gun=1\nlens=-7\nvolume=High\nturning=Away\nmonster_size=Whole picture\ndisplay_delay=25\nsoft=0\ncoarse=1\nother=3\nnonsense\n", f);
+    fputs("predict=0\nmemory=false\nthreads=off\nsmall_gun=1\nlens=-7\nvolume=High\nturning=Away\nmonster_size=Whole picture\ndisplay_delay=25\nsoft=0\ncoarse=1\nlate=1\nplane=1\ntag=1\nother=3\nnonsense\n", f);
     fclose(f);
     settings_read(&s, "test.conf");
     assert(!s.predict && !s.memory && !s.threads && s.small_gun && s.lens == -7 && s.volume == 3 && s.turning == -1 && s.monster_size == 100);
-    assert(s.display_delay == 25 && !s.soft && s.coarse);
+    assert(s.display_delay == 25 && !s.soft && s.coarse && s.late && s.plane && s.tag);
     f = fopen("test.conf", "w");
     fputs("predict=maybe\nlens=99\nvolume=loud\nturning=sideways\nmonster_size=huge\ndisplay_delay=500\nsoft=maybe\n", f);
     fclose(f);

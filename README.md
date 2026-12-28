@@ -1,6 +1,6 @@
-# Blunaa - FPV Invaders 2.4.4 (alpha)
+# Blunaa - FPV Invaders 2.5.0 (alpha)
 
-AR alien shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. Versions 2.0.0, 2.2.0 and 2.4.0 ran on goggles; **2.4.1 to 2.4.4 are not tested on goggles.** 2.4.0 reorganised and documented the code; 2.4.1 fixes two error cases; 2.4.2 reduces drawing load and delay; 2.4.3 fixes two timing errors and keeps the previous run's log; 2.4.4 adds the display delay to the prediction, glides monsters into recognised places, offers coarse drawing of large monsters and builds for the goggles' processor. Mod and documents carry the same version.
+AR alien shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. Versions 2.0.0, 2.2.0 and 2.4.0 ran on goggles; **2.4.1 to 2.5.0 are not tested on goggles.** 2.4.0 reorganised and documented the code; 2.4.1 fixes two error cases; 2.4.2 reduces drawing load and delay; 2.4.3 fixes two timing errors and keeps the previous run's log; 2.4.4 adds the display delay to the prediction, glides monsters into recognised places, offers coarse drawing of large monsters and builds for the goggles' processor; 2.5.0 leaves the game as it was and adds a second mod, the Lab, for experiments. Mod and documents carry the same version.
 
 The workflow builds tinkerglass 0.4.0 with this mod and publishes its web app with GitHub Pages
 (Settings → Pages → Source: GitHub Actions). Source of the published app: tinkerglass tag `v0.4.0` plus this repository.
@@ -25,6 +25,15 @@ How the code is put together: `docs/ARCHITECTURE.md`. Setup and risks: `docs/`.
 - While you fly sideways the monsters turn and show a side view (front, left, right). Setting "Turning monsters": toward flight, away, off.
 - Shot, reload and ready sounds on a USB-C sound adapter (a first shot tone was heard on goggles with 2.0.0; the new sounds were not). Volume in the settings; turn it down before putting headphones on. Without an adapter the game is silent.
 - **Download report** in the app (before restarting the goggles) includes the game's log: frames, tracked frames, time per stage, sound devices and whether the tone could be played.
+
+## Lab (test variant, `lab/mod.json`)
+A second mod, **Blunaa - FPV Invaders Lab**, built from the same sources with `-DFPV_LAB=1`, to compare against the normal one. Run only one of the two at a time. Its extra switches are off by default:
+
+- **Late correction:** just before the monster is shown it is moved by what the camera has seen since the picture it was drawn for.
+- **Own display plane:** the living monster is shown on the display plane GFX1 instead of the overlay card. With late correction on too, it follows each new camera picture. **This stops DJI's `dji_arhome` service while in use** (as tinkerglass PC Display does). What else that service does is not documented. **Bench only, never in flight.** If the screen looks wrong or the service was left stopped after a crash, restart the goggles.
+- **Test tag on screen:** `LAB`, `LAB 38`, `LAB 40` in the top right corner, to tell recordings apart.
+
+Its log (`lab:`, `plane:`, `probe:` lines) is part of **Download report**. Test plan: `docs/TESTPLAN_*`.
 
 ## Public release (not done yet)
 1. Repository → About → add the topic `tinkerglass-mod`.
