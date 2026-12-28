@@ -2,8 +2,8 @@
   "schema": 3,
   "sdk": "^1.0.0",
   "id": "blunaa_fpv_invaders_lab",
-  "name": "Blunaa - FPV Invaders Lab v2.5.0",
-  "version": "2.5.0",
+  "name": "Blunaa - FPV Invaders Lab v2.5.1",
+  "version": "2.5.1",
   "summary": "Test variant of FPV Invaders: late correction and an own display plane.",
   "description": "Test variant for comparing against the normal mod. Same game, plus two switches that are off by default: late correction moves the monsters with the newest camera picture; own display plane shows the monster on a hardware layer. The own plane stops DJI's arhome service while it is in use. Neither is tested on goggles: use the own plane on the bench only, never in flight. Run only one of the two mods at a time.",
   "authors": [
@@ -62,7 +62,7 @@
   },
   "menu": [
     {
-      "label": "Blunaa - FPV Invaders Lab v2.5.0",
+      "label": "Blunaa - FPV Invaders Lab v2.5.1",
       "subtitle": "Test variant",
       "run": "fpv_invaders_lab",
       "args": [],
