@@ -68,22 +68,29 @@ void game_place(game *g, int place, unsigned serial, motion from, bool returned,
             a->home[place].serial = serial, a->home[place].x = x, a->home[place].y = y;
             a->home[place].size = a->size / zoom;
         } else if (returned) {                   /* seen here before: back to the noted place */
+            const float was_x = a->x + a->ox, was_y = a->y + a->oy, was_size = a->size + a->os;
             a->x = a->home[place].x, a->y = a->home[place].y;
             move_point(g->k1, to, card_w, card_h, &a->x, &a->y);
             a->size = fit_size(a->home[place].size * zoom, card_h);
+            /* soft: shown where it was, game_step closes the gap. A gap of more than a quarter
+             * of the card is jumped: gliding that far would look like flying. */
+            a->ox = was_x - a->x, a->oy = was_y - a->y, a->os = was_size - a->size;
+            if (!g->soft || fabsf(a->ox) > (float)card_w / 4 || fabsf(a->oy) > (float)card_w / 4)
+                a->ox = a->oy = a->os = 0;
         }
     }
 }
 
 void game_shown(const game *g, const g_alien *a, int card_w, int card_h, float *x, float *y) {
-    *x = a->x, *y = a->y;
+    *x = a->x + a->ox, *y = a->y + a->oy;
     if (g->led) move_point(g->k1, g->lead, card_w, card_h, x, y);
 }
 
 g_alien game_seen(const game *g, const g_alien *a, int card_w, int card_h) {
     g_alien s = *a;
     game_shown(g, a, card_w, card_h, &s.x, &s.y);
-    if (g->led) s.size = fit_size(a->size * hypotf(g->lead.a, g->lead.b), card_h);
+    if (g->led || a->os != 0) s.size = fit_size((a->size + a->os) * (g->led ? hypotf(g->lead.a, g->lead.b) : 1), card_h);
+    s.ox = s.oy = s.os = 0;              /* already in the copy */
     /* only the copy is limited: the world keeps the true size, so flying back shrinks it as before */
     if (g->max_share > 0 && s.size > g->max_share * (float)card_h) s.size = g->max_share * (float)card_h;
     return s;
@@ -158,6 +165,18 @@ static void schedule_spawn(game *g, uint64_t now, int live, int card_w, int card
     }
 }
 
+/* ---- soft correction ------------------------------------------------------------------------- */
+
+/* Makes up part of what is left of a correction, by the time since the last step. */
+static void settle(game *g, uint64_t now) {
+    const float keep = !g->stepped || now <= g->stepped ? 1 : powf(.5f, (float)(now - g->stepped) / G_SETTLE_HALF_US);
+    for (int i = 0; i < G_ALIENS; i++) {
+        g_alien *a = &g->a[i];
+        a->ox *= keep, a->oy *= keep, a->os *= keep;
+        if (!g->soft || (fabsf(a->ox) < .5f && fabsf(a->oy) < .5f && fabsf(a->os) < .5f)) a->ox = a->oy = a->os = 0;
+    }
+}
+
 /* ---- turned views ---------------------------------------------------------------------------- */
 
 /* The drone flying left moves the picture to the right. Turning on the spot does the same: the
@@ -212,6 +231,7 @@ static void shoot(game *g, uint64_t now, int at) {
 /* ---- one step -------------------------------------------------------------------------------- */
 
 void game_step(game *g, uint64_t now, int card_w, int card_h) {
+    settle(g, now);                      /* before turn_step, which moves g->stepped on */
     turn_step(g, now, (float)card_w);
     schedule_spawn(g, now, retire(g, now, card_w, card_h), card_w, card_h);
 

@@ -18,7 +18,29 @@ static int painted(surface s) {
     return n;
 }
 
+/* The coarse copy: each pixel is exactly one of the source's; blending and clipping as usual. */
+static void test_coarse(void) {
+    static uint32_t art_px[4] = { 0xFFFF0000u, 0xFF00FF00u, 0x80FFFFFFu, 0 };
+    const surface src = { art_px, 2, 2, NULL };
+    clear();
+    gfx_sprite_coarse(S, src, 0, 0, N, N, 0);
+    assert(at(0, 0) == art_px[0] && at(31, 31) == art_px[0] && at(32, 0) == art_px[1] && at(63, 31) == art_px[1]);
+    assert(at(0, 32) == art_px[2] && !at(40, 40));
+    clear();
+    gfx_sprite_coarse(S, src, -200, -200, 400, 400, 0);      /* hangs over every edge */
+    guards();
+    assert(at(0, 0) == 0 && painted(S) == 0);                /* the clear quarter covers the view */
+    clear();
+    gfx_sprite_coarse(S, src, -20, -20, 100, 100, 255);      /* flash: white, alpha kept */
+    guards();
+    assert(at(0, 0) == 0xFFFFFFFFu);
+    clear();
+    gfx_sprite_coarse(S, src, 0, 0, .5f, 4, 0);              /* too small: nothing */
+    assert(painted(S) == 0);
+}
+
 int main(void) {
+    test_coarse();
     uint32_t d = 0;
     gfx_blend(&d, 0x80FF0000u, 255);
     assert(d == 0x80FF0000u);                   /* onto nothing: unchanged */

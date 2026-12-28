@@ -49,6 +49,25 @@ static void test_lead(void) {
     assert(g.lead.tx > 0 && fabsf(g.lead.ty) < .001f);     /* it will have moved on */
 }
 
+/* A longer delay looks further ahead; soft correction steadies the look-ahead. */
+static void test_delay_and_steady(void) {
+    float ahead[3];
+    for (int n = 0; n < 3; n++) {
+        game g;
+        one(&g, 300, 300);
+        g.led = true, g.soft = n == 2;
+        follower f = { 0 };
+        sighting v = still();
+        for (int i = 0; i < 4; i++) {
+            v.step.tx = i == 3 ? 3 : 2;                     /* a small twitch in the last picture */
+            frame_update(&g, &f, &v, 1000000 + 33000u * i, 33000, n ? 76000 : 66000, 6, W, H);
+        }
+        ahead[n] = g.lead.tx;
+        assert(f.pre.steady == (n == 2));
+    }
+    assert(ahead[1] > ahead[0] && ahead[0] > 0 && ahead[2] > 0);
+}
+
 static void test_sounds(void) {
     game g;
     one(&g, W / 2.0f, H / 2.0f);
@@ -70,6 +89,7 @@ static void test_sounds(void) {
 int main(void) {
     test_motion_and_places();
     test_lead();
+    test_delay_and_steady();
     test_sounds();
     puts("frame: motion, places, look-ahead and sounds ok");
     return 0;

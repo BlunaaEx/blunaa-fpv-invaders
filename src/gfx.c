@@ -189,6 +189,32 @@ void gfx_sprite(surface s, surface src, float x0, float y0, float w, float h, un
     }
 }
 
+void gfx_sprite_coarse(surface s, surface src, float x0, float y0, float w, float h, unsigned flash) {
+    if (w < 1 || h < 1) return;
+    const box b = clip(s, x0, y0, x0 + w, y0 + h);
+    /* 16.16 fixed point, as above, but the source pixel the centre falls into */
+    const int32_t du = (int32_t)((float)src.w / w * 65536), dv = (int32_t)((float)src.h / h * 65536);
+    const int32_t u0 = (int32_t)((((float)b.x0 + .5f - x0) * (float)src.w / w) * 65536);
+    int32_t v = (int32_t)((((float)b.y0 + .5f - y0) * (float)src.h / h) * 65536);
+    for (int y = b.y0; y < b.y1; y++, v += dv) {
+        const int iv = v >> 16;
+        if (iv < 0 || iv >= src.h) continue;
+        const uint32_t *r = AT(src, 0, iv);
+        int32_t u = u0;
+        for (int x = b.x0; x < b.x1; x++, u += du) {
+            const int iu = u >> 16;
+            if (iu < 0 || iu >= src.w) continue;
+            uint32_t col = r[iu];
+            if (!(col >> 24)) continue;
+            if (flash)
+                for (int k = 0; k < 24; k += 8) col += ((255 - (col >> k & 255)) * flash / 255) << k;
+            uint32_t *d = AT(s, x, y);
+            if (col >> 24 == 255 || !(*d >> 24)) *d = col;
+            else gfx_blend(d, col, 255);
+        }
+    }
+}
+
 /* strokes on a 4 x 6 grid: two digits are one point, '|' lifts the pen */
 static const char *const GLYPH[36] = {
     "10 30 41 45 36 16 05 01 10|14 32", "11 20 26|16 36", "01 10 30 41 42 06 46", "00 40 23 33 44 45 36 06", "36 30 04 44",

@@ -158,6 +158,7 @@ fresh; printf 'threads=0\npredict=0\nmemory=0\nsmall_gun=1\nlens=3\n' > conf; TG
 await 'grep -q "aliens [1-9]" run/status'
 grep -q "switches: predict 0, memory 0, threads 0, small gun 1, lens 3 %" run/game.log || fail "switches"
 grep -q "views 1, recognised 0" run/game.log || fail "memory switch"
+await 'grep -q "settings: predict 0, display delay 10 ms, soft correction 1, coarse large monsters 0" run/game.log'
 unset TG_CONFIG_FILE
 stop; echo "program: all switches off, one thread ok"
 

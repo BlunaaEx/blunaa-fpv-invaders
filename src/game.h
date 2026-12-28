@@ -41,6 +41,7 @@
 #define G_TURN_ON .12f               /* faster than this: show a turned view */
 #define G_TURN_OFF .05f              /* slower than this: front view again */
 #define G_TURN_SMOOTH_US 250000.0f   /* the speed is averaged over about this */
+#define G_SETTLE_HALF_US 80000.0f    /* soft correction: after this long half of a jump is made up */
 
 /* One weapon. The game starts with G_ARMS[0]; the others come with kills. */
 typedef struct {
@@ -55,6 +56,7 @@ extern const g_weapon G_ARMS[G_WEAPONS];
 /* One monster slot. */
 typedef struct {
     float x, y, size;                /* centre and width on the card, px */
+    float ox, oy, os;                /* soft correction: still to be made up, added to x, y, size when shown */
     uint64_t born, hit_at, died, away; /* when it appeared, was last hit, was killed, left the card; 0: not */
     int hp, max_hp, kind;            /* hit points left and full; kind 0..G_KINDS-1 */
     bool used;                       /* the slot holds a monster (living or bursting) */
@@ -77,6 +79,8 @@ typedef struct {
     motion lead;                     /* movement expected until the picture is shown, card px */
     bool led;                        /* lead is in use */
     bool small_gun;
+    bool soft;                       /* glide into a remembered place instead of jumping there */
+    bool coarse;                     /* large monsters are drawn from the nearest source pixel */
     float max_share;                 /* largest size a monster is shown and aimed at, share of the card's height; 0: no limit */
     int turning;                     /* setting: 1 faces the way the drone flies, -1 away from it, 0 never */
     /* turned views */
@@ -97,7 +101,7 @@ void game_move(game *g, motion m, float k, int card_w, int card_h);
  * were. This removes the error that builds up while following. */
 void game_place(game *g, int place, unsigned serial, motion from, bool returned, float k, int card_w, int card_h);
 
-/* Where an alien is shown: its place plus the lead. */
+/* Where an alien is shown: its place plus what soft correction has still to make up, plus the lead. */
 void game_shown(const game *g, const g_alien *a, int card_w, int card_h, float *x, float *y);
 
 /* A copy of the alien as it is drawn and aimed at: shown position and size. */

@@ -29,6 +29,11 @@ One program, `fpv_invaders`, in C. All sources are in `src/`; each header says w
 - Card px: the overlay picture, 1440×1080; the crosshair is its centre. `k = 1080 / picture height × reduction` converts tracker px to card px.
 - Time: microseconds of the monotonic clock, passed into the world and the renderer.
 
+## Look-ahead and correction
+
+- `predict` looks ahead by the measured time from camera picture to overlay card plus the setting "Display delay" (the display service polls the card every 20 ms; the real delay to the screen is not measured).
+- "Soft correction": `predict_steady` smooths the look-ahead, strongly in slow movement and hardly in fast. When a view is recognised, the world is corrected at once and each monster keeps the difference as an offset (`ox`, `oy`, `os`) that `game_step` halves every 80 ms. Picture and aim both use the offset (`game_seen`). Jumps beyond a quarter of the card are not glided.
+
 ## Threads
 
 - Main: settings, world, drawing, output.

@@ -2,8 +2,8 @@
   "schema": 3,
   "sdk": "^1.0.0",
   "id": "blunaa_fpv_invaders",
-  "name": "Blunaa - FPV Invaders v2.4.3",
-  "version": "2.4.3",
+  "name": "Blunaa - FPV Invaders v2.4.4",
+  "version": "2.4.4",
   "summary": "AR alien shooter over the drone's camera picture.",
   "description": "Aliens appear at random and stay with the picture as the camera moves (estimated from the picture, so they can drift). Keep the crosshair on one to shoot. Visual only: nothing is sent to the drone. Experimental.",
   "authors": [
@@ -48,13 +48,13 @@
           "dl",
           "m"
         ],
-    "cflags": ["-O3"]
+    "cflags": ["-O3", "-mcpu=cortex-a55", "-flto"]
       }
     }
   },
   "menu": [
     {
-      "label": "Blunaa - FPV Invaders v2.4.3",
+      "label": "Blunaa - FPV Invaders v2.4.4",
       "subtitle": "AR alien shooter",
       "run": "fpv_invaders",
       "args": [],
@@ -65,12 +65,15 @@
   ],
   "config": {
   "predict": { "type": "bool", "label": "Predict movement", "default": true, "live": true, "help": "Draws the aliens where the picture will have moved to by the time it shows. Off: where the analysed picture had them." },
+  "display_delay": { "type": "int", "label": "Display delay", "default": 10, "min": 0, "max": 80, "unit": "ms", "live": true, "help": "Added to the prediction: the time from the finished picture to the screen. Raise it if monsters trail behind the picture, lower it if they run ahead. 0: as before 2.4.4." },
+  "soft": { "type": "bool", "label": "Soft correction", "default": true, "live": true, "help": "A monster glides into a recognised place instead of jumping, and the prediction is steadied when the picture moves slowly." },
   "memory": { "type": "bool", "label": "Remember places", "default": true, "live": true, "help": "Recognises views seen before and puts the aliens back where they were." },
   "threads": { "type": "bool", "label": "Two threads", "default": true, "help": "Follows the picture and draws on two processor cores. Applies at the next start." },
   "volume": { "type": "enum", "label": "Sound volume", "default": "Medium", "options": ["Off", "Low", "Medium", "High"], "live": true, "help": "Shot and reload sounds on a USB-C sound adapter. Turn down before putting headphones on." },
   "turning": { "type": "enum", "label": "Turning monsters", "default": "Toward flight", "options": ["Toward flight", "Away", "Off"], "live": true, "help": "While the picture moves sideways the monsters show a turned view. Turning the drone on the spot counts too." },
   "small_gun": { "type": "bool", "label": "Small gun", "default": false, "live": true },
   "monster_size": { "type": "enum", "label": "Largest monster", "default": "Half picture", "options": ["Half picture", "Whole picture"], "live": true, "help": "How large a monster gets when you fly towards it. Whole picture: as before 2.4.2, draws much slower when a monster is close." },
+  "coarse": { "type": "bool", "label": "Coarse large monsters", "default": false, "live": true, "help": "A monster drawn very large gets hard, blocky edges and takes much less time to draw." },
   "lens": { "type": "int", "label": "Lens correction", "default": 0, "min": -20, "max": 20, "unit": "%", "live": true, "help": "Leave at 0: the value for this camera has not been measured yet." }
  },
  "home": {
