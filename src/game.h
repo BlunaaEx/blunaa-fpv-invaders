@@ -41,6 +41,9 @@
 #define G_TURN_ON .12f               /* faster than this: show a turned view */
 #define G_TURN_OFF .05f              /* slower than this: front view again */
 #define G_TURN_SMOOTH_US 250000.0f   /* the speed is averaged over about this */
+#define TAG_SHOWN 1u                 /* test tag: show it */
+#define TAG_LATE 2u                  /* late correction is on */
+#define TAG_PLANE 4u                 /* the monster is on its own plane */
 #define G_SETTLE_HALF_US 80000.0f    /* soft correction: after this long half of a jump is made up */
 
 /* One weapon. The game starts with G_ARMS[0]; the others come with kills. */
@@ -81,6 +84,8 @@ typedef struct {
     bool small_gun;
     bool soft;                       /* glide into a remembered place instead of jumping there */
     bool coarse;                     /* large monsters are drawn from the nearest source pixel */
+    bool on_plane;                   /* Lab: the living monster is shown on a plane of its own, not on the card */
+    unsigned tag;                    /* Lab: test tag on the card, TAG_* bits, 0 none */
     float max_share;                 /* largest size a monster is shown and aimed at, share of the card's height; 0: no limit */
     int turning;                     /* setting: 1 faces the way the drone flies, -1 away from it, 0 never */
     /* turned views */
@@ -106,6 +111,12 @@ void game_shown(const game *g, const g_alien *a, int card_w, int card_h, float *
 
 /* A copy of the alien as it is drawn and aimed at: shown position and size. */
 g_alien game_seen(const game *g, const g_alien *a, int card_w, int card_h);
+
+/* Late correction: how far the shown monster a has to be moved once newer pictures are there.
+ * newer: their movement in card px; remain: the part of the look-ahead those pictures do not cover,
+ * 1 all of it, 0 none. At most a tenth of the card's width each way. */
+void game_late(const game *g, const g_alien *a, motion newer, float remain, int card_w, int card_h,
+               float *dx, float *dy);
 
 /* One step of the rules at time `now`: turn, forget, spawn, reload, aim and shoot. */
 void game_step(game *g, uint64_t now, int card_w, int card_h);

@@ -41,6 +41,14 @@ One program, `fpv_invaders`, in C. All sources are in `src/`; each header says w
 - Sound: plays queued sounds.
 - DJI's binder thread: copies frames into a queue (`drone.c`).
 
+## Lab (since 2.5.0)
+`lab/mod.json` builds the same sources plus `lab.c` and `plane.c` with `-DFPV_LAB=1`; the hooks in `main.c` are inside `#ifdef FPV_LAB`, so the normal mod does not contain them.
+
+- `camera_since` keeps the last 32 per-picture motion steps and composes those newer than a given picture.
+- Late correction (`game_late`): newer-moved world plus the rest of the look-ahead, minus what was drawn; capped to a tenth of the card width. On the card it shifts the front layer (`game_late_hook`).
+- `plane.c`: GFX1 through `libduml_hal`, `dji_arhome` stopped with a marker file so that the next start can restore it after a crash. Given back after 30 refused pictures in a row.
+- `lab.c`: draws the living monster into a square picture for the plane, pushes it only when its content changed, otherwise moves it; the camera thread moves it between two drawings (`camera_on_picture`), under one mutex.
+
 ## Tests
 
 | What | Where |
@@ -50,6 +58,7 @@ One program, `fpv_invaders`, in C. All sources are in `src/`; each header says w
 | overlay file | `test/test_overlay.c` |
 | tracking, fast loops, sound, settings, prediction, capture | the other `test/test_*.c` |
 | the whole program with a fake camera, also under the thread sanitizer | `test/run.sh` |
+| Lab: plane and switches with a stand-in display library | `test/test_plane.c`, `test/test_lab.c`, `test/fake_hal.c` |
 | same pixels and rules as an earlier commit (run by hand) | `tools/compare_golden.sh` |
 
 Not covered: the Android build of the mod and anything on real goggles.

@@ -6,6 +6,7 @@
  * together and sent.
  */
 #include "render.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "art.h"
@@ -14,7 +15,7 @@
 /* Everything the kept layer depends on. When it is unchanged, the layer is not redrawn. */
 typedef struct {
     int weapon, ammo, bar, banner, locked, tracking, gun, small;
-    unsigned live, score, next;
+    unsigned live, score, next, tag;
 } hud_key;
 
 /* per tile: moving/still: painted in the front/back layer; moved: moving of the last picture;
@@ -24,7 +25,11 @@ static uint32_t *canvas, *front, *back;          /* front: what moves; back: the
 static int canvas_w, canvas_h;
 static hud_key kept;
 
+static bool (*late_fn)(void *, float *, float *);
+static void *late_ctx;
+
 void game_canvas_reset(void) { canvas = NULL; }
+void game_late_hook(bool (*fn)(void *ctx, float *dx, float *dy), void *ctx) { late_fn = fn, late_ctx = ctx; }
 const uint8_t *game_changed(void) { return changed; }
 
 /* makes the listed tiles of a layer transparent again */
@@ -55,6 +60,42 @@ static void stack(uint32_t *out, const uint32_t *top, const uint32_t *bottom, in
     for (; i < n; i++) out[i] = bottom[i], gfx_blend(out + i, top[i], 255);
 }
 
+/* Moves what is painted in a layer by dx, dy px; the tiles it now covers are marked as painted too.
+ * What is moved over the edge is lost, what comes in is transparent. */
+static void shift_layer(surface f, int dx, int dy) {
+    const int cols = (f.w + GFX_TILE - 1) / GFX_TILE, rows = (f.h + GFX_TILE - 1) / GFX_TILE;
+    int x0 = f.w, y0 = f.h, x1 = 0, y1 = 0;                  /* the box of the painted tiles */
+    for (int j = 0; j < rows; j++)
+        for (int i = 0; i < cols; i++)
+            if (f.dirty[j * cols + i]) {
+                if (i * GFX_TILE < x0) x0 = i * GFX_TILE;
+                if (j * GFX_TILE < y0) y0 = j * GFX_TILE;
+                if ((i + 1) * GFX_TILE > x1) x1 = (i + 1) * GFX_TILE;
+                if ((j + 1) * GFX_TILE > y1) y1 = (j + 1) * GFX_TILE;
+            }
+    if (x1 > f.w) x1 = f.w;
+    if (y1 > f.h) y1 = f.h;
+    if (x1 <= x0 || y1 <= y0 || (!dx && !dy)) return;
+    /* where it goes, inside the layer */
+    const int tx0 = x0 + dx < 0 ? 0 : x0 + dx, tx1 = x1 + dx > f.w ? f.w : x1 + dx;
+    const int ty0 = y0 + dy < 0 ? 0 : y0 + dy, ty1 = y1 + dy > f.h ? f.h : y1 + dy;
+    for (int k = 0; k < ty1 - ty0; k++) {                    /* rows in the order that does not overwrite */
+        const int y = dy > 0 ? ty1 - 1 - k : ty0 + k;
+        if (tx1 > tx0)
+            memmove(f.px + (size_t)y * (size_t)f.w + tx0, f.px + (size_t)(y - dy) * (size_t)f.w + (tx0 - dx),
+                    (size_t)(tx1 - tx0) * 4);
+    }
+    /* what was left behind */
+    for (int y = y0; y < y1; y++) {
+        uint32_t *row = f.px + (size_t)y * (size_t)f.w;
+        if (y < ty0 || y >= ty1 || tx1 <= tx0) { memset(row + x0, 0, (size_t)(x1 - x0) * 4); continue; }
+        if (tx0 > x0) memset(row + x0, 0, (size_t)((tx0 < x1 ? tx0 : x1) - x0) * 4);
+        if (tx1 < x1) { const int from = tx1 > x0 ? tx1 : x0; memset(row + from, 0, (size_t)(x1 - from) * 4); }
+    }
+    for (int j = ty0 / GFX_TILE; j * GFX_TILE < ty1; j++)
+        for (int i = tx0 / GFX_TILE; i * GFX_TILE < tx1; i++) f.dirty[j * cols + i] = 1;
+}
+
 /* The front layer: monsters with arrows, the target lock and the gun while it fires or reloads.
  * Returns how many living monsters are shown. */
 static unsigned draw_moving(surface f, const game *g, uint64_t now) {
@@ -63,12 +104,24 @@ static unsigned draw_moving(surface f, const game *g, uint64_t now) {
         if (!g->a[i].used) continue;
         if (g->a[i].away && now - g->a[i].away >= G_AWAY_US) continue;   /* remembered, not shown */
         const g_alien a = game_seen(g, &g->a[i], f.w, f.h);
-        draw_alien(f, &a, i, now, g->view, g->coarse);
-        if (!a.died) live++, draw_arrow(f, &a);
+        if (a.died || !g->on_plane) draw_alien(f, &a, i, now, g->view, g->coarse);
+        if (!a.died) {
+            live++;
+            if (!late_fn) draw_arrow(f, &a);
+        }
     }
     if (g->target >= 0) {
         const g_alien a = game_seen(g, &g->a[g->target], f.w, f.h);
         draw_lock(f, &a, g->aim_since, now);
+    }
+    if (late_fn) {                                /* what is drawn so far moves; the arrows stay at the edge */
+        float dx, dy;
+        if (late_fn(late_ctx, &dx, &dy)) shift_layer(f, (int)lroundf(dx), (int)lroundf(dy));
+        for (int i = 0; i < G_ALIENS; i++) {
+            if (!g->a[i].used || g->a[i].died || (g->a[i].away && now - g->a[i].away >= G_AWAY_US)) continue;
+            const g_alien a = game_seen(g, &g->a[i], f.w, f.h);
+            draw_arrow(f, &a);
+        }
     }
     return live;
 }
@@ -78,6 +131,7 @@ static hud_key key_of(const game *g, uint64_t now, unsigned live, bool busy) {
     const g_weapon *arm = &G_ARMS[g->weapon];
     hud_key key;
     memset(&key, 0, sizeof key);                    /* compared with memcmp */
+    key.tag = g->tag;
     key.weapon = g->weapon, key.ammo = g->ammo, key.locked = g->target >= 0, key.tracking = g->tracking;
     key.gun = !busy, key.small = g->small_gun, key.live = live, key.score = g->score;
     key.next = g->weapon + 1 < G_WEAPONS && G_ARMS[g->weapon + 1].from_kills > g->kills

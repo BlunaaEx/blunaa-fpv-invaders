@@ -52,6 +52,15 @@ echo "== fast loops"
 obj "$M/test/test_kern.c" test_kern
 $CC $F obj/test_kern.o -o t_kern && ./t_kern
 
+echo "== Lab: own plane"
+obj "$M/test/test_plane.c" test_plane
+$CC $F obj/test_plane.o -lpthread -o t_plane && ./t_plane
+
+echo "== Lab: switches"
+obj "$M/test/test_lab.c" test_lab
+obj "$M/src/lab.c" lab_alone
+$CC $F obj/test_lab.o obj/lab_alone.o $(objs game $RENDER) -lm -lpthread -o t_lab && ./t_lab
+
 echo "== settings and prediction"
 obj "$M/test/test_small.c" test_small
 $CC $F obj/test_small.o -lm -o t_small && ./t_small
@@ -169,6 +178,28 @@ grep -q "threads 1" run/game.log || fail "not threaded"
 TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan"; wait "$APP_PID" || fail "thread sanitizer"; APP_PID=
 ! grep -q "ThreadSanitizer" run/game.log || fail "thread sanitizer report"
 echo "program: two threads, no data race reported ok"
+
+# the Lab variant, with a stand-in for the display library and Android's properties
+mkdir -p "$B/hal"
+$CC -shared -fPIC "$M/test/fake_hal.c" -o "$B/hal/libduml_hal.so"
+$CC $F -DFPV_LAB=1 $(srcs $APP lab plane) "$M"/test/fake_drone.c "$M"/test/fake_props.c -lm -lpthread -ldl -o "$B/app_lab"
+fresh; printf 'late=1\nplane=1\ntag=1\n' > conf
+TG_CONFIG_FILE=conf LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan "$B/app_lab" & APP_PID=$!
+await 'grep -q "plane: GFX1 taken, dji_arhome stopped" run/game.log'
+await 'grep -q "lab: late 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
+[ -e run/arhome.stopped ] || fail "no marker while arhome is stopped"
+LD_LIBRARY_PATH="$B/hal" "$B/app_lab"; wait "$APP_PID" || fail "Lab: exit code after switch-off"; APP_PID=
+[ ! -e run/arhome.stopped ] || fail "arhome left stopped"
+echo "program: Lab variant takes the plane, shows the monster, gives everything back ok"
+
+# the follower on the camera thread and the main thread share the plane: no data race
+$CC $TSAN_F -DFPV_LAB=1 $(srcs $APP lab plane) "$M"/test/fake_drone.c "$M"/test/fake_props.c -lm -lpthread -ldl -o "$B/app_lab_tsan"
+fresh; printf 'late=1\nplane=1\ntag=1\n' > conf
+TG_CONFIG_FILE=conf LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan TSAN_OPTIONS=halt_on_error=1 "$B/app_lab_tsan" & APP_PID=$!
+await 'grep -q "lab: late 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
+LD_LIBRARY_PATH="$B/hal" TSAN_OPTIONS=halt_on_error=1 "$B/app_lab_tsan"; wait "$APP_PID" || fail "Lab: thread sanitizer"; APP_PID=
+! grep -q "ThreadSanitizer" run/game.log || fail "Lab: thread sanitizer report"
+echo "program: Lab with two threads, no data race reported ok"
 
 fresh; : > root/display/overlay.lock
 echo "another program's card" > root/display/overlay

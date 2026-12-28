@@ -472,7 +472,24 @@ static void test_soft(void) {
     }
 }
 
+/* Late correction: what is left of the look-ahead stays, the newer movement is added, capped. */
+static void test_late(void) {
+    game g;
+    game_init(&g, 3);
+    g.a[0] = (g_alien){ .x = 700, .y = 500, .size = 200, .used = true };
+    float dx, dy;
+    const motion right = { 1, 0, 30, 0 };
+    game_late(&g, &g.a[0], right, 1, W, H, &dx, &dy);         /* no look-ahead: just the movement */
+    assert(dx == 30 && dy == 0);
+    g.led = true, g.lead = (motion){ 1, 0, 40, 0 };
+    game_late(&g, &g.a[0], right, .25f, W, H, &dx, &dy);      /* 30 known now instead of 30 of the 40 guessed */
+    assert(fabsf(dx - 0) < 1e-3f);
+    game_late(&g, &g.a[0], (motion){ 1, 0, 900, -900 }, 0, W, H, &dx, &dy);
+    assert(dx == W / 10 && dy == -W / 10);
+}
+
 int main(void) {
+    test_late();
     test_soft();
     test_turn();
     test_testcard();

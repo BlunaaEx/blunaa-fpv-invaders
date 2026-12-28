@@ -96,6 +96,18 @@ g_alien game_seen(const game *g, const g_alien *a, int card_w, int card_h) {
     return s;
 }
 
+void game_late(const game *g, const g_alien *a, motion newer, float remain, int card_w, int card_h,
+               float *dx, float *dy) {
+    float px, py;
+    game_shown(g, a, card_w, card_h, &px, &py);
+    const float wx = a->x + a->ox, wy = a->y + a->oy;
+    float nx = wx, ny = wy;
+    move_point(g->k1, newer, card_w, card_h, &nx, &ny);
+    const float max = (float)card_w / 10;
+    *dx = fmaxf(-max, fminf(max, nx + (px - wx) * remain - px));
+    *dy = fmaxf(-max, fminf(max, ny + (py - wy) * remain - py));
+}
+
 /* ---- appearing and disappearing -------------------------------------------------------------- */
 
 static bool alive(const g_alien *a) { return a->used && !a->died; }

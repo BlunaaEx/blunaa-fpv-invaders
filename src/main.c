@@ -21,6 +21,9 @@
 #include "frame.h"
 #include "game.h"
 #include "host.h"
+#ifdef FPV_LAB                           /* the Lab variant, lab/mod.json */
+#include "lab.h"
+#endif
 #include "overlay.h"
 #include "render.h"
 #include "settings.h"
@@ -43,6 +46,9 @@ static void apply_settings(const settings *set, game *g) {
     g->soft = set->soft;
     g->coarse = set->coarse;
     sound_volume(set->volume);
+#ifdef FPV_LAB
+    lab_apply(set, g);
+#endif
 }
 
 /* counters for the report */
@@ -94,6 +100,9 @@ int main(void) {
     if (!freopen(log, "w", stderr)) return 1;
     setvbuf(stderr, NULL, _IOLBF, 0);
     host_catch_signals();
+#ifdef FPV_LAB
+    lab_start(run);
+#endif
 
     int rc = 1;
     overlay card = OVERLAY_NONE;
@@ -128,6 +137,9 @@ int main(void) {
             if (++silent == 10 && card.hdr) {              /* 2 s without video: take the picture down */
                 overlay_take_down(&card);
                 camera_forget();
+#ifdef FPV_LAB
+                lab_hide();
+#endif
             }
             continue;
         }
@@ -149,18 +161,24 @@ int main(void) {
         }
 
         t.tracked += v.known, t.returns += v.returned, t.folded += v.folded;
-        uint64_t drawn_at = now;
+        uint64_t drawn_at = now, plane_at = 0;      /* plane_at: Lab, the monster went out then */
         if (testing) game_draw_testcard(card.px, w, h), tg_popup_write_card(card.hdr, card.px, w, 0);
         else {
             const float k = (float)SCREEN_H / (float)v.fh * (float)v.shrink;     /* card px per tracker px */
-            frame_update(&g, &follow, &v, now, last_at ? v.at - last_at : 0,
-                         latency + (uint64_t)set.display_delay * 1000u, k, w, h);
+            const uint64_t ahead = latency + (uint64_t)set.display_delay * 1000u;
+            frame_update(&g, &follow, &v, now, last_at ? v.at - last_at : 0, ahead, k, w, h);
+#ifdef FPV_LAB
+            lab_before_draw(&g, v.at, ahead, k, w, h);
+#endif
             game_draw(&g, now, card.px, w, h);
             drawn_at = now_us();
+#ifdef FPV_LAB
+            if (lab_after_draw(&g, now)) plane_at = now_us();
+#endif
             card_write_tiles(card.hdr, card.px, game_changed());
         }
         last_at = v.at;
-        const uint64_t done = now_us(), late = done - v.at;        /* camera picture to card */
+        const uint64_t done = now_us(), late = (plane_at ? plane_at : done) - v.at;   /* camera picture to what shows the monster */
         latency = latency ? (latency * 7 + late) / 8 : late;
         t.spent[0] += v.track_us, t.spent[1] += drawn_at - now, t.spent[2] += done - drawn_at;
         if (done - now > t.worst) t.worst = done - now;
@@ -169,11 +187,19 @@ int main(void) {
                 const float size = game_seen(&g, &g.a[i], w, h).size;
                 if (size > t.biggest) t.biggest = size;
             }
-        if (now - t.beat >= REPORT_US) report(&t, now, &g, &v, latency, &set, status);
+        if (now - t.beat >= REPORT_US) {
+            report(&t, now, &g, &v, latency, &set, status);
+#ifdef FPV_LAB
+            lab_report();
+#endif
+        }
     }
     rc = 0;
 out:
     camera_stop();
+#ifdef FPV_LAB
+    lab_stop();
+#endif
     sound_close();
     if (rc && !stopping()) {
         overlay_take_down(&card);                          /* no frozen picture over the video */

@@ -19,6 +19,47 @@ void camera_configure(int lens, int memory) {
 
 void camera_forget(void) { __atomic_store_n(&g_forget, 1, __ATOMIC_RELEASE); }
 
+/* ---- the last movements, for late correction ---------------------------------------------- */
+
+#define PAST 32
+static pthread_mutex_t past_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint64_t at; motion step; bool known; } past[PAST];
+static unsigned long past_n;                             /* pictures ever recorded */
+static void (*g_on_picture)(void);
+
+void camera_on_picture(void (*fn)(void)) { __atomic_store_n(&g_on_picture, fn, __ATOMIC_RELEASE); }
+
+static void record(const sighting *s) {
+    if (s->kind != 1) return;
+    pthread_mutex_lock(&past_mu);
+    past[past_n % PAST].at = s->at, past[past_n % PAST].step = s->step, past[past_n % PAST].known = s->known;
+    past_n++;
+    pthread_mutex_unlock(&past_mu);
+    void (*const fn)(void) = __atomic_load_n(&g_on_picture, __ATOMIC_ACQUIRE);
+    if (fn) fn();
+}
+
+bool camera_since(uint64_t after, motion *step, uint64_t *newest) {
+    motion sum = motion_still();
+    uint64_t last = 0;
+    bool ok = false, reached = false;
+    pthread_mutex_lock(&past_mu);
+    const unsigned long n = past_n < PAST ? past_n : PAST;
+    unsigned long first = past_n - n;
+    while (first < past_n && past[first % PAST].at <= after) first++, reached = true;
+    if (first < past_n && (reached || past_n <= PAST)) {
+        ok = true;
+        for (unsigned long i = first; i < past_n; i++) {
+            ok = ok && past[i % PAST].known;
+            sum = motion_then(sum, past[i % PAST].step);
+            last = past[i % PAST].at;
+        }
+    }
+    pthread_mutex_unlock(&past_mu);
+    if (ok) *step = sum, *newest = last;
+    return ok;
+}
+
 /* One picture, from the drone to a sighting. Runs on one thread only: the tracker is its own. */
 static void look(sighting *s) {
     static uint8_t small[T_MAX_W * T_MAX_H];
@@ -47,6 +88,7 @@ static void look(sighting *s) {
     s->light = light, s->fw = f.w, s->fh = f.h;
     free(f.data);
     s->track_us = now_us() - s->at;
+    record(s);
 }
 
 /* ---- the one-place box between the threads ---------------------------------------------------- */

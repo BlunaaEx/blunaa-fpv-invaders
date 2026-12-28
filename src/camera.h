@@ -49,6 +49,12 @@ void camera_configure(int lens, int memory);
 void camera_forget(void);
 /* Starts the camera thread. false: it could not be started; camera_next then looks itself. */
 bool camera_start_thread(void);
+/* The movement of all pictures taken after `after` (now_us), applied one after the other, and in
+ * *newest when the last of them was taken. false: there is none, one of them was not followed, or
+ * the history does not reach back that far. Any thread. */
+bool camera_since(uint64_t after, motion *step, uint64_t *newest);
+/* fn is called for each new picture, on the thread that looks at it. NULL: none. */
+void camera_on_picture(void (*fn)(void));
 /* The next sighting. false: stopping, nothing to take (only with the thread). */
 bool camera_next(sighting *s);
 /* Ends and joins the camera thread, if there is one. */

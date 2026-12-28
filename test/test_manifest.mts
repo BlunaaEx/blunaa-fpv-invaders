@@ -7,5 +7,5 @@ import { pathToFileURL } from "node:url";
 
 const [tg, mod] = process.argv.slice(2).map((p) => resolve(p));
 const { validateManifest } = await import(pathToFileURL(join(tg, "host/core/src/mod/manifest.ts")).href);
-validateManifest(JSON.parse(readFileSync(join(mod, "mod.json"), "utf8")));
-console.log("manifest: accepted by tinkerglass");
+for (const file of ["mod.json", "lab/mod.json"]) validateManifest(JSON.parse(readFileSync(join(mod, file), "utf8")));
+console.log("manifest: mod and Lab accepted by tinkerglass");

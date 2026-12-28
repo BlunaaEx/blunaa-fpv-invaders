@@ -8,12 +8,16 @@
  */
 #ifndef FPV_INVADERS_RENDER_H
 #define FPV_INVADERS_RENDER_H
+#include <stdbool.h>
 #include <stdint.h>
 #include "game.h"
 
 /* Draws the world at time `now` into px (w x h). px must stay the same buffer from call to call,
  * because only changed tiles are written. */
 void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h);
+/* Late correction on the card: asked once the monsters are drawn; true: move them by dx, dy px
+ * before the picture is put together. NULL: none. */
+void game_late_hook(bool (*fn)(void *ctx, float *dx, float *dy), void *ctx);
 /* Call after allocating a new canvas, even if it got the old one's address. */
 void game_canvas_reset(void);
 /* Tiles (gfx.h) that may differ from the picture before the last game_draw; 1 byte per tile. */

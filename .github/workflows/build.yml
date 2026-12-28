@@ -43,6 +43,9 @@ jobs:
         run: |
           mkdir mods/blunaa_fpv_invaders
           cp -r ../mod/mod.json ../mod/src mods/blunaa_fpv_invaders/
+          mkdir mods/blunaa_fpv_invaders_lab
+          cp ../mod/lab/mod.json mods/blunaa_fpv_invaders_lab/
+          cp -r ../mod/src mods/blunaa_fpv_invaders_lab/
           ids=$(cd mods && ls | grep -vE '^(template|crashtest)$' | paste -sd,)
           python3 ../mod/tools/patch_report.py host/core/src/report.ts
           ./tg dev build --no-cache --only="$ids"
