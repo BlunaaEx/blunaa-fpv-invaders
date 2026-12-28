@@ -160,7 +160,8 @@ static int on_pop(void *inst, int8_t plane, void *fb, void *user) {
 }
 
 static int blend(bool on) {
-    blend_t b = { .enable = on, .order = ORDER, .x = at_x, .y = at_y };   /* per-pixel alpha */
+    /* per-pixel alpha; the unused overall alpha is 255 as in PC Display's see-through pane */
+    blend_t b = { .enable = on, .alpha = 255, .order = ORDER, .x = at_x, .y = at_y };
     return H.blending_set(disp, GFX1, &b);
 }
 

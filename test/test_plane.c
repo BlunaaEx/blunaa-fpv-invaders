@@ -75,7 +75,7 @@ int main(void) {
     assert(plane_open(marker, why, sizeof why) && plane_is_open());
     assert(stops == 1 && !strcmp(state, "stopped") && access(marker, F_OK) == 0 && allocs == BUFS);
     assert(plane_show(px, 256, 100, 50));
-    assert(last_blend.enable && !last_blend.global_alpha && last_blend.order == 1 && last_blend.x == 100 && last_blend.y == 50);
+    assert(last_blend.enable && !last_blend.global_alpha && last_blend.alpha == 255 && last_blend.order == 1 && last_blend.x == 100 && last_blend.y == 50);
     void *first = frames[0];
     assert(U32(first, FRM_W) == 256 && U32(first, FRM_H) == 256 && U32(first, FRM_STRIDE) == 1024 &&
            U32(first, FRM_FMT) == 20015 && ((uint32_t *)PTR(first, FRM_MEM))[0] == 0x80FF0000u);
