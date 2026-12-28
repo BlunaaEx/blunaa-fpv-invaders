@@ -12,6 +12,8 @@ void frame_update(game *g, follower *f, const sighting *v, uint64_t now, uint64_
     f->last_serial = v->serial;
     const motion step = { v->step.a, v->step.b, v->step.tx * k, v->step.ty * k };
     g->lead = predict(&f->pre, step, v->known, dt_us, latency_us, w);
+    if (g->soft) g->lead = predict_steady(&f->pre, g->lead, step, v->known, dt_us, w);
+    else f->pre.steady = false;
 
     /* sounds follow from what changed during the step */
     const unsigned shots = g->shots;

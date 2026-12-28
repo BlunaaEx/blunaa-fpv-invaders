@@ -23,6 +23,9 @@ void gfx_arc(surface s, float cx, float cy, float r, float thick, float a0, floa
 void gfx_glow(surface s, float cx, float cy, float r, uint32_t c);
 /* scaled copy (bilinear) with its top left at x, y; flash 0..255 turns it white */
 void gfx_sprite(surface s, surface src, float x, float y, float w, float h, unsigned flash);
+/* the same, taking the nearest source pixel instead of mixing four: much faster for a large
+ * picture, with hard edges */
+void gfx_sprite_coarse(surface s, surface src, float x, float y, float w, float h, unsigned flash);
 /* own stroke lettering: digits and A-Z, others are blank */
 void gfx_text(surface s, float x, float y, float height, const char *t, uint32_t c);
 float gfx_text_width(const char *t, float height);

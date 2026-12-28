@@ -63,7 +63,7 @@ static unsigned draw_moving(surface f, const game *g, uint64_t now) {
         if (!g->a[i].used) continue;
         if (g->a[i].away && now - g->a[i].away >= G_AWAY_US) continue;   /* remembered, not shown */
         const g_alien a = game_seen(g, &g->a[i], f.w, f.h);
-        draw_alien(f, &a, i, now, g->view);
+        draw_alien(f, &a, i, now, g->view, g->coarse);
         if (!a.died) live++, draw_arrow(f, &a);
     }
     if (g->target >= 0) {

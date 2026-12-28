@@ -4,7 +4,7 @@
 #include <math.h>
 #include "art.h"
 
-void draw_alien(surface s, const g_alien *a, int slot, uint64_t now, int view) {
+void draw_alien(surface s, const g_alien *a, int slot, uint64_t now, int view, bool coarse) {
     float size = a->size * 1.35f;                                   /* the body fills about three quarters of its picture */
     if (now - a->born < G_GROW_US) size *= (float)(now - a->born) / (float)G_GROW_US;
     if (a->died) {                                 /* flash, shock ring, sparks */
@@ -23,7 +23,8 @@ void draw_alien(surface s, const g_alien *a, int slot, uint64_t now, int view) {
     const int frame = (int)((now / 110000u + (uint64_t)slot * 3) % ART_FRAMES);     /* 110 ms per step */
     const float bob = sinf((float)(now % 6283185u) / 260000.0f + (float)slot * 2) * a->size * .04f;
     const bool flash = a->hit_at && now - a->hit_at < 120000u;                      /* white for 120 ms */
-    gfx_sprite(s, art_view(a->kind, view, frame), a->x - size / 2, a->y + bob - size / 2, size, size, flash ? 200 : 0);
+    (coarse && size > 2 * ART_ALIEN ? gfx_sprite_coarse : gfx_sprite)(
+        s, art_view(a->kind, view, frame), a->x - size / 2, a->y + bob - size / 2, size, size, flash ? 200 : 0);
     /* hit points above the head, one segment each */
     const int full = a->max_hp ? a->max_hp : G_HP;
     const float bar = a->size * .7f, step = bar / (float)full, top = a->y - a->size * .66f, gap = step * .18f;

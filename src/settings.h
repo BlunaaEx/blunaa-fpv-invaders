@@ -8,13 +8,17 @@
 
 /* predict, memory, threads, small_gun: 0 or 1; lens: -20..20 %; volume: 0 off .. 3 high;
  * turning: 1 toward flight, -1 away, 0 off; monster_size: largest monster in % of the picture height,
- * 50 or 100 */
-typedef struct { int predict, memory, threads, small_gun, lens, volume, turning, monster_size; } settings;
+ * 50 or 100; display_delay: 0..80 ms from the finished card to the screen, added to the look-ahead;
+ * soft: 0 or 1, glide into remembered places and steady the look-ahead; coarse: 0 or 1, large
+ * monsters take the nearest source pixel (faster, hard edges) */
+typedef struct { int predict, memory, threads, small_gun, lens, volume, turning, monster_size;
+                 int display_delay, soft, coarse; } settings;
 
 /* Defaults, then whatever the file says. Unknown lines and values are ignored; path may be NULL. */
 
 static inline void settings_read(settings *s, const char *path) {
-    *s = (settings){ .predict = 1, .memory = 1, .threads = 1, .small_gun = 0, .lens = 0, .volume = 2, .turning = 1, .monster_size = 50 };
+    *s = (settings){ .predict = 1, .memory = 1, .threads = 1, .small_gun = 0, .lens = 0, .volume = 2, .turning = 1, .monster_size = 50,
+                    .display_delay = 10, .soft = 1, .coarse = 0 };
     FILE *f = path && *path ? fopen(path, "r") : NULL;
     if (!f) return;
     char line[128];
@@ -26,7 +30,8 @@ static inline void settings_read(settings *s, const char *path) {
         const int on = !strcmp(v, "1") || !strcmp(v, "true") || !strcmp(v, "on");
         const int off = !strcmp(v, "0") || !strcmp(v, "false") || !strcmp(v, "off");
         int *flag = !strcmp(line, "predict") ? &s->predict : !strcmp(line, "memory") ? &s->memory
-                    : !strcmp(line, "threads") ? &s->threads : !strcmp(line, "small_gun") ? &s->small_gun : NULL;
+                    : !strcmp(line, "threads") ? &s->threads : !strcmp(line, "small_gun") ? &s->small_gun
+                    : !strcmp(line, "soft") ? &s->soft : !strcmp(line, "coarse") ? &s->coarse : NULL;
         if (flag && (on || off)) *flag = on;
         if (!strcmp(line, "volume")) {                  /* an enum: stored as its word */
             static const char *const STEP[] = { "Off", "Low", "Medium", "High" };
@@ -46,6 +51,11 @@ static inline void settings_read(settings *s, const char *path) {
             char *end;
             const long n = strtol(v, &end, 10);
             if (*v && !*end) s->lens = n < -20 ? -20 : n > 20 ? 20 : (int)n;
+        }
+        if (!strcmp(line, "display_delay")) {
+            char *end;
+            const long n = strtol(v, &end, 10);
+            if (*v && !*end) s->display_delay = n < 0 ? 0 : n > 80 ? 80 : (int)n;
         }
     }
     fclose(f);

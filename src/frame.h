@@ -17,7 +17,8 @@ typedef struct {
 } follower;
 
 /* v: a sighting with a picture (kind 1); now: the time; dt_us: since the previous picture was
- * taken, 0 unknown; latency_us: from camera picture to overlay card, averaged; w x h: the card;
+ * taken, 0 unknown; latency_us: from camera picture to the screen, as far as known: the measured
+ * average up to the overlay card plus the set display delay; w x h: the card;
  * k: card px per tracker px. */
 void frame_update(game *g, follower *f, const sighting *v, uint64_t now, uint64_t dt_us, uint64_t latency_us,
                   float k, int w, int h);

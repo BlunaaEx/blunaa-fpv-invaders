@@ -40,6 +40,8 @@ static void apply_settings(const settings *set, game *g) {
     g->turning = set->turning;
     g->max_share = set->monster_size < 100 ? (float)set->monster_size / 100.0f : 0;
     g->led = set->predict;
+    g->soft = set->soft;
+    g->coarse = set->coarse;
     sound_volume(set->volume);
 }
 
@@ -54,7 +56,8 @@ typedef struct {
 } tally;
 
 /* Every five seconds: what the game does, to the log and the Home page. */
-static void report(tally *t, uint64_t now, const game *g, const sighting *v, uint64_t latency, const char *status) {
+static void report(tally *t, uint64_t now, const game *g, const sighting *v, uint64_t latency, const settings *set,
+                   const char *status) {
     char d[160];
     snprintf(d, sizeof d, "Frames %lu, tracked %lu, aliens %u, shots %u, kills %u", t->frames, t->tracked, g->spawned,
              g->shots, g->kills);
@@ -66,6 +69,8 @@ static void report(tally *t, uint64_t now, const game *g, const sighting *v, uin
          (unsigned long)(t->spent[2] / (n * 1000u)), (unsigned long)(latency / 1000u), v->places, t->returns);
     vlog("worst frame: draw and send %lu ms; largest monster %d px; pictures folded %lu",
          (unsigned long)(t->worst / 1000u), (int)t->biggest, t->folded);
+    vlog("settings: predict %d, display delay %d ms, soft correction %d, coarse large monsters %d",
+         set->predict, set->display_delay, set->soft, set->coarse);
     memset(t->spent, 0, sizeof t->spent);
     t->worst = 0, t->biggest = 0, t->folded = 0;
     write_status(status, "green", "Running", d);
@@ -148,7 +153,8 @@ int main(void) {
         if (testing) game_draw_testcard(card.px, w, h), tg_popup_write_card(card.hdr, card.px, w, 0);
         else {
             const float k = (float)SCREEN_H / (float)v.fh * (float)v.shrink;     /* card px per tracker px */
-            frame_update(&g, &follow, &v, now, last_at ? v.at - last_at : 0, latency, k, w, h);
+            frame_update(&g, &follow, &v, now, last_at ? v.at - last_at : 0,
+                         latency + (uint64_t)set.display_delay * 1000u, k, w, h);
             game_draw(&g, now, card.px, w, h);
             drawn_at = now_us();
             card_write_tiles(card.hdr, card.px, game_changed());
@@ -163,7 +169,7 @@ int main(void) {
                 const float size = game_seen(&g, &g.a[i], w, h).size;
                 if (size > t.biggest) t.biggest = size;
             }
-        if (now - t.beat >= REPORT_US) report(&t, now, &g, &v, latency, status);
+        if (now - t.beat >= REPORT_US) report(&t, now, &g, &v, latency, &set, status);
     }
     rc = 0;
 out:

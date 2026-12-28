@@ -439,7 +439,41 @@ static void test_size_limit(void) {
     assert(g.a[0].size > H / 2 && game_seen(&g, &g.a[0], W, H).size == H / 2);
 }
 
+/* Soft correction: a recognised monster glides to its noted place; aim and picture go together. */
+static void test_soft(void) {
+    const motion still = motion_still();
+    for (int soft = 0; soft < 2; soft++) {
+        game g;
+        game_init(&g, 7);
+        g.soft = soft, g.next_spawn = G_NEVER;
+        g.a[0] = (g_alien){ .x = 700, .y = 500, .size = 200, .born = 1, .hp = 99, .max_hp = 99, .used = true };
+        game_place(&g, 0, 5, still, false, 1, W, H);                  /* noted */
+        uint64_t now = 1000000;
+        game_step(&g, now, W, H);
+        g.a[0].x = 800, g.a[0].size = 240;                            /* drifted */
+        game_place(&g, 0, 5, still, true, 1, W, H);                   /* recognised */
+        assert(g.a[0].x == 700 && g.a[0].size == 200);                /* the world is right at once */
+        if (!soft) { assert(g.a[0].ox == 0 && game_seen(&g, &g.a[0], W, H).x == 700); continue; }
+        g_alien s = game_seen(&g, &g.a[0], W, H);
+        assert(s.x == 800 && s.size == 240 && s.ox == 0);             /* but shown where it was */
+        game_step(&g, now += 80000, W, H);                            /* half of it after 80 ms */
+        s = game_seen(&g, &g.a[0], W, H);
+        assert(fabsf(s.x - 750) < .1f && fabsf(s.size - 220) < .1f);
+        for (int i = 0; i < 20; i++) game_step(&g, now += 33000, W, H);
+        assert(g.a[0].ox == 0 && g.a[0].os == 0 && game_seen(&g, &g.a[0], W, H).x == 700);
+        g.a[0].x = 1200;                                              /* too far to glide */
+        game_place(&g, 0, 5, still, true, 1, W, H);
+        assert(g.a[0].ox == 0 && game_seen(&g, &g.a[0], W, H).x == 700);
+        g.a[0].x = 800;                                               /* switched off on the way */
+        game_place(&g, 0, 5, still, true, 1, W, H);
+        g.soft = false;
+        game_step(&g, now += 33000, W, H);
+        assert(g.a[0].ox == 0);
+    }
+}
+
 int main(void) {
+    test_soft();
     test_turn();
     test_testcard();
     test_partial();
