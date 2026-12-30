@@ -8,13 +8,15 @@
 #include "track.h"
 #include "kern.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
-#define WIN        12 /* patch of WIN x WIN */
-#define AREA       (WIN * WIN)
-#define OFF        ((WIN - 1) / 2.0f) /* patch centre from its first pixel */
-#define COARSE     10                 /* first guess: +- quarter-size px */
-#define ITERATIONS 10
+#define WIN          12 /* patch of WIN x WIN */
+#define AREA         (WIN * WIN)
+#define OFF          ((WIN - 1) / 2.0f) /* patch centre from its first pixel */
+#define COARSE       10                 /* first guess: +- quarter-size px */
+#define ITERATIONS   10
+#define UNSURE_LIMIT 12 /* pictures to look for a known view after a rough step */
 
 int track_shrink(const uint8_t *y, int w, int h, uint8_t *out, int *ow, int *oh) {
     int f = (w + T_MAX_W - 1) / T_MAX_W, fy = (h + T_MAX_H - 1) / T_MAX_H;
@@ -87,6 +89,85 @@ static void coarse_shift(const uint8_t *prev, const uint8_t *cur, int w, int h, 
         bx = by = 0; /* less than one grey step better */
     *dx = (float)(bx * (1 << l));
     *dy = (float)(by * (1 << l));
+}
+
+/*
+ * The shift of the whole picture, for when no corners can be followed: a fast movement blurs them
+ * away or carries them too far. Compares the two pictures where they overlap, at a quarter of the
+ * size and over a wide range, then finer around the best shift. false: no shift stands out, as with
+ * flat or repeating surfaces or an unseen jump.
+ */
+#define WIDE_X 26 /* +- quarter-size px, under half a picture */
+#define WIDE_Y 18
+#define NEAR   3 /* shifts this close to the best one belong to it */
+
+/* mean difference per pixel, in 1/16 grey, of a and b shifted by x, y, where they overlap */
+static uint32_t difference(const uint8_t *a, const uint8_t *b, int w, int h, int x, int y) {
+    const int x0 = x < 0 ? -x : 0, x1 = x > 0 ? w - x : w, y0 = y < 0 ? -y : 0, y1 = y > 0 ? h - y : h;
+    uint32_t sum = 0;
+    for (int j = y0; j < y1; j++) sum += kern_sad(a + j * w + x0, b + (j + y) * w + x0 + x, x1 - x0);
+    return sum * 16 / (uint32_t)((x1 - x0) * (y1 - y0));
+}
+
+/* the lowest point of a parabola through three values, from the middle one: -.5 .. .5 */
+static float lowest(uint32_t before, uint32_t at, uint32_t after) {
+    const float curve = (float)before + (float)after - 2 * (float)at;
+    if (curve <= 0) return 0;
+    const float x = ((float)before - (float)after) / (2 * curve);
+    return x < -.5f ? -.5f : x > .5f ? .5f : x;
+}
+
+static bool whole_shift(const uint8_t *prev, const uint8_t *cur, int w, int h, float *dx, float *dy) {
+    static uint32_t score[2 * WIDE_Y + 1][2 * WIDE_X + 1];
+    int l = T_LEVELS - 1;
+    int sw = w >> l, sh = h >> l;
+    const uint8_t *a = prev + level_at(w, h, l), *b = cur + level_at(w, h, l);
+    const int rx = WIDE_X < sw * 9 / 20 ? WIDE_X : sw * 9 / 20,
+              ry = WIDE_Y < sh * 2 / 5 ? WIDE_Y : sh * 2 / 5;
+    uint32_t best = UINT32_MAX;
+    uint64_t sum = 0;
+    int bx = 0, by = 0;
+    for (int y = -ry; y <= ry; y++)
+        for (int x = -rx; x <= rx; x++) {
+            const uint32_t s = score[y + ry][x + rx] = difference(a, b, sw, sh, x, y);
+            sum += s;
+            if (s < best) {
+                best = s;
+                bx = x;
+                by = y;
+            }
+        }
+    /* it has to stand out: well below the average, and no second place far away that fits as well */
+    const uint32_t mean = (uint32_t)(sum / (uint64_t)((2 * rx + 1) * (2 * ry + 1)));
+    if (best + 16 > mean || best * 10 > mean * 7) return false;
+    for (int y = -ry; y <= ry; y++)
+        for (int x = -rx; x <= rx; x++)
+            if ((abs(x - bx) > NEAR || abs(y - by) > NEAR) &&
+                score[y + ry][x + rx] < best + (mean - best) / 5)
+                return false;
+    uint32_t around[5][5];
+    while (l > 0) { /* twice the size: look again two px around */
+        l--;
+        sw = w >> l;
+        sh = h >> l;
+        a = prev + level_at(w, h, l);
+        b = cur + level_at(w, h, l);
+        const int cx = 2 * bx, cy = 2 * by;
+        best = UINT32_MAX;
+        for (int y = 0; y < 5; y++)
+            for (int x = 0; x < 5; x++) {
+                around[y][x] = difference(a, b, sw, sh, cx + x - 2, cy + y - 2);
+                if (around[y][x] >= best) continue;
+                best = around[y][x];
+                bx = cx + x - 2;
+                by = cy + y - 2;
+            }
+        if (l) continue;
+        const int ix = bx - cx + 2, iy = by - cy + 2;
+        *dx = (float)bx + (ix > 0 && ix < 4 ? lowest(around[iy][ix - 1], best, around[iy][ix + 1]) : 0);
+        *dy = (float)by + (iy > 0 && iy < 4 ? lowest(around[iy - 1][ix], best, around[iy + 1][ix]) : 0);
+    }
+    return true;
 }
 
 /* ---- corners --------------------------------------------------------------------------------- */
@@ -342,7 +423,7 @@ static int recall(tracker *t, int w, int h, int skip, int most, motion *out) {
     for (int k = 0; k < T_PLACES && tried < most; k++) {
         const int i = (int)((t->next_try + (unsigned)k) % T_PLACES);
         const t_place *p = &t->places[i];
-        if (!p->serial || i == skip) continue;
+        if (!p->serial || p->blurred || i == skip) continue;
         float dx, dy, share;
         int agree;
         coarse_shift(p->pix, t->cur, w, h, &dx, &dy);
@@ -360,25 +441,27 @@ static int recall(tracker *t, int w, int h, int skip, int most, motion *out) {
     return -1;
 }
 
+/* where a new view is kept: in place of a blurred one, in a free place, or of the longest unused one */
+static int spare_place(const tracker *t) {
+    if (t->no_memory) return 0;
+    int at = 0;
+    for (int i = 0; i < T_PLACES; i++) {
+        if (t->places[i].serial && t->places[i].blurred) return i;
+        if (!t->places[at].serial) continue; /* free: only a blurred one is better */
+        if (!t->places[i].serial || t->places[i].used_at < t->places[at].used_at) at = i;
+    }
+    return at;
+}
+
 /* the current picture becomes a new reference view */
-static void remember(tracker *t, int w, int h, motion pose) {
+static void remember(tracker *t, int w, int h) {
     t_corner c[T_CORNERS];
     const int n = find_corners(t->cur, w, h, c);
-    int at = -1;
-    if (t->no_memory)
-        at = 0;
-    else
-        for (int i = 0; i < T_PLACES; i++) {
-            if (!t->places[i].serial) {
-                at = i;
-                break;
-            }
-            if (at < 0 || t->places[i].used_at < t->places[at].used_at) at = i;
-        }
+    const int at = spare_place(t);
     t_place *p = &t->places[at];
     p->serial = ++t->next_serial;
+    p->blurred = t->rough;
     p->used_at = t->steps;
-    p->pose = pose;
     p->corners = n;
     memcpy(p->c, c, sizeof c[0] * (size_t)n);
     memcpy(p->pix, t->cur, sizeof p->pix);
@@ -391,8 +474,8 @@ static void remember(tracker *t, int w, int h, motion pose) {
 
 void track_reset(tracker *t) {
     t->have = false;
-    t->returned = false;
-    t->lost = 0;
+    t->returned = t->rough = false;
+    t->lost = t->unsure = 0;
     t->place = 0;
     t->serial = 0;
     t->key_to_prev = motion_still();
@@ -411,7 +494,7 @@ int track_places(const tracker *t) {
  * back to a remembered one that fits, or make this picture the new reference. */
 bool track_step(tracker *t, const uint8_t *img, int w, int h, motion *step) {
     *step = motion_still();
-    t->returned = false;
+    t->returned = t->rough = false;
     if (w < 64 || h < 64 || w > T_MAX_W || h > T_MAX_H) return false;
     pyramid(t->cur, img, w, h);
     t->steps++;
@@ -420,32 +503,46 @@ bool track_step(tracker *t, const uint8_t *img, int w, int h, motion *step) {
         t->w = w;
         t->h = h;
         t->steps = 1;
-        remember(t, w, h, motion_still());
+        remember(t, w, h);
         memcpy(t->prev, t->cur, sizeof t->prev);
         t->have = true;
         return false;
     }
     t_place *ref = &t->places[t->place];
     const motion last = t->key_to_prev;
-    float dx, dy, share = 0;
-    int agree = 0;
-    coarse_shift(t->prev, t->cur, w, h, &dx, &dy);
-    const motion guess = { last.a, last.b, last.tx + dx, last.ty + dy };
     motion now = last;
-    bool known = match(t, ref, w, h, guess, &now, &share, &agree);
+    float dx, dy, share = 0;
+    int agree;
+    coarse_shift(t->prev, t->cur, w, h, &dx, &dy);
+    bool known = match(t, ref, w, h, motion_then(last, (motion){ 1, 0, dx, dy }), &now, &share, &agree);
+    if (!known && whole_shift(t->prev, t->cur, w, h, &dx, &dy)) {
+        const motion far = motion_then(last, (motion){ 1, 0, dx, dy });
+        known = match(t, ref, w, h, far, &now, &share, &agree);
+        if (!known) {
+            now = far;
+            known = t->rough = true;
+        }
+    }
     bool leave = false;
     if (known) {
         *step = motion_then(motion_inverse(last), now);
         t->key_to_prev = now;
         t->lost = 0;
         ref->used_at = t->steps;
-        leave = far_from(now, w, share);
+        leave = t->rough || far_from(now, w, share);
+        if (t->rough)
+            t->unsure = UNSURE_LIMIT;
+        else
+            ref->blurred = false; /* it can be followed, so it can be recognised */
     } else
         t->lost++;
     memcpy(t->prev, t->cur, sizeof t->prev);
-    if (!leave && known) return true;
 
-    if (!t->no_memory) {
+    /* The rough steps add up to an error: once the picture is clear again, look for a known view. */
+    const bool search = !t->rough && t->unsure > 0;
+    if (search) t->unsure--;
+    if (known && !leave && !search) return true;
+    if (!t->no_memory && !t->rough) {
         motion m;
         const int i = recall(t, w, h, t->place, known ? 3 : 2, &m);
         if (i >= 0) {
@@ -454,16 +551,16 @@ bool track_step(tracker *t, const uint8_t *img, int w, int h, motion *step) {
             t->key_to_prev = m;
             t->places[i].used_at = t->steps;
             t->returned = true;
-            t->lost = 0;
+            t->lost = t->unsure = 0;
             return known;
         }
     }
     if (leave)
-        remember(t, w, h, motion_then(ref->pose, now));
-    else if (t->lost >= 3) { /* a new view, if it has enough to hold on to */
+        remember(t, w, h);
+    else if (!known && t->lost >= 3) { /* a new view, if it has enough to hold on to */
         t_corner c[T_CORNERS];
         if (find_corners(t->cur, w, h, c) >= 10) {
-            remember(t, w, h, motion_then(ref->pose, last));
+            remember(t, w, h);
             t->lost = 0;
         }
     }

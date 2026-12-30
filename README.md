@@ -1,8 +1,8 @@
-# Blunaa - FPV Invaders 3.1.0 (alpha)
+# Blunaa - FPV Invaders 3.2.0 (alpha)
 
 AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod: monsters appear in the drone's live picture and stay where they are while you fly.
 
-**State:** versions up to 3.0.0 ran on goggles; **3.1.0 is not tested on goggles yet.** What changed: `CHANGELOG.md`. Mod and documents carry the same version.
+**State:** versions up to 3.0.0 ran on goggles; **3.1.0 and 3.2.0 are not tested on goggles yet.** What changed: `CHANGELOG.md`. Mod and documents carry the same version.
 
 | You want to | Look at |
 |---|---|
@@ -24,10 +24,11 @@ The workflow builds tinkerglass 0.4.0 with this mod and publishes its web app wi
 - One monster at a time, 18 kinds from easy to hard; a pause of 3–6 s before the next. Their place is kept by following distinctive corners in the picture, so they **can drift**; dark or plain surroundings lose it.
 - Shooting is automatic while the crosshair rests on a monster; a magazine is reloaded by itself.
 - **Every kill brings the next of 13 weapons** (nine from fr0gOS Live AR, four from Freedoom), so that all can be tried. The new weapon gets at least one magazine. The saws only cut what is close.
-- Monsters fight back: bullets hit at once (8), fireballs fly to where you looked (20; turn away or shoot them in the second half of their flight), biters come closer (15). A kill gives 10 health. At 0: game over, after 4 s a new game.
+- Monsters fight back: bullets (8) miss if you fly or turn away while the gun is raised, fireballs fly to where you looked (20; turn away or shoot them in the second half of their flight), biters come closer (15). A kill gives 10 health. At 0: game over, after 4 s a new game.
 - A killed monster leaves ammunition or health: hold the crosshair on it, or fly up to it.
 - A weapon without any ammunition left makes way for the next one.
-- Settings (tinkerglass → Mods → the mod): Predict movement, Display delay, Late correction, Own display plane, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Music, Small gun, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
+- Setting "Difficulty" (Easy, Normal, Hard): what a hit costs, how often monsters attack, how far you have to move to dodge a bullet, how much health a kill gives. Each has its own best score, shown at game over and kept on the goggles.
+- Settings (tinkerglass → Mods → the mod): Difficulty, Predict movement, Display delay, Measure display delay, Late correction, Own display plane, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Music, Small gun, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
 - **Sound** needs a USB-C sound adapter (without one the game is silent). Turn the volume down before putting headphones on.
 - **Music:** upload a WAV file (16 bit, mono or stereo, up to 40 MB) on the mod's page under "Music file", then switch the game on. No music is part of this repository. For a mono file: `ffmpeg -i song.mp3 -ac 1 -ar 22050 -c:a pcm_s16le music.wav`.
 - **Download report** in the app (before restarting the goggles) includes the game's log: every monster, kill, weapon change and hit, drawing times, sound card, memory and battery temperature.

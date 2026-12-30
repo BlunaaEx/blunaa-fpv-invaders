@@ -24,6 +24,7 @@ typedef struct {
     bool known, returned;   /* step is known; an earlier view was recognised */
     unsigned serial, light; /* of the reference view; light: mean grey, 0 black .. 255 white */
     uint64_t at, track_us;  /* when the picture was taken over; how long looking took */
+    bool rough;             /* step is only the shift of the whole picture (track.h) */
     unsigned folded;        /* earlier pictures whose movement is included in step */
 } sighting;
 
@@ -36,11 +37,12 @@ static inline bool sighting_fold(sighting *waiting, const sighting *next) {
         waiting->fw != next->fw || waiting->fh != next->fh || waiting->shrink != next->shrink)
         return false;
     const motion step = motion_then(waiting->step, next->step);
-    const bool known = waiting->known && next->known;
+    const bool known = waiting->known && next->known, rough = waiting->rough || next->rough;
     const unsigned folded = waiting->folded + 1;
     *waiting = *next;
     waiting->step = step;
     waiting->known = known;
+    waiting->rough = rough;
     waiting->folded = folded;
     return true;
 }

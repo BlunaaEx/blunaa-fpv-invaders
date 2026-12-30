@@ -24,9 +24,13 @@ void anchor_start(const char *run_dir);
 /* The switches; may be called again at any time. A plane that was refused is tried again only after
  * its switch was off. */
 void anchor_apply(const settings *set);
-/* Before game_draw. at: when the camera picture being drawn was taken; ahead_us: the look-ahead;
- * k: card px per tracker px; w, h: the card. */
-void anchor_before_draw(game *g, uint64_t now, uint64_t at, uint64_t ahead_us, float k, int w, int h);
+/* From handing a picture over until it is on the screen: measured on the display plane while that is
+ * in use and the switch is on, otherwise set_us, the setting. */
+uint64_t anchor_delay(uint64_t set_us);
+/* Before game_draw. at: when the camera picture being drawn was taken; ahead_us: the look-ahead,
+ * which contains delay_us (anchor_delay); k: card px per tracker px; w, h: the card. */
+void anchor_before_draw(game *g, uint64_t now, uint64_t at, uint64_t ahead_us, uint64_t delay_us, float k,
+                        int w, int h);
 /* After game_draw: the monster onto its plane. true: it is shown there. */
 bool anchor_after_draw(const game *g, uint64_t now);
 /* No game picture: nothing of ours may stay on the screen. */

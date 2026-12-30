@@ -25,7 +25,7 @@ check() {
     "./t_$name"
 }
 RENDER="render draw_world draw_hud gfx art pack_data"
-APP="main host settings report camera frame anchor plane overlay game $RENDER sound track"
+APP="main host settings best report camera frame anchor plane overlay game $RENDER sound track"
 for s in $APP; do obj "$M/src/$s.c" "$s"; done
 objs() { for s in "$@"; do printf 'obj/%s.o ' "$s"; done; }
 srcs() { for s in "$@"; do printf '%s/src/%s.c ' "$M" "$s"; done; }
@@ -69,6 +69,9 @@ check report $(objs report settings game sound $RENDER) -lm -lpthread
 
 echo "== settings and prediction"
 check small obj/settings.o -lm
+
+echo "== highest scores"
+check best obj/best.o
 
 echo "== camera motion"
 check track obj/track.o -lm
@@ -196,6 +199,7 @@ fresh
 LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan "$B/app" & APP_PID=$!
 await 'grep -q "plane: GFX1 taken, dji_arhome stopped" run/game.log'
 await 'grep -q "anchor: late correction 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
+grep -q "anchor: on the screen [0-9.]* ms after it was handed over (mean of [1-9]" run/game.log || fail "delay not measured"
 [ -e run/arhome.stopped ] || fail "no marker while arhome is stopped"
 LD_LIBRARY_PATH="$B/hal" "$B/app"; wait "$APP_PID" || fail "plane: exit code after switch-off"; APP_PID=
 [ ! -e run/arhome.stopped ] || fail "arhome left stopped"
@@ -224,13 +228,16 @@ LD_LIBRARY_PATH="$B/hal" TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan"; wait "$APP_
 echo "program: plane with two threads, no data race reported ok"
 
 # music: a file beside the log is named in it
-fresh; python3 -c 'import wave; w = wave.open("run/music.wav", "wb"); w.setparams((2, 2, 22050, 0, "NONE", "")); w.writeframes(bytes(88200))'
+fresh; mkdir data; echo "normal 500" > data/best.txt; TG_DATA_DIR=data; export TG_DATA_DIR
+python3 -c 'import wave; w = wave.open("data/music.wav", "wb"); w.setparams((2, 2, 22050, 0, "NONE", "")); w.writeframes(bytes(88200))'
 start ""
-await 'grep -q "sound: music run/music.wav, 22050 Hz, 2 channels, 1 s" run/game.log'
+await 'grep -q "sound: music data/music.wav, 22050 Hz, 2 channels, 1 s" run/game.log'
 await 'grep -q "assets: 18 monsters, 13 weapons" run/game.log'
 await 'grep -q "drawing per frame: monsters" run/game.log && grep -q "machine: memory [1-9]" run/game.log'
 grep -q "spawn: ZOMBIE" run/game.log || await 'grep -q "spawn: ZOMBIE" run/game.log'
-stop; echo "program: music found, assets, drawing times and monsters logged ok"
+grep -q "best: easy 0, normal 500, hard 0" run/game.log || fail "highest scores not read"
+unset TG_DATA_DIR
+stop; echo "program: highest scores and music found, assets, drawing times and monsters logged ok"
 
 fresh; : > root/display/overlay.lock
 echo "another program's card" > root/display/overlay
@@ -270,7 +277,7 @@ fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
     echo "== line coverage"
-    for s in main:main host:host settings:settings report:report camera:camera frame:frame anchor:anchor plane:plane overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound track:track; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound track:track; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
     for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
 fi
 cd /

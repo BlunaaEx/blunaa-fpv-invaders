@@ -12,6 +12,7 @@ typedef struct {
     const char *word;
     int value;
 } choice;
+static const choice DIFFICULTY[] = { { "Easy", 0 }, { "Normal", 1 }, { "Hard", 2 }, { NULL, 0 } };
 static const choice VOLUME[] = { { "Off", 0 }, { "Low", 1 }, { "Medium", 2 }, { "High", 3 }, { NULL, 0 } };
 static const choice TURNING[] = { { "Toward flight", 1 }, { "Away", -1 }, { "Off", 0 }, { NULL, 0 } };
 static const choice MONSTER_SIZE[] = { { "Half picture", 50 }, { "Whole picture", 100 }, { NULL, 0 } };
@@ -32,10 +33,12 @@ static const entry TABLE[] = {
     { "threads", AT(threads), 1, 0, 0, NULL },
     { "late", AT(late), 1, 0, 0, NULL },
     { "plane", AT(plane), 1, 0, 0, NULL },
+    { "measured_delay", AT(measured_delay), 1, 0, 0, NULL },
     { "soft", AT(soft), 1, 0, 0, NULL },
     { "small_gun", AT(small_gun), 0, 0, 0, NULL },
     { "coarse", AT(coarse), 0, 0, 0, NULL },
     { "music", AT(music), 1, 0, 0, NULL },
+    { "difficulty", AT(difficulty), 1, 0, 0, DIFFICULTY },
     { "volume", AT(volume), 2, 0, 0, VOLUME },
     { "turning", AT(turning), 1, 0, 0, TURNING },
     { "monster_size", AT(monster_size), 50, 0, 0, MONSTER_SIZE },

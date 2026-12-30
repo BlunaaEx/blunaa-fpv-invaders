@@ -14,27 +14,31 @@
 #include "plane.h"
 #include "render.h"
 
-static bool want_late, want_plane;
+static bool want_late, want_plane, want_measured;
 static bool plane_taken;   /* we opened it; it may have been given back since (plane.c) */
 static bool plane_gave_up; /* not to be had: left alone until the switch was off */
 static char marker[300];
 
-/* what the picture now being drawn was made from */
-static struct {
-    const game *g;
-    uint64_t at, ahead;
-    float k;
-    int w, h, slot;
-} now_drawn;
+/* what a drawing was made from and for */
+typedef struct {
+    int slot;       /* the monster, -1 none */
+    uint64_t at;    /* when the camera picture was taken */
+    uint64_t ahead; /* the look-ahead it was drawn with */
+    uint64_t delay; /* from handing it over to the screen */
+    float k;        /* card px per tracker px */
+    int w, h;       /* the card */
+} moment;
+
+static const game *drawn_game;
+static moment drawn; /* the picture now being drawn */
 
 /* what is on the plane, for the camera thread to move; under mu */
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static struct {
     bool active;
-    game g;                     /* a copy: the main thread goes on with the real one */
-    int slot, w, h, side, x, y; /* x, y: the plane's top left without any late shift */
-    float k;
-    uint64_t at, ahead;
+    game g; /* a copy: the main thread goes on with the real one */
+    moment m;
+    int side, x, y; /* x, y: the plane's top left without any late shift */
 } on_plane;
 
 static struct {
@@ -49,17 +53,17 @@ static int living(const game *g, uint64_t now) {
     return -1;
 }
 
-/* How far the monster has to move for the pictures taken since `at`. */
-static bool shift_for(const game *g, int slot, uint64_t at, uint64_t ahead, float k, int w, int h, float *dx,
-                      float *dy) {
-    motion m;
+/* How far the monster has to move for the pictures taken since the one it was drawn for. The part of
+ * the look-ahead that is left reaches from the newest of them to the moment it will be on the screen. */
+static bool shift_for(const game *g, const moment *m, float *dx, float *dy) {
+    motion newer;
     uint64_t newest;
-    if (slot < 0 || !camera_since(at, &m, &newest)) return false;
-    m.tx *= k;
-    m.ty *= k;
-    const float passed = (float)(newest - at);
-    const float remain = ahead && passed < (float)ahead ? 1 - passed / (float)ahead : 0;
-    game_late(g, &g->a[slot], m, remain, w, h, dx, dy);
+    if (m->slot < 0 || !camera_since(m->at, &newer, &newest)) return false;
+    newer.tx *= m->k;
+    newer.ty *= m->k;
+    const float left = (float)(int64_t)(now_us() + m->delay - newest);
+    const float remain = m->ahead ? fmaxf(0, fminf(1, left / (float)m->ahead)) : 0;
+    game_late(g, &g->a[m->slot], newer, remain, m->w, m->h, dx, dy);
     return true;
 }
 
@@ -75,10 +79,8 @@ static void count(float dx, float dy) {
  * fireballs and the pick-ups are on the card and have to move with it. */
 static bool on_card(void *ctx, float *dx, float *dy) {
     (void)ctx;
-    if (!shift_for(now_drawn.g, now_drawn.slot, now_drawn.at, now_drawn.ahead, now_drawn.k, now_drawn.w,
-                   now_drawn.h, dx, dy))
-        return false;
-    if (now_drawn.g->on_plane) return true; /* counted where the plane is moved */
+    if (!shift_for(drawn_game, &drawn, dx, dy)) return false;
+    if (drawn_game->on_plane) return true; /* counted where the plane is moved */
     pthread_mutex_lock(&mu);
     count(*dx, *dy);
     pthread_mutex_unlock(&mu);
@@ -91,9 +93,7 @@ static int clamp(int v, int max) { return v < 0 ? 0 : v > max ? max : v; }
 static void follow(void) {
     pthread_mutex_lock(&mu);
     float dx, dy;
-    if (on_plane.active &&
-        shift_for(&on_plane.g, on_plane.slot, on_plane.at, on_plane.ahead, on_plane.k, on_plane.w, on_plane.h,
-                  &dx, &dy) &&
+    if (on_plane.active && shift_for(&on_plane.g, &on_plane.m, &dx, &dy) &&
         plane_move(clamp(on_plane.x + (int)lroundf(dx), SCREEN_W - on_plane.side),
                    clamp(on_plane.y + (int)lroundf(dy), SCREEN_H - on_plane.side)))
         count(dx, dy);
@@ -126,6 +126,7 @@ static void plane_leave(void) {
 void anchor_apply(const settings *set) {
     want_late = set->late;
     want_plane = set->plane;
+    want_measured = set->measured_delay;
     if (plane_taken && !plane_is_open()) {
         plane_taken = false;
         plane_gave_up = true;
@@ -146,15 +147,19 @@ static int side_for(float size) {
     return side <= PLANE_MAX_SIDE ? side : 0;
 }
 
-void anchor_before_draw(game *g, uint64_t now, uint64_t at, uint64_t ahead_us, float k, int w, int h) {
+/* A picture handed over is shown from the top to the bottom of the screen: half of that at 100 Hz. */
+#define SCAN_US 5000u
+
+uint64_t anchor_delay(uint64_t set_us) {
+    const uint64_t measured = want_measured && plane_is_open() ? plane_wait_us() : 0;
+    return measured ? measured + SCAN_US : set_us;
+}
+
+void anchor_before_draw(game *g, uint64_t now, uint64_t at, uint64_t ahead_us, uint64_t delay_us, float k,
+                        int w, int h) {
     const int slot = living(g, now);
-    now_drawn.g = g;
-    now_drawn.at = at;
-    now_drawn.ahead = ahead_us;
-    now_drawn.k = k;
-    now_drawn.w = w;
-    now_drawn.h = h;
-    now_drawn.slot = slot;
+    drawn_game = g;
+    drawn = (moment){ slot, at, ahead_us, delay_us, k, w, h };
     g->on_plane =
         want_plane && slot >= 0 && plane_is_open() && side_for(game_seen(g, &g->a[slot], w, h).size) > 0;
     game_late_hook(want_late && slot >= 0 ? on_card : NULL, NULL);
@@ -174,7 +179,7 @@ bool anchor_after_draw(const game *g, uint64_t now) {
     pthread_mutex_lock(&mu);
     on_plane.active = false; /* the camera thread waits for the new one */
     pthread_mutex_unlock(&mu);
-    const int slot = now_drawn.slot, w = now_drawn.w, h = now_drawn.h;
+    const int slot = drawn.slot, w = drawn.w, h = drawn.h;
     if (!g->on_plane || slot < 0 || !g->a[slot].used || g->a[slot].died) {
         plane_hide();
         have_last = false;
@@ -188,7 +193,7 @@ bool anchor_after_draw(const game *g, uint64_t now) {
         return false;
     }
     float dx = 0, dy = 0;
-    if (want_late && shift_for(g, slot, now_drawn.at, now_drawn.ahead, now_drawn.k, w, h, &dx, &dy)) {
+    if (want_late && shift_for(g, &drawn, &dx, &dy)) {
         pthread_mutex_lock(&mu);
         count(dx, dy);
         pthread_mutex_unlock(&mu);
@@ -233,16 +238,11 @@ bool anchor_after_draw(const game *g, uint64_t now) {
     if (ok) {
         pthread_mutex_lock(&mu);
         on_plane.g = *g;
-        on_plane.slot = slot;
-        on_plane.w = w;
-        on_plane.h = h;
+        on_plane.m = drawn;
         on_plane.side = side;
         /* what the follower moves from: without the shift just applied, which it works out again */
         on_plane.x = x;
         on_plane.y = y;
-        on_plane.k = now_drawn.k;
-        on_plane.at = now_drawn.at;
-        on_plane.ahead = now_drawn.ahead;
         on_plane.active = want_late && px0 == x + (int)lroundf(dx) && py0 == y + (int)lroundf(dy);
         pthread_mutex_unlock(&mu);
     }
@@ -269,6 +269,9 @@ void anchor_report(void) {
          "(in all: %lu pictures, %lu moves, %lu dropped, %lu %s)",
          want_late, n, mean, want_plane, plane_is_open(), p.pushed, p.moves, p.dropped, p.errors,
          p.errors ? "errors" : "faults"); /* "error" marks the line red in tinkerglass */
+    if (p.waits)
+        vlog("anchor: on the screen %.1f ms after it was handed over (mean of %u, longest %.1f); used %d",
+             (double)p.wait_us / p.waits / 1000, p.waits, (double)p.longest_us / 1000, want_measured);
 }
 
 void anchor_stop(void) {

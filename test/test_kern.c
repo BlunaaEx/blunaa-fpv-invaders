@@ -53,6 +53,20 @@ int main(void) {
         d1[rand() % n] ^= 1u << (rand() % 32);
         assert(kern_premul(d1, src, n) == 1 && !memcmp(d1, d2, (size_t)n * 4));
     }
+    /* scaling: random rows and steps, enlarging and shrinking */
+    for (int round = 0; round < 2000; round++) {
+        uint32_t r1[72], r2[72], o1[100], o2[100];
+        const int n = 2 + rand() % 70, m = 1 + rand() % 100, f = rand() % 256;
+        for (int i = 0; i < n; i++) {
+            r1[i] = 0xFF000000u | (uint32_t)byte() << 16 | (uint32_t)byte() << 8 | byte();
+            r2[i] = 0xFF000000u | (uint32_t)byte() << 16 | (uint32_t)byte() << 8 | byte();
+        }
+        const int32_t u = rand() % 65536, du = (int32_t)((((int64_t)(n - 1) << 16) - u - 1) / m);
+        kern_inside(o1, r1, r2, u, du, f, m);
+        kern_inside_c(o2, r1, r2, u, du, f, m);
+        assert(!memcmp(o1, o2, (size_t)m * 4));
+        for (int i = 0; i < m; i++) assert(o1[i] >> 24 == 255);
+    }
     /* every value and alpha */
     for (unsigned a8 = 0; a8 < 256; a8++) {
         uint32_t src[256], d[256] = { 0 };

@@ -125,6 +125,79 @@ static float two_depths(float far_end, float near_end) {
     return worst;
 }
 
+/* the wall moving v px sideways in this picture, smeared by its own movement as a camera does in
+ * dim light; contrast: grey levels between dark and bright */
+static void smeared(float at, float v, int contrast) {
+    static uint8_t one[W * H];
+    static int sum[W * H];
+    memset(sum, 0, sizeof sum);
+    for (int k = 0; k < 9; k++) {
+        scene(one, W, H, at + v * ((float)k / 8 - .5f) * .9f, 0, 0, 1);
+        for (int i = 0; i < W * H; i++) sum[i] += one[i];
+    }
+    for (int i = 0; i < W * H; i++) img[i] = (uint8_t)(30 + sum[i] / 9 * contrast / 255 + rand() % 3);
+}
+
+/* Swings the camera to and fro, as fast as `top` px per picture. Returns the share of pictures
+ * followed; the largest error of a followed one goes to *worst. */
+static float swing(float top, int contrast, float *worst) {
+    track_reset(&t);
+    float at = 0;
+    int known = 0;
+    *worst = 0;
+    for (int i = 0; i < 63; i++) {
+        const float v = i < 3 ? 0 : top * sinf((float)(i - 3) * 6.2832f / 30);
+        at += v;
+        smeared(at, v, contrast);
+        motion m;
+        if (!track_step(&t, img, W, H, &m) || i < 3) continue;
+        known++;
+        *worst = fmaxf(*worst, fabsf(m.tx - v));
+    }
+    return (float)known / 60;
+}
+
+static void test_fast(void) {
+    static const float TOP[] = { 10, 20, 40, 60 };
+    for (int contrast = 50; contrast <= 150; contrast += 100)
+        for (int i = 0; i < 4; i++) {
+            float worst;
+            const float share = swing(TOP[i], contrast, &worst);
+            printf(
+                "track: smeared, contrast %3d, up to %2.0f px a picture: %3.0f %% followed, worst %.1f px\n",
+                contrast, TOP[i], share * 100, worst);
+            assert(share > .95f && worst < 5);
+        }
+    /* another scene, or nothing but noise, is not taken for a movement */
+    motion m;
+    for (int i = 0; i < 60; i++) {
+        track_reset(&t);
+        scene(img, W, H, (float)i * 777, (float)i * 333, 0, 1);
+        track_step(&t, img, W, H, &m);
+        scene(img, W, H, (float)i * 777 + 3000, (float)i * 333 + 900, 0, 1.2f);
+        assert(!track_step(&t, img, W, H, &m));
+        for (int k = 0; k < W * H; k++) img[k] = (uint8_t)(20 + rand() % 8);
+        track_step(&t, img, W, H, &m);
+        for (int k = 0; k < W * H; k++) img[k] = (uint8_t)(20 + rand() % 8);
+        assert(!track_step(&t, img, W, H, &m) && !t.rough);
+    }
+    /* away and back in smeared pictures: the first view is recognised again */
+    track_reset(&t);
+    float at = 0;
+    for (int i = 0; i < 4; i++) smeared(at, 0, 120), track_step(&t, img, W, H, &m);
+    const unsigned first = t.serial;
+    bool rough = false, back = false;
+    for (int i = 0; i < 30; i++) {
+        const float v = i < 10 ? 35 : i < 20 ? -35 : 0;
+        at += v;
+        smeared(at, v, 120);
+        track_step(&t, img, W, H, &m);
+        rough |= t.rough;
+        back |= t.returned && t.serial == first;
+    }
+    assert(rough && back && fabsf(t.key_to_prev.tx) < 1);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     assert(follow("still, noisy", 60, 0, 0, 0, 0, 6, 0) < 1.0f);
@@ -147,6 +220,8 @@ int main(void) {
     const float without = come_back(false), with = come_back(true);
     printf("track: after unseen movement: error %.1f px without memory, %.1f px with it\n", without, with);
     assert(without > 30 && with < 3);
+
+    test_fast();
 
     static uint8_t flat[W * H];
     motion m;

@@ -150,20 +150,24 @@ static void draw_moving(surface f, const game *g, uint64_t now) {
 /* what the readouts are told, worked out once per picture */
 typedef struct {
     int bar;
-    bool banner, took;
+    bool banner;
+    int note;
 } readout;
 
 /* The values each part would show now. */
 static readout keys_of(const game *g, uint64_t now, bool busy, part_key key[PARTS]) {
     const g_weapon *arm = &G_ARMS[g->weapon];
-    readout r = { -1, false, false }; /* bar -1: not reloading */
+    readout r = { -1, false, NOTE_NONE }; /* bar -1: not reloading */
     if (g->reload_at && arm->reload_us) {
         uint64_t done = now - g->reload_at;
         if (done > arm->reload_us) done = arm->reload_us;
         r.bar = (int)(312 * done / arm->reload_us);
     }
     r.banner = g->unlocked_at && now - g->unlocked_at < G_BANNER_US;
-    r.took = g->took_at && now - g->took_at < 900000u;
+    if (g->took_at && now - g->took_at < G_NOTE_US)
+        r.note = g->took_health ? NOTE_HEALTH : NOTE_AMMO;
+    else if (g->dodged_at && now - g->dodged_at < G_NOTE_US)
+        r.note = NOTE_DODGED;
     const bool over = g->over_at != 0, gun = !busy && !over;
 
     memset(key, 0, PARTS * sizeof *key); /* compared with memcmp */
@@ -177,8 +181,8 @@ static readout keys_of(const game *g, uint64_t now, bool busy, part_key key[PART
         (part_key){ { (unsigned)g->weapon, (unsigned)g->ammo, arm->mag ? (unsigned)g->pool[arm->pool] : 0,
                       (unsigned)r.bar, g->reload_at != 0 } };
     hud[HUD_CENTRE] =
-        (part_key){ { over, over ? g->score : 0, !over && r.banner ? 1 + (unsigned)g->weapon : 0,
-                      r.took ? 1u + g->took_health : 0 } };
+        (part_key){ { over ? 1u + g->beaten : 0, over ? g->score : 0, over ? g->best[g->easiest] : 0,
+                      !over && r.banner ? 1 + (unsigned)g->weapon : 0, (unsigned)r.note } };
     return r;
 }
 
@@ -231,7 +235,7 @@ static void draw_kept(const game *g, uint64_t now, bool busy, bool fresh, int w,
                 draw_crosshair(b, g);
             } else {
                 const uint64_t t = clock_us();
-                draw_hud_field(b, g, p - PART_HUD, r.bar, r.banner, r.took);
+                draw_hud_field(b, g, p - PART_HUD, r.bar, r.banner, r.note);
                 times[2] += clock_us() - t;
             }
             add(painted, area[p]);

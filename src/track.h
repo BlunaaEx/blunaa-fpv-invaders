@@ -72,8 +72,8 @@ typedef struct {
 /* one remembered view */
 typedef struct {
     unsigned serial; /* 0: unused; new for every new view in this slot */
+    bool blurred;    /* made in a fast movement, not yet followed: no use for recognising it later */
     unsigned long used_at;
-    motion pose; /* from the first picture to this one, as estimated */
     int corners; /* how many of c are set */
     t_corner c[T_CORNERS];
     uint8_t pix[T_PIXELS]; /* its picture pyramid */
@@ -88,10 +88,12 @@ typedef struct {
     unsigned serial;    /* its serial */
     motion key_to_prev; /* from the reference view to the last picture */
     bool returned;      /* a remembered view was recognised again */
+    bool rough;         /* no corners could be followed: step is only the shift of the whole picture */
     /* state */
     int w, h;                       /* size of the pictures */
     bool have;                      /* there is a previous picture */
     int lost;                       /* pictures in a row without a match */
+    int unsure;                     /* rough steps since a view was recognised: look for one soon */
     unsigned next_serial, next_try; /* next_try: where the search through places goes on */
     unsigned long steps;            /* pictures seen */
     t_place places[T_PLACES];

@@ -5,6 +5,28 @@ the numbers [Semantic Versioning](https://semver.org/): a new first number when 
 differently for the player, the second for new functions, the third for corrections.
 Mod and documents carry the same version.
 
+## 3.2.0 - 2026-12-30
+Not tested on goggles yet.
+
+### Added
+- Bullets can be dodged: they miss if you fly or turn far enough while the gun is raised ("DODGED").
+- Setting "Difficulty": Easy, Normal, Hard.
+- The best score of each difficulty is kept and shown at game over.
+- The time to the screen is measured on the display plane and used for the look-ahead (setting "Measure display delay", on). The log names it and the screen's pictures per second.
+
+### Changed
+- Fast movement: when the picture is too smeared or dark for corners, its shift as a whole is followed. Afterwards a view seen before is looked for sooner.
+- Large monsters are drawn with the processor's vector unit; colours differ by at most 2 of 255.
+- The look-ahead that is left at a late correction reaches exactly to the moment on the screen.
+- Saws show "MELEE" instead of "NO AMMO".
+- Documents of earlier versions are in `docs/archiv/`.
+
+### Fixed
+- A score of five or more digits ran into the word "SCORE".
+
+### Removed
+- `lab/mod.json`, the manifest of the former Lab variant.
+
 ## 3.1.0 - 2026-12-30
 
 One version instead of two: what was tried in the Lab is now part of the mod.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* The readouts: tracking state, score, health, weapon and ammunition, banners, game over. */
 #include "draw.h"
+#include <math.h>
 #include <string.h>
 
 /* decimal digits of v; out needs 11 bytes */
@@ -24,13 +25,14 @@ static void panel_draw(surface s, float x, float y, float w, float h) {
     draw_line(s, x, y + k, x + k, y, 2.5f, COL_CYAN);
 }
 
-/* Panels never change: each size is drawn once and then copied. Four sizes at most, none larger
+#define PANELS 5
+/* Panels never change: each size is drawn once and then copied. PANELS sizes at most, none larger
  * than 420x164 (plus a 2 px margin). */
 static void panel(surface s, float x, float y, int w, int h) {
-    static uint32_t store[4][424 * 168];
-    static int size[4][2];
+    static uint32_t store[PANELS][424 * 168];
+    static int size[PANELS][2];
     int i = 0;
-    while (i < 3 && size[i][0] && (size[i][0] != w || size[i][1] != h)) i++;
+    while (i < PANELS - 1 && size[i][0] && (size[i][0] != w || size[i][1] != h)) i++;
     const surface p = { store[i], w + 4, h + 4, NULL };
     if (size[i][0] != w || size[i][1] != h) {
         memset(store[i], 0, sizeof store[i]);
@@ -93,7 +95,9 @@ static void field_score(surface s, const game *g) {
     panel(s, fw / 2 - 150, 36, 300, 58);
     gfx_text(s, fw / 2 - 126, 54, 22, "SCORE", COL_WHITE);
     number(n, g->score);
-    gfx_text(s, fw / 2 + 126 - gfx_text_width(n, 34), 48, 34, n, COL_AMBER);
+    /* the more digits the smaller, so that they stay clear of the word: 139 px are free */
+    const float size = fminf(34, 139 / gfx_text_width(n, 1));
+    gfx_text(s, fw / 2 + 126 - gfx_text_width(n, size), 65 - size / 2, size, n, COL_AMBER);
 }
 
 static void field_health(surface s, const game *g) {
@@ -121,7 +125,7 @@ static void field_weapon(surface s, const game *g, int bar) {
     panel(s, right, fh - 200, 360, 164);
     gfx_text(s, right + 24, fh - 186, 22, arm->name, arm->colour);
     if (!arm->mag) {
-        gfx_text(s, right + 24, fh - 130, 44, "NO AMMO", COL_WHITE);
+        gfx_text(s, right + 24, fh - 130, 44, "MELEE", COL_WHITE);
     } else {
         const uint32_t col = g->ammo > arm->mag / 5 ? COL_WHITE : COL_RED; /* red: nearly empty */
         ammo_sign(s, right + 24, fh - 150, arm->pool);
@@ -139,29 +143,34 @@ static void field_weapon(surface s, const game *g, int bar) {
 }
 
 /* game over, the new weapon's name, what was picked up */
-static void field_centre(surface s, const game *g, bool banner, bool took) {
+static void field_centre(surface s, const game *g, bool banner, int note) {
     const float fw = (float)s.w, fh = (float)s.h;
     const g_weapon *arm = &G_ARMS[g->weapon];
     char n[12];
     if (g->over_at) {
-        panel(s, fw / 2 - 210, fh / 2 - 190, 420, 96);
-        middle(s, fw / 2, fh / 2 - 176, 40, "GAME OVER", COL_RED);
+        const float top = fh / 2 - 230;
+        panel(s, fw / 2 - 210, top, 420, 136);
+        middle(s, fw / 2, top + 14, 40, "GAME OVER", COL_RED);
         number(n, g->score);
-        middle(s, fw / 2, fh / 2 - 122, 22, n, COL_AMBER);
+        middle(s, fw / 2, top + 66, 22, n, COL_AMBER);
+        char best[16] = "BEST ";
+        number(best + 5, g->best[g->easiest]);
+        middle(s, fw / 2, top + 100, 20, g->beaten ? "NEW BEST" : best, g->beaten ? COL_GREEN : COL_WHITE);
     } else if (banner) {
         panel(s, fw / 2 - 210, 140, 420, 96);
         middle(s, fw / 2, 154, 26, "NEW WEAPON", COL_WHITE);
         middle(s, fw / 2, 192, 26, arm->name, arm->colour);
     }
-    if (took) middle(s, fw / 2, fh / 2 + 110, 28, g->took_health ? "HEALTH" : "AMMO", COL_GREEN);
+    static const char *const NOTE[] = { "", "AMMO", "HEALTH", "DODGED" };
+    if (note) middle(s, fw / 2, fh / 2 + 110, 28, NOTE[note], COL_GREEN);
 }
 
-void draw_hud_field(surface s, const game *g, int field, int bar, bool banner, bool took) {
+void draw_hud_field(surface s, const game *g, int field, int bar, bool banner, int note) {
     switch (field) {
     case HUD_TRACK: field_track(s, g); break;
     case HUD_SCORE: field_score(s, g); break;
     case HUD_HEALTH: field_health(s, g); break;
     case HUD_WEAPON: field_weapon(s, g, bar); break;
-    default: field_centre(s, g, banner, took); break;
+    default: field_centre(s, g, banner, note); break;
     }
 }

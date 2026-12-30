@@ -18,6 +18,9 @@
 
 typedef struct {
     unsigned long pushed, moves, errors, dropped;
+    /* from handing a picture over until the display changes to it; since the last plane_counts */
+    unsigned waits;
+    uint64_t wait_us, longest_us; /* together; the longest one */
 } plane_counts_t;
 
 /* Stops dji_arhome and takes the plane. false: the reason is in why, everything is as before. */
@@ -33,4 +36,6 @@ void plane_close(void);
 /* If the marker says that dji_arhome was left stopped: start it again. Does not wait for it. */
 void plane_restore(const char *marker);
 plane_counts_t plane_counts(void);
+/* How long a picture waits for the display, averaged; 0: not measured yet. Any thread. */
+uint64_t plane_wait_us(void);
 #endif

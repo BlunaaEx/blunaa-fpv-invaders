@@ -1,0 +1,3 @@
+[codespell]
+# "to and fro"; the German name of a directory
+ignore-words-list = fro,archiv
