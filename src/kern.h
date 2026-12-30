@@ -2,7 +2,8 @@
 /*
  * The hot loops, integer only. Each has a plain C form (*_c) and, on ARM, a NEON form; both give
  * bit-identical results, which test/test_kern.c checks (on a PC under qemu for the NEON form).
- * Use the names without _c. Users: track.c (shrink, sad, sample, mismatch), card_write.h (premul).
+ * Use the names without _c. Users: track.c (shrink, sad, sample, mismatch), card_write.h (premul),
+ * gfx.c (inside).
  */
 #ifndef FPV_INVADERS_KERN_H
 #define FPV_INVADERS_KERN_H
@@ -65,6 +66,23 @@ static inline int kern_premul_c(uint32_t *dst, const uint32_t *src, int n) {
         }
     }
     return changed;
+}
+
+/* ---- scaling the opaque inside of a picture ----------------------------------------------------- */
+/* n pixels at the 16.16 columns u, u + du ..., fv/256 of the way from row a to row b */
+static inline void kern_inside_c(uint32_t *out, const uint32_t *a, const uint32_t *b, int32_t u, int32_t du,
+                                 int fv, int n) {
+    for (int i = 0; i < n; i++, u += du) {
+        const uint32_t *p = a + (u >> 16), *q = b + (u >> 16);
+        const uint32_t f = (uint32_t)(u >> 8) & 255, g = (uint32_t)fv;
+        uint32_t c = 0;
+        for (int k = 0; k < 32; k += 8) {
+            const uint32_t left = (p[0] >> k & 255) * (256 - g) + (q[0] >> k & 255) * g;
+            const uint32_t right = (p[1] >> k & 255) * (256 - g) + (q[1] >> k & 255) * g;
+            c |= ((left * (256 - f) + right * f) >> 16) << k;
+        }
+        out[i] = c;
+    }
 }
 
 #ifdef KERN_NEON
@@ -145,11 +163,27 @@ static inline int kern_premul(uint32_t *dst, const uint32_t *src, int n) {
     const int tail = kern_premul_c(dst + i, src + i, n - i);
     return tail || vget_lane_u64(vreinterpret_u64_u8(diff), 0) != 0;
 }
+
+static inline void kern_inside(uint32_t *out, const uint32_t *a, const uint32_t *b, int32_t u, int32_t du,
+                               int fv, int n) {
+    const uint16x8_t from_a = vdupq_n_u16((uint16_t)(256 - fv)), from_b = vdupq_n_u16((uint16_t)fv);
+    for (int i = 0; i < n; i++, u += du) {
+        const uint8x8_t p = vld1_u8((const uint8_t *)(a + (u >> 16)));
+        const uint8x8_t q = vld1_u8((const uint8_t *)(b + (u >> 16)));
+        const uint16x8_t v = vmlaq_u16(vmulq_u16(vmovl_u8(p), from_a), vmovl_u8(q), from_b);
+        const uint16_t f = (uint16_t)(u >> 8 & 255);
+        const uint32x4_t s =
+            vmlal_n_u16(vmull_n_u16(vget_low_u16(v), (uint16_t)(256 - f)), vget_high_u16(v), f);
+        const uint16x4_t c = vshrn_n_u32(s, 16);
+        vst1_lane_u32(out + i, vreinterpret_u32_u8(vmovn_u16(vcombine_u16(c, c))), 0);
+    }
+}
 #else
 #define kern_shrink3  kern_shrink3_c
 #define kern_sad      kern_sad_c
 #define kern_sample   kern_sample_c
 #define kern_mismatch kern_mismatch_c
 #define kern_premul   kern_premul_c
+#define kern_inside   kern_inside_c
 #endif
 #endif

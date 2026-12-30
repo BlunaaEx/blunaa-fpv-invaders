@@ -318,12 +318,26 @@ static void run_for(game *g, uint64_t *now, uint64_t us) {
 static void test_attacks(void) {
     game g;
     uint64_t now = 1000000;
-    /* a zombie's bullet hits wherever you look */
+    /* a zombie's bullet hits if you stay where you are */
     one(&g, 100, 100, 150);
     g.a[0].next_attack = 0;
     game_step(&g, now, W, H);
     run_for(&g, &now, G_ATTACK_US);
     assert(g.health == G_HEALTH - 8 && g.hurt_at && g.a[0].next_attack > now);
+    /* a bullet misses if the picture moved on far enough while the gun was raised */
+    for (int level = 0; level < G_LEVELS; level++)
+        for (int far = 0; far < 2; far++) {
+            one(&g, 700, 100, 150);
+            g.level = level;
+            g.a[0].next_attack = 0;
+            game_step(&g, now, W, H);
+            const float px = (G_LEVEL[level].dodge + (far ? .01f : -.01f)) * H;
+            game_move(&g, (motion){ 1, 0, px / 4, 0 }, 4, W, H);
+            run_for(&g, &now, G_ATTACK_US);
+            assert(g.dodged == (unsigned)far && !g.dodged_at == !far);
+            assert(g.health == G_HEALTH - (far ? 0 : 8 * G_LEVEL[level].damage / 100));
+        }
+    assert(G_LEVEL[G_NORMAL].damage == 100 && G_LEVEL[G_NORMAL].pause == 1);
     /* a biter only bites when it is close, and comes closer by itself */
     one(&g, 100, 100, 150);
     g.a[0].kind = 6;
@@ -421,6 +435,30 @@ static void test_pickups(void) {
     g.drop[0] = (g_drop){ .x = 100, .y = 900, .size = 100, .first = 100, .born = now, .used = true };
     run_for(&g, &now, G_DROP_US);
     assert(!g.drop[0].used);
+}
+
+/* the highest score is kept for the easiest level a round was played at */
+static void test_best(void) {
+    game g;
+    uint64_t now = 1000000;
+    one(&g, 720, 540, 200);
+    g.level = G_HARD;
+    g.best[G_NORMAL] = 500, g.best[G_HARD] = 800;
+    game_step(&g, now += STEP, W, H);
+    assert(g.easiest == G_HARD); /* nothing scored yet: the level may still go up */
+    g.score = 600;
+    assert(!game_note_best(&g) && g.best[G_HARD] == 800);
+    g.level = G_NORMAL;
+    game_step(&g, now += STEP, W, H);
+    g.level = G_HARD;
+    game_step(&g, now += STEP, W, H);
+    assert(g.easiest == G_NORMAL);
+    g.health = 1, g.a[0].next_attack = 0, g.a[0].hp = g.a[0].max_hp = 1000;
+    game_step(&g, now += STEP, W, H);
+    run_for(&g, &now, G_ATTACK_US);
+    assert(g.over_at && g.beaten && g.best[G_NORMAL] == 600 && g.best[G_HARD] == 800);
+    run_for(&g, &now, G_OVER_US + STEP);
+    assert(!g.over_at && !g.beaten && g.easiest == G_HARD && g.best[G_NORMAL] == 600);
 }
 
 /* every weapon with its shot, reload and banner, every monster living, attacking and dying, stays
@@ -547,6 +585,22 @@ static void test_draw(void) {
     free(px);
 }
 
+/* however many digits the score has, they stay clear of the word before them */
+static void test_long_score(void) {
+    uint32_t *px = malloc((size_t)W * H * 4);
+    game g;
+    one(&g, 200, 700, 100);
+    for (int digits = 0; digits < 2; digits++) {
+        g.score = digits ? 4294967295u : 12345;
+        game_canvas_reset();
+        game_draw(&g, 1000000, px, W, H);
+        /* the word ends 21 px left of the middle, the number begins 15 px left of it */
+        for (int y = 44; y < 86; y++)
+            for (int x = W / 2 - 20; x < W / 2 - 16; x++) assert(px[y * W + x] == px[84 * W + W / 2 - 20]);
+    }
+    free(px);
+}
+
 /* drawing only what changed gives the same picture, on the canvas and on the card, as drawing all */
 static void test_partial(void) {
     uint32_t *a = malloc((size_t)W * H * 4), *b = malloc((size_t)W * H * 4);
@@ -623,7 +677,7 @@ static void test_layers(void) {
 static void test_hud_fields(void) {
     enum { CROSS = 2 }; /* game_redrawn: 1 is the gun */
 #define FIELD(f) (1u << (2 + (f)))
-    enum { STEPS = 14 };
+    enum { STEPS = 17 };
     uint32_t *a = malloc((size_t)W * H * 4), *seen[STEPS], *b = malloc((size_t)W * H * 4);
     game g, at[STEPS];
     unsigned redone[STEPS];
@@ -658,6 +712,9 @@ static void test_hud_fields(void) {
         case 10: g.over_at = now; break; /* game over: no gun */
         case 11: g.over_at = 0; break;
         case 12: g.small_gun = true; break;
+        case 14: g.dodged_at = now - 1000; break; /* DODGED */
+        case 15: g.over_at = now; break;
+        case 16: g.beaten = true; break; /* NEW BEST */
         case 13:
             g.weapon = 12;
             g.ammo = 0;
@@ -682,6 +739,8 @@ static void test_hud_fields(void) {
     assert(redone[3] == FIELD(HUD_HEALTH));
     assert(redone[4] == FIELD(HUD_WEAPON));
     assert(redone[5] == CROSS);
+    assert(redone[14] == FIELD(HUD_CENTRE));
+    assert((redone[16] & FIELD(HUD_CENTRE)) && memcmp(seen[15], seen[16], (size_t)W * H * 4));
     for (int i = 0; i < STEPS; i++) {
         game_canvas_reset();
         game_draw(&at[i], now, b, W, H);
@@ -827,6 +886,7 @@ int main(void) {
     test_soft();
     test_turn();
     test_testcard();
+    test_long_score();
     test_partial();
     test_layers();
     test_hud_fields();
@@ -843,6 +903,7 @@ int main(void) {
     test_draw();
     test_attacks();
     test_pickups();
+    test_best();
     test_pictures();
     puts("game: spawn, camera motion, aim, shot, reload, weapons, monsters, attacks, pick-ups, HUD and "
          "clipping ok");

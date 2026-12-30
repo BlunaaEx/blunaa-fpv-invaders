@@ -8,14 +8,18 @@
  *
  * Environment: TG_RUN_DIR (own files), TG_RUN_ROOT (tinkerglass run directory), TG_CONFIG_FILE
  * (settings), TG_DATA_DIR (music.wav; TG_RUN_DIR without it). For tests: FPV_TESTCARD_MS,
- * FPV_SND_CARDS, FPV_SND_DIR, FPV_MUSIC (another music file), FPV_BLACKBOX (DJI's system log).
+ * FPV_SND_CARDS, FPV_SND_DIR, FPV_MUSIC (another music file), FPV_BLACKBOX (DJI's system log),
+ * FPV_DISPLAY (the display's list of planes).
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "anchor.h"
+#include "best.h"
 #include "bridge.h"
 #include "camera.h"
 #include "card_write.h"
@@ -47,7 +51,9 @@ typedef struct {
     uint64_t read_at;    /* when the settings were last read */
     uint64_t last_at;    /* when the last picture was taken */
     uint64_t latency_us; /* camera picture to what shows the monster, averaged */
-    char status[300];    /* the file for the menu and the Home page */
+    char best_file[300];
+    unsigned best[G_LEVELS]; /* what best_file holds */
+    char status[300];        /* the file for the menu and the Home page */
 } program;
 
 /* reads the settings and hands them to the parts that use them */
@@ -59,6 +65,7 @@ static void apply_settings(program *p, uint64_t now) {
     camera_configure(set->lens, set->memory);
     g->k1 = (float)set->lens / 100.0f;
     g->small_gun = set->small_gun;
+    g->level = set->difficulty;
     g->turning = set->turning;
     g->max_share = set->monster_size < 100 ? (float)set->monster_size / 100.0f : 0;
     g->led = set->predict;
@@ -67,6 +74,13 @@ static void apply_settings(program *p, uint64_t now) {
     sound_volume(set->volume);
     sound_music(set->music);
     anchor_apply(set);
+}
+
+/* writes the highest scores when one of them has changed */
+static void keep_best(program *p) {
+    if (!memcmp(p->best, p->g.best, sizeof p->best)) return;
+    memcpy(p->best, p->g.best, sizeof p->best);
+    if (!best_write(p->best_file, p->best)) vlog("best: %s cannot be written", p->best_file);
 }
 
 /* The card has the camera picture's shape at the screen's height; the test card is small.
@@ -90,12 +104,14 @@ static bool fit_card(program *p, const sighting *v, bool testing, int *w, int *h
 static void play(program *p, const sighting *v, uint64_t now, int w, int h) {
     game *g = &p->g;
     const float k = (float)SCREEN_H / (float)v->fh * (float)v->shrink; /* card px per tracker px */
-    const uint64_t ahead = p->latency_us + (uint64_t)p->set.display_delay * 1000u;
+    const uint64_t delay = anchor_delay((uint64_t)p->set.display_delay * 1000u),
+                   ahead = p->latency_us + delay;
     const snapshot was = report_look(g);
     frame_update(g, &p->follow, v, now, p->last_at ? v->at - p->last_at : 0, ahead, k, w, h);
     report_events(&was, g, w, h);
+    keep_best(p);
 
-    anchor_before_draw(g, now, v->at, ahead, k, w, h);
+    anchor_before_draw(g, now, v->at, ahead, delay, k, w, h);
     game_draw(g, now, p->card.px, w, h);
     const uint64_t drawn = now_us();
     const bool on_plane = anchor_after_draw(g, now);
@@ -127,6 +143,8 @@ static bool one_picture(program *p, const sighting *v) {
     p->t.tracked += v->known;
     p->t.returns += v->returned;
     p->t.folded += v->folded;
+    p->t.rough += v->rough;
+    p->t.fastest = fmaxf(p->t.fastest, hypotf(v->step.tx, v->step.ty) / (float)(v->folded + 1));
 
     int w, h;
     const bool testing = now - p->t.first < p->test_us;
@@ -184,8 +202,15 @@ static void begin(program *p, const char *run) {
     write_status(p->status, "green", "Running", "Aim at an monster to shoot");
     vlog("assets: %d monsters, %d weapons, %d pictures, %d sounds", G_KINDS, G_WEAPONS, PK_IMAGE_N,
          PK_SOUNDS);
-    char music[300]; /* uploaded in the web app (mod.json "data"), else beside the log */
-    snprintf(music, sizeof music, "%s/music.wav", env_or("TG_DATA_DIR", run));
+    /* what stays: the music uploaded in the web app (mod.json "data") and the highest scores */
+    const char *data = env_or("TG_DATA_DIR", run);
+    mkdir(data, 0755);
+    snprintf(p->best_file, sizeof p->best_file, "%s/best.txt", data);
+    best_read(p->best_file, p->best);
+    memcpy(p->g.best, p->best, sizeof p->best);
+    vlog("best: easy %u, normal %u, hard %u", p->best[G_EASY], p->best[G_NORMAL], p->best[G_HARD]);
+    char music[300];
+    snprintf(music, sizeof music, "%s/music.wav", data);
     sound_open(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"),
                env_or("FPV_MUSIC", music));
     const bool threaded = p->set.threads && camera_start_thread();
@@ -239,6 +264,7 @@ int main(void) {
         write_status(p.status, "red", trouble, why);
     }
     anchor_stop();
+    if (*p.best_file && game_note_best(&p.g)) keep_best(&p); /* a round broken off counts too */
     sound_close();
     if (failed) sleep(8); /* long enough to read it on Home */
     overlay_close(&p.card);

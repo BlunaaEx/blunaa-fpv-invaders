@@ -19,10 +19,13 @@
 
 /* counters of the main loop */
 typedef struct {
+    unsigned long shown;                    /* by the display at the last block, 0: unknown */
     uint64_t first, beat;                   /* time of the first picture and of the last block */
     unsigned long frames, tracked, returns; /* since the start: pictures, followed, views recognised */
     /* since the last block */
     unsigned long since;                  /* pictures */
+    unsigned long rough;                  /* pictures followed only by their shift as a whole */
+    float fastest;                        /* the largest shift from one picture to the next, tracker px */
     unsigned long folded;                 /* pictures folded into a newer one */
     uint64_t follow_us, draw_us, send_us; /* time spent */
     uint64_t worst_us;                    /* the longest drawing plus sending */
@@ -33,6 +36,7 @@ typedef struct {
 typedef struct {
     unsigned spawned, kills;
     int weapon, health;
+    unsigned dodged;
     uint64_t took_at, over_at;
 } snapshot;
 snapshot report_look(const game *g);
@@ -42,6 +46,10 @@ void report_events(const snapshot *was, const game *g, int card_w, int card_h);
 /* The block of lines; starts the counters "since the last block" afresh. */
 void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint64_t latency_us,
                   const settings *set);
+
+/* Pictures the display has shown on its UI plane since it was switched on, from its own list
+ * (/proc/display/plane): new ones and repeated ones. false: not to be read. */
+bool report_shown(const char *path, unsigned long *pictures);
 
 /* The goggles' battery temperature from the last such entry of a DJI system log, in tenths of a
  * degree. false: no log or no entry. */

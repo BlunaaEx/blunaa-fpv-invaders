@@ -77,6 +77,7 @@ typedef struct {
     uint32_t *va;
     int state;
     uint32_t seq;
+    uint64_t given; /* when it was handed over */
 } buffer;
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;     /* the plane */
@@ -87,6 +88,7 @@ static bool held, shown;
 static int at_x, at_y, rejected;
 static uint32_t seq;
 static plane_counts_t counts;
+static uint64_t wait_us; /* averaged */
 static char marker_path[300];
 
 static int load(void) {
@@ -179,6 +181,19 @@ static bool arhome_stop(const char *marker) {
 
 /* ---- the plane -------------------------------------------------------------------------------- */
 
+#define WAIT_MAX_US 200000u /* longer: the plane was not shown meanwhile */
+
+/* The display has let go of the picture before this one, so this one is on the screen from now on.
+ * Under pop_mu. */
+static void waited(const buffer *b) {
+    const uint64_t us = now_us() - b->given;
+    if (us > WAIT_MAX_US) return;
+    counts.waits++;
+    counts.wait_us += us;
+    if (us > counts.longest_us) counts.longest_us = us;
+    wait_us = wait_us ? (wait_us * 7 + us) / 8 : us;
+}
+
 /* Frames come back in order, but skipped ones do not come back at all: when one returns,
  * everything queued before it is free too. */
 static int on_pop(void *inst, int8_t plane, void *fb, void *user) {
@@ -195,6 +210,10 @@ static int on_pop(void *inst, int8_t plane, void *fb, void *user) {
                 buf[k].state = FREE;
                 counts.dropped++;
             }
+        const buffer *next = NULL;
+        for (int k = 0; k < BUFS; k++)
+            if (buf[k].state == QUEUED && (!next || (int32_t)(buf[k].seq - next->seq) < 0)) next = &buf[k];
+        if (next) waited(next);
         break;
     }
     pthread_mutex_unlock(&pop_mu);
@@ -312,6 +331,7 @@ bool plane_show(const uint32_t *px, int side, int x, int y) {
             at_y = y;
             pthread_mutex_lock(&pop_mu);
             b->state = QUEUED;
+            b->given = now_us();
             b->seq = seq++;
             pthread_mutex_unlock(&pop_mu);
             int r = blend(true);
@@ -375,7 +395,16 @@ plane_counts_t plane_counts(void) {
     pthread_mutex_lock(&mu);
     pthread_mutex_lock(&pop_mu);
     const plane_counts_t c = counts;
+    counts.waits = 0;
+    counts.wait_us = counts.longest_us = 0;
     pthread_mutex_unlock(&pop_mu);
     pthread_mutex_unlock(&mu);
     return c;
+}
+
+uint64_t plane_wait_us(void) {
+    pthread_mutex_lock(&pop_mu);
+    const uint64_t us = wait_us;
+    pthread_mutex_unlock(&pop_mu);
+    return us;
 }

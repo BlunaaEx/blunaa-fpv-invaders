@@ -13,7 +13,7 @@
 #include "tg_contract.h"
 
 snapshot report_look(const game *g) {
-    return (snapshot){ g->spawned, g->kills, g->weapon, g->health, g->took_at, g->over_at };
+    return (snapshot){ g->spawned, g->kills, g->weapon, g->health, g->dodged, g->took_at, g->over_at };
 }
 
 void report_events(const snapshot *was, const game *g, int card_w, int card_h) {
@@ -34,8 +34,12 @@ void report_events(const snapshot *was, const game *g, int card_w, int card_h) {
     if (g->took_at != was->took_at && g->took_at)
         vlog("pick-up: %s, health %d", g->took_health ? "health" : "ammunition", g->health);
     if (g->health < was->health) vlog("hurt: health %d -> %d", was->health, g->health);
-    if (g->over_at != was->over_at)
-        vlog("%s: kills %u, score %u", g->over_at ? "game over" : "new game", g->kills, g->score);
+    if (g->dodged > was->dodged) vlog("dodged: a bullet, health %d", g->health);
+    if (g->over_at && !was->over_at)
+        vlog("game over: kills %u, score %u, best %u%s", g->kills, g->score, g->best[g->easiest],
+             g->beaten ? " (new)" : "");
+    else if (!g->over_at && was->over_at)
+        vlog("new game: difficulty %d", g->level);
 }
 
 /* memory held by this program, kB */
@@ -75,6 +79,40 @@ bool report_battery(const char *path, int *tenths) {
     return true;
 }
 
+bool report_shown(const char *path, unsigned long *pictures) {
+    static const char NEW[] = "frame cnt:", AGAIN[] = "total repeat:";
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    char line[200];
+    unsigned long fresh = 0, repeated = 0;
+    int found = 0; /* 1: inside the first gfx0, 2 and 3: with its numbers */
+    while (found < 3 && fgets(line, sizeof line, f)) {
+        const char *p;
+        if (strstr(line, "plane ")) {
+            if (found) break; /* the next plane */
+            found = strstr(line, "gfx0") != NULL;
+        } else if (found == 1 && (p = strstr(line, NEW))) {
+            fresh = strtoul(p + sizeof NEW - 1, NULL, 10);
+            found = 2;
+        } else if (found == 2 && (p = strstr(line, AGAIN))) {
+            repeated = strtoul(p + sizeof AGAIN - 1, NULL, 10);
+            found = 3;
+        }
+    }
+    fclose(f);
+    *pictures = fresh + repeated;
+    return found == 3;
+}
+
+/* how many pictures a second the screen shows */
+static void report_screen(tally *t, uint64_t now) {
+    unsigned long shown;
+    if (!report_shown(env_or("FPV_DISPLAY", "/proc/display/plane"), &shown)) return;
+    if (t->shown && shown > t->shown && now > t->beat)
+        vlog("screen: %.1f pictures a second", (double)(shown - t->shown) * 1e6 / (double)(now - t->beat));
+    t->shown = shown;
+}
+
 static void report_machine(void) {
     int tenths;
     if (report_battery(env_or("FPV_BLACKBOX", TG_PATH_BLACKBOX_LOG), &tenths))
@@ -87,8 +125,8 @@ static void report_world(const game *g) {
     int balls = 0, drops = 0;
     for (int i = 0; i < G_BALLS; i++) balls += g->ball[i].used;
     for (int i = 0; i < G_DROPS; i++) drops += g->drop[i].used;
-    vlog("game: weapon %s, health %d, score %u, fireballs %d, pick-ups %d", G_ARMS[g->weapon].name, g->health,
-         g->score, balls, drops);
+    vlog("game: weapon %s, health %d, score %u, fireballs %d, pick-ups %d, difficulty %d",
+         G_ARMS[g->weapon].name, g->health, g->score, balls, drops, g->level);
 }
 
 static void report_sound(void) {
@@ -116,6 +154,8 @@ void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint
          (unsigned long)(latency_us / 1000u), v->places, t->returns);
     vlog("worst frame: draw and send %lu ms; largest monster %d px; pictures folded %lu",
          (unsigned long)(t->worst_us / 1000u), (int)t->biggest, t->folded);
+    vlog("follow: %lu of %lu pictures only by their shift as a whole, fastest %d px a picture (of %d)",
+         t->rough, n, (int)t->fastest, v->shrink ? v->fw / v->shrink : 0);
     vlog("settings: predict %d, display delay %d ms, soft correction %d, coarse large monsters %d",
          set->predict, set->display_delay, set->soft, set->coarse);
     uint64_t part[3];
@@ -126,9 +166,13 @@ void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint
     anchor_report();
     report_world(g);
     report_sound();
+    report_screen(t, now);
     report_machine();
     probe_audio(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"));
-    *t = (tally){
-        .first = t->first, .beat = now, .frames = t->frames, .tracked = t->tracked, .returns = t->returns
-    };
+    *t = (tally){ .first = t->first,
+                  .beat = now,
+                  .frames = t->frames,
+                  .tracked = t->tracked,
+                  .returns = t->returns,
+                  .shown = t->shown };
 }

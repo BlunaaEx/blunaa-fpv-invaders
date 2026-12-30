@@ -40,7 +40,9 @@
 #define G_DROP_US      12000000u /* then a pick-up is gone */
 #define G_COLLECT_US   600000u   /* crosshair this long on a pick-up takes it */
 #define G_ATTACK_US    600000u   /* one attack, start to end; it hits in the middle */
-#define G_EVENTS       8         /* sounds of one step */
+#define G_BULLET_US    450000u /* a gun is aimed this long before it goes off: the time to get out of the way */
+#define G_NOTE_US      900000u /* how long "HEALTH", "AMMO" and "DODGED" are shown */
+#define G_EVENTS       8       /* sounds of one step */
 /* the monsters turn while the drone flies sideways; speeds in card widths per second */
 #define G_TURN_ON        .12f      /* faster than this: show a turned view */
 #define G_TURN_OFF       .05f      /* slower than this: front view again */
@@ -63,6 +65,17 @@ typedef struct {
 extern const g_weapon G_ARMS[G_WEAPONS];
 extern const int G_POOL_FULL[G_POOLS];
 
+/* How hard the monsters make it, the setting "Difficulty". */
+enum { G_EASY, G_NORMAL, G_HARD, G_LEVELS };
+typedef struct {
+    int damage;  /* what a hit costs, in % of normal */
+    float pause; /* time between two attacks, times normal */
+    int heal;    /* health for a kill */
+    float dodge; /* a bullet misses if you moved the picture this far while it was aimed, share of
+                      * the card's height */
+} g_level;
+extern const g_level G_LEVEL[G_LEVELS];
+
 /* One kind of monster. */
 typedef struct {
     const char *name;
@@ -78,6 +91,7 @@ typedef struct {
     float ox, oy, os; /* soft correction: still to be made up, added to x, y, size when shown */
     uint64_t born, hit_at, died, away; /* when it appeared, was last hit, was killed, left the card; 0: not */
     uint64_t attack_at, next_attack;   /* when the running attack began, 0 none; when the next one does */
+    float aim_x, aim_y;                /* where the monster was when it began to attack, px */
     bool struck;                       /* the running attack has done its work */
     bool blown;                        /* killed by an explosion: it bursts into pieces */
     int hp, max_hp, kind;              /* hit points left and full; kind 0..G_KINDS-1 */
@@ -114,6 +128,11 @@ typedef struct {
     int health;                                         /* 0..G_HEALTH */
     uint64_t hurt_at, over_at, took_at; /* last hit taken; game over since; last pick-up; 0: none */
     bool took_health;
+    uint64_t dodged_at;      /* a bullet has just missed, 0: not yet */
+    unsigned dodged;         /* how many did */
+    unsigned best[G_LEVELS]; /* highest scores, kept from round to round and set at the start */
+    int easiest;             /* the easiest level of this round: that is where its score counts */
+    bool beaten;             /* the round that just ended set a new highest score */
     g_ball ball[G_BALLS];
     g_drop drop[G_DROPS];
     uint8_t events[G_EVENTS]; /* PK_S_* that happened in the last step */
@@ -127,6 +146,7 @@ typedef struct {
     motion lead; /* movement expected until the picture is shown, card px */
     bool led;    /* lead is in use */
     bool small_gun;
+    int level;       /* G_EASY.. */
     bool soft;       /* glide into a remembered place instead of jumping there */
     bool coarse;     /* large monsters are drawn from the nearest source pixel */
     bool on_plane;   /* the living monster is shown on a display plane of its own (anchor.h) */
@@ -141,6 +161,10 @@ typedef struct {
 
 /* An empty world with the first weapon. The same seed gives the same game. */
 void game_init(game *g, uint32_t seed);
+
+/* Notes the score of this round if it is the highest yet; true: it is. Done by itself at a game over;
+ * call it when a game is broken off. */
+bool game_note_best(game *g);
 
 /* The camera moved by m (track.h, in tracker px); k: card px per tracker px. Moves the monsters
  * with the picture, so that they seem to stay where they were in the room. */

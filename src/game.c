@@ -45,6 +45,12 @@ const g_kind G_KIND[G_KINDS] = {               /* the order of MONSTERS in tools
 };
 // clang-format on
 
+const g_level G_LEVEL[G_LEVELS] = {
+    [G_EASY] = { .damage = 50, .pause = 1.5f, .heal = 15, .dodge = .07f },
+    [G_NORMAL] = { .damage = 100, .pause = 1, .heal = 10, .dodge = .12f },
+    [G_HARD] = { .damage = 150, .pause = .7f, .heal = 5, .dodge = .2f },
+};
+
 static void event(game *g, int sound) {
     if (g->nevents < G_EVENTS) g->events[g->nevents++] = (uint8_t)sound;
 }
@@ -78,7 +84,10 @@ static void new_round(game *g) {
     memset(g->drop, 0, sizeof g->drop);
     g->health = G_HEALTH;
     g->kills = g->score = g->shots = g->hits = g->spawned = 0;
-    g->hurt_at = g->over_at = g->took_at = g->shot_at = g->unlocked_at = g->next_spawn = 0;
+    g->hurt_at = g->over_at = g->took_at = g->shot_at = g->unlocked_at = g->next_spawn = g->dodged_at = 0;
+    g->dodged = 0;
+    g->easiest = g->level;
+    g->beaten = false;
     g->occupied = false;
     g->target = -1;
     for (int i = 0; i < G_POOLS; i++) g->pool[i] = G_POOL_FULL[i];
@@ -89,7 +98,14 @@ void game_init(game *g, uint32_t seed) {
     memset(g, 0, sizeof *g);
     g->rng = seed ? seed : 1; /* the generator would stay at 0 */
     g->turning = 1;
+    g->level = G_NORMAL;
     new_round(g);
+}
+
+bool game_note_best(game *g) {
+    if (g->score <= g->best[g->easiest]) return false;
+    g->best[g->easiest] = g->score;
+    return true;
 }
 
 /* xorshift: 0 <= result < 1 */
@@ -348,8 +364,9 @@ bool game_ball(const game *g, const g_ball *b, uint64_t now, int card_w, int car
     return true;
 }
 
+/* damage: at normal difficulty */
 static void hurt(game *g, uint64_t now, int damage) {
-    g->health -= damage;
+    g->health -= damage * G_LEVEL[g->level].damage / 100;
     g->hurt_at = now;
     if (g->health > 0) {
         event(g, PK_S_HURT);
@@ -359,6 +376,7 @@ static void hurt(game *g, uint64_t now, int damage) {
     g->over_at = now;
     g->target = -1;
     event(g, PK_S_DEAD);
+    g->beaten = game_note_best(g);
 }
 
 /* The monster comes closer. Its size in every remembered view grows with it: put back into one, it
@@ -366,6 +384,36 @@ static void hurt(game *g, uint64_t now, int damage) {
 static void approach(g_monster *a, float factor) {
     a->size *= factor;
     for (int i = 0; i < T_PLACES; i++) a->home[i].size *= factor;
+}
+
+/* A bullet flies to where you were when the gun was raised: it misses if the picture has moved on far
+ * enough since, by flying or turning. */
+static void shoot_at_you(game *g, uint64_t now, const g_monster *a, int card_h) {
+    event(g, PK_S_GUN);
+    if (hypotf(a->x - a->aim_x, a->y - a->aim_y) <= G_LEVEL[g->level].dodge * (float)card_h) {
+        hurt(g, now, 8);
+        return;
+    }
+    g->dodged++;
+    g->dodged_at = now;
+}
+
+/* A fireball flies to a little beside the crosshair, or the gun would always shoot it down by itself. */
+static void throw_ball(game *g, uint64_t now, const g_monster *a, int card_w, int card_h) {
+    for (int i = 0; i < G_BALLS; i++) {
+        if (g->ball[i].used) continue;
+        const g_monster s = game_seen(g, a, card_w, card_h);
+        const float h = (float)card_h, side = chance(g) < .5f ? -.14f : .14f;
+        g->ball[i] = (g_ball){ .x0 = s.x,
+                               .y0 = s.y,
+                               .x1 = (float)card_w / 2 + side * h,
+                               .y1 = h / 2,
+                               .born = now,
+                               .used = true,
+                               .blue = G_KIND[a->kind].scale >= 1.2f };
+        event(g, PK_S_FIREBALL);
+        return;
+    }
 }
 
 /* A living monster: comes closer if it bites or you hold the saw, and attacks in its own time. */
@@ -381,32 +429,23 @@ static void act(game *g, uint64_t now, g_monster *a, float passed, int card_w, i
         if (k->attack == G_BITE && a->size < .3f * h) return; /* not close enough yet */
         a->attack_at = now;
         a->struck = false;
+        a->aim_x = a->x;
+        a->aim_y = a->y;
         return;
     }
-    if (!a->struck && now - a->attack_at >= G_ATTACK_US / 2) {
+    if (!a->struck && now - a->attack_at >= (k->attack == G_BULLET_SHOT ? G_BULLET_US : G_ATTACK_US / 2)) {
         a->struck = true;
         if (k->attack == G_BITE) {
             event(g, PK_S_BITE);
             hurt(g, now, 15);
-        } else if (k->attack == G_BULLET_SHOT) {
-            event(g, PK_S_GUN);
-            hurt(g, now, 8);
-        } else
-            for (int i = 0; i < G_BALLS; i++)
-                if (!g->ball[i].used) {
-                    const g_monster s = game_seen(g, a, card_w, card_h);
-                    /* a little beside the crosshair, or the gun would always shoot it down by itself */
-                    const float side = chance(g) < .5f ? -.14f : .14f;
-                    g->ball[i] = (g_ball){
-                        s.x, s.y, (float)card_w / 2 + side * h, h / 2, now, true, k->scale >= 1.2f
-                    };
-                    event(g, PK_S_FIREBALL);
-                    break;
-                }
+        } else if (k->attack == G_BULLET_SHOT)
+            shoot_at_you(g, now, a, card_h);
+        else
+            throw_ball(g, now, a, card_w, card_h);
     }
     if (now - a->attack_at >= G_ATTACK_US) {
         a->attack_at = 0;
-        a->next_attack = now + 3000000u + (uint64_t)(chance(g) * 2000000.0f);
+        a->next_attack = now + (uint64_t)((3000000.0f + chance(g) * 2000000.0f) * G_LEVEL[g->level].pause);
     }
 }
 
@@ -546,7 +585,8 @@ static void shoot(game *g, uint64_t now, int at, int card_h) {
     a->blown = arm->damage >= 8 || (g->kills & 1);
     g->kills++;
     g->score += (unsigned)(G_POINTS * G_KIND[a->kind].hp / 3);
-    g->health = g->health + 10 > G_HEALTH ? G_HEALTH : g->health + 10;
+    const int healed = g->health + G_LEVEL[g->level].heal;
+    g->health = healed > G_HEALTH ? G_HEALTH : healed;
     event(g, G_KIND[a->kind].die);
     if (arm->sound == PK_S_ROCKET || arm->sound == PK_S_BFG) event(g, PK_S_BOOM);
     leave_drop(g, now, a, card_h);
@@ -578,6 +618,7 @@ static void reload(game *g, uint64_t now) {
 void game_step(game *g, uint64_t now, int card_w, int card_h) {
     g->nevents = 0;
     const float passed = !g->stepped || now <= g->stepped ? 0 : fminf((float)(now - g->stepped) / 1e6f, .2f);
+    if (!g->score || g->level < g->easiest) g->easiest = g->level;
     settle(g, now); /* before turn_step, which moves g->stepped on */
     turn_step(g, now, (float)card_w);
     if (g->over_at) {

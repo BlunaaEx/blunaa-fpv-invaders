@@ -52,6 +52,19 @@ static void test_battery(void) {
     assert(report_battery("box.log", &t) && t == -55);
 }
 
+static void test_shown(void) {
+    unsigned long n = 7;
+    assert(!report_shown("nothing", &n));
+    file("planes",
+         "VOP 0 - vop_lcdc0:\n\tplane 4 - video:\n\t\t frame cnt: 5, in queue: 0\n\t\t total repeat: 6\n"
+         "\tplane 5 - gfx0:\n\t\t frame cnt: 90, in queue: 0, out queue: 1\n"
+         "\t\t frame total drop: 0, repeat: 4, total repeat: 70937\n\tplane 6 - gfx1:\n\t\t frame cnt: 2\n");
+    assert(report_shown("planes", &n) && n == 90 + 70937);
+    file("planes", "\tplane 5 - gfx0:\n\t\t no input frame\n\tplane 6 - gfx1:\n\t\t frame cnt: 2, \n\t\t "
+                   "total repeat: 3\n");
+    assert(!report_shown("planes", &n));
+}
+
 static void test_events(void) {
     game g;
     game_init(&g, 1);
@@ -78,7 +91,14 @@ static void test_events(void) {
     report_events(&was, &g, 1440, 1080);
     assert(strstr(logged, "kill: SERGEANT, burst, size 200 px, 2000 ms after it appeared"));
     assert(strstr(logged, "weapon: SHOTGUN -> SUPER SHOTGUN (2 of 13), magazine 2"));
-    assert(strstr(logged, "pick-up: ammunition") && strstr(logged, "game over: kills 1, score 100"));
+    assert(strstr(logged, "pick-up: ammunition") &&
+           strstr(logged, "game over: kills 1, score 100, best 0\n"));
+    *logged = 0;
+    was = report_look(&g);
+    g.over_at = 0, g.dodged = 1;
+    report_events(&was, &g, 1440, 1080);
+    assert(strstr(logged, "dodged: a bullet") && strstr(logged, "new game: difficulty 1") &&
+           !strstr(logged, "game over"));
 }
 
 /* the block holds the means and starts the counters afresh; no word in it looks like trouble */
@@ -100,11 +120,15 @@ static void test_block(void) {
                 .biggest = 222 };
     file("box.log", "real_soc:97,temperature:253,\n");
     setenv("FPV_BLACKBOX", "box.log", 1);
+    setenv("FPV_DISPLAY", "planes", 1);
+    file("planes", "plane 5 - gfx0:\n frame cnt: 40, \n total repeat: 1300\n");
+    t.shown = 1000; /* 340 more in 3.4 s */
     *logged = 0;
     report_block(&t, 4400000, &g, &v, 42000, &set);
     assert(strstr(logged, "Frames 300, tracked 280") && strstr(logged, "34 ms per frame"));
     assert(strstr(logged, "track 5 ms, draw 9 ms, send 4 ms; delay 42 ms; views 2"));
     assert(strstr(logged, "worst frame: draw and send 31 ms; largest monster 222 px"));
+    assert(strstr(logged, "screen: 100.0 pictures a second"));
     assert(strstr(logged, "anchor: here") && strstr(logged, "battery 25.3 C"));
     static const char *const MARKED[] = {
         "error", "fail", "refus", "cannot", "warn", "weak", "stale", "retry"
@@ -120,6 +144,7 @@ static void test_block(void) {
 
 int main(void) {
     test_battery();
+    test_shown();
     test_events();
     test_block();
     puts("report: battery, events and the regular lines ok");

@@ -14,6 +14,8 @@
 void vlog(const char *fmt, ...) { (void)fmt; }
 static int ending;
 int stopping(void) { return ending; }
+static uint64_t clock_now = 5000000;
+uint64_t now_us(void) { return clock_now; }
 
 static char enabled[8] = "1", state[16] = "running";
 static int stops, starts, refuse_stop, slow, asked; /* slow: the service needs a while to come up */
@@ -164,6 +166,17 @@ int main(void) {
     assert(!plane_show(px, 256, 0, 0)); /* all with the display */
     pop(NULL, 6, frames[2], NULL);      /* the third comes back: two were skipped */
     assert(plane_counts().dropped == 2 && plane_show(px, 256, 0, 0));
+    /* the time to the screen: from handing a picture over until the one before it comes back */
+    plane_counts();
+    clock_now += 7000;
+    pop(NULL, 6, frames[3], NULL); /* the last one handed over is shown now */
+    plane_counts_t c = plane_counts();
+    assert(c.waits == 1 && c.wait_us == 7000 && c.longest_us == 7000 && plane_wait_us() > 0);
+    assert(plane_counts().waits == 0 && plane_counts().pushed == c.pushed);
+    assert(plane_show(px, 256, 0, 0));
+    clock_now += WAIT_MAX_US + 1; /* the plane was out of sight meanwhile */
+    pop(NULL, 6, frames[4], NULL);
+    assert(plane_counts().waits == 0);
     plane_hide();
     assert(!last_blend.enable && !plane_move(1, 1));
     plane_close();

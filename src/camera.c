@@ -94,6 +94,7 @@ static void look(sighting *s) {
     s->serial = tr.serial;
     s->from = tr.key_to_prev;
     s->returned = tr.returned;
+    s->rough = tr.rough;
     s->places = track_places(&tr);
     if (pictures++ % 16 == 0 && sw && sh) { /* for the log only, so not every time */
         unsigned long sum = 0;

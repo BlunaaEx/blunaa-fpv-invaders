@@ -56,6 +56,8 @@ void plane_close(void) {
     visible = 0;
     closes++;
 }
+static uint64_t wait_;
+uint64_t plane_wait_us(void) { return wait_; }
 void plane_restore(const char *m) {}
 plane_counts_t plane_counts(void) { return (plane_counts_t){ 0 }; }
 
@@ -81,7 +83,7 @@ static void one(game *g, float x, float y) {
 
 /* one picture, as main.c does it; true: the monster is on the plane */
 static bool draw(game *g, uint32_t *card, uint64_t at) {
-    anchor_before_draw(g, clock_us, at, 100000, 6, W, H);
+    anchor_before_draw(g, clock_us, at, 100000, 10000, 6, W, H);
     game_draw(g, clock_us, card, W, H);
     return anchor_after_draw(g, clock_us);
 }
@@ -164,10 +166,34 @@ int main(void) {
     assert(moves == m0 + 1 && px_x == before - 30);
     anchor_report();
 
+    /* the measured delay is used with the plane and its switch on, else the setting */
+    assert(anchor_delay(12000) == 12000);
+    wait_ = 9000, set.measured_delay = 1;
+    anchor_apply(&set);
+    assert(anchor_delay(12000) == 14000);
+    set.measured_delay = 0;
+    anchor_apply(&set);
+    assert(anchor_delay(12000) == 12000);
+
+    /* The look-ahead covers the time up to the screen. A picture from 40 ms ago that shows no movement,
+     * 10 ms delay: 50 of the 100 ms are left, so half of the look-ahead of 80 px is taken back. */
+    g.led = true, g.lead = (motion){ 1, 0, 80, 0 };
+    newer_at = 0;
+    assert(draw(&g, card, clock_us));
+    const int led = px_x;
+    newer = motion_still(), newer_at = clock_us + 1;
+    clock_us += 40001;
+    on_picture();
+    assert(px_x == led - 40);
+    g.led = false;
+    newer_at = 0;
+    assert(draw(&g, card, clock_us));
+    const int m1 = moves;
+
     /* hidden: nothing follows any more */
     anchor_hide();
     on_picture();
-    assert(moves == m0 + 1);
+    assert(moves == m1);
 
     /* the video was lost and is back: the same picture as before is shown again, not just moved */
     newer_at = 0;
