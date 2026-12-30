@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* See frame.h. */
 #include "frame.h"
+#include "record.h"
 #include "sound.h"
+
+/* to the headphones and into the recording */
+static void play(int which, uint64_t now) {
+    sound_play(which);
+    record_play(which, now);
+}
 
 void frame_update(game *g, follower *f, const sighting *v, uint64_t now, uint64_t dt_us, uint64_t latency_us,
                   float k, int w, int h) {
@@ -28,11 +35,11 @@ void frame_update(game *g, follower *f, const sighting *v, uint64_t now, uint64_
         f->pre.steady = false;
 
     game_step(g, now, w, h);
-    for (int i = 0; i < g->nevents; i++) sound_play(g->events[i]);
+    for (int i = 0; i < g->nevents; i++) play(g->events[i], now);
     /* a saw that is not cutting idles */
     if (G_ARMS[g->weapon].melee && !g->over_at && now - f->idle_at >= 400000u &&
         now - g->shot_at >= 400000u) {
-        sound_play(PK_S_SAW_IDLE);
+        play(PK_S_SAW_IDLE, now);
         f->idle_at = now;
     }
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* Host test: the card search, the music file, mixing, and the PCM calls against a stand-in device. */
+/* Host test: the card search, the volume and the PCM calls against a stand-in device. */
 #include <assert.h>
 #include <errno.h>
 #include <stdarg.h>
@@ -9,6 +9,7 @@
 static int fake_ioctl(int fd, unsigned long req, void *arg);
 #define SND_IOCTL(fd, req, arg) fake_ioctl(fd, req, (void *)(uintptr_t)(arg))
 #include "sound.c"
+#include "wav.h"
 
 static int only_rate, refuse, no_short, configured, prepared, drained, written, gap, unplug, loud;
 static char logged[4000];
@@ -60,124 +61,36 @@ static int fake_ioctl(int fd, unsigned long req, void *arg) {
     return 0;
 }
 
-static void put(const char *path, const void *data, size_t n) {
-    FILE *f = fopen(path, "wb");
-    assert(f);
-    assert(fwrite(data, 1, n, f) == n);
-    fclose(f);
-}
 static void text(const char *path, const char *t) { put(path, t, strlen(t)); }
-
-/* what the player thread does for one period */
-static void mix(int16_t *out, int n, int rate, int channels) {
-    static int32_t sum[PERIOD * 2];
-    memset(sum, 0, sizeof sum);
-    mix_effects(sum, n, rate);
-    mix_music(sum, n, rate);
-    limit(sum, out, n, channels);
-}
 
 static void wait_for(int *v, int at_least) {
     for (int i = 0; i < 3000 && get(v) < at_least; i++) usleep(2000);
     assert(get(v) >= at_least);
 }
 
-/* a WAV file of `n` sample pairs, all of value v, with a chunk of odd length before the data */
-static void wav(const char *path, int kind, int channels, int bits, int rate, int n, int16_t v) {
-    static uint8_t b[60000];
-    const int bytes = n * channels * 2;
-    size_t at = 0;
-#define W16(x) (b[at++] = (uint8_t)(x), b[at++] = (uint8_t)((x) >> 8))
-#define W32(x) (W16((x) & 0xFFFF), W16((uint32_t)(x) >> 16))
-#define TAG(t) (memcpy(b + at, t, 4), at += 4)
-    TAG("RIFF");
-    W32(36 + 12 + bytes);
-    TAG("WAVE");
-    TAG("LIST");
-    W32(3);
-    b[at++] = 1;
-    b[at++] = 2;
-    b[at++] = 3;
-    b[at++] = 0;
-    TAG("fmt ");
-    W32(16);
-    W16(kind);
-    W16(channels);
-    W32(rate);
-    W32(rate * channels * 2);
-    W16(channels * 2);
-    W16(bits);
-    TAG("data");
-    W32(bytes);
-    for (int i = 0; i < n * channels; i++) W16(v);
-    put(path, b, at);
-}
-
-static void test_music(void) {
-    assert(music_open(NULL) == 0 && music_open("nothing.wav") == 0);
-    text("bad.wav", "this is no sound at all");
-    assert(music_open("bad.wav") == -1 && !music.f);
-    wav("bad.wav", 3, 2, 16, 44100, 10, 1);
-    assert(music_open("bad.wav") == -1);
-    wav("bad.wav", 1, 6, 16, 44100, 10, 1);
-    assert(music_open("bad.wav") == -1);
-    wav("m.wav", 1, 1, 16, 24000, 100, 16000);
-    assert(music_open("m.wav") == 1 && music.rate == 24000 && music.channels == 1 && music.len == 200);
-    /* mixed at twice the rate, over and over */
-    static int16_t out[PERIOD * 2];
-    memset(voices, 0, sizeof voices);
-    stats.loops = 0;
-    sound_volume(2);
-    assert(audible());
-    mix(out, PERIOD, 48000, 2);
-    assert(out[2] == 16000 * 4000 / 32768 && out[3] == out[2] && out[2 * PERIOD - 1] == out[2] &&
-           stats.loops >= 4);
-    sound_music(false);
-    assert(!audible());
-    mix(out, PERIOD, 48000, 2);
-    assert(out[2] == 0 && out[3] == 0);
-    sound_music(true);
-    music_close();
-}
-
-static void test_mix(void) {
-    static int16_t out[PERIOD * 2], half[PERIOD * 2];
-    memset(voices, 0, sizeof voices);
-    music_close();
+static void test_volume(void) {
+    static int32_t sum[PERIOD * 2];
+    memset(&effects, 0, sizeof effects);
     stats = (sound_stats){ .card = -1 };
     assert(!audible());
-    for (int step = 1; step <= 3; step++) {
-        sound_volume(step);
-        memset(voices, 0, sizeof voices);
-        start(PK_S_SHOTGUN);
-        assert(audible());
-        mix(out, PERIOD, 48000, 1);
-        int top = 0;
-        for (int i = 0; i < PERIOD; i++) top = abs(out[i]) > top ? abs(out[i]) : top;
-        assert(top > 0 && top <= 128 * (step == 1 ? 20 : step == 2 ? 40 : 80));
-        if (step == 1) memcpy(half, out, sizeof out);
-        if (step == 2)
-            for (int i = 0; i < PERIOD; i++) assert(out[i] == 2 * half[i]);
-    }
-    /* a voice ends with its clip */
+    wav("m.wav", 1, 1, 16, 24000, 100, 16000);
+    assert((stats.music = music_open(&music, "m.wav")) == 1);
     sound_volume(2);
-    for (int i = 0; i < 200; i++) mix(out, PERIOD, 48000, 2);
-    assert(!audible() && out[0] == 0);
-    /* more sounds than voices: the oldest makes way; loud ones together stay within the limit */
-    for (int i = 0; i < SOUND_VOICES + 2; i++) start(i < 2 ? PK_S_ITEM : PK_S_BOOM);
-    assert(stats.stolen == 2 && stats.played == 3 + SOUND_VOICES + 2);
-    for (int i = 0; i < SOUND_VOICES; i++) assert(voices[i].sound == PK_S_BOOM);
-    sound_volume(3);
-    for (int k = 0; k < 20; k++) {
-        mix(out, PERIOD, 48000, 2);
-        for (int i = 0; i < 2 * PERIOD; i++) assert(abs(out[i]) <= LIMIT);
-    }
+    assert(audible());
+    add_music(sum, PERIOD, 48000);
+    assert(sum[2] == 16000 * 4000 / 32768 && stats.loops >= 4 && stats.music_at > 0 && stats.music_at <= 200);
+    memset(sum, 0, sizeof sum);
+    sound_music(false);
+    assert(!audible());
+    add_music(sum, PERIOD, 48000);
+    assert(sum[2] == 0);
+    effects_start(&effects, PK_S_BOOM);
+    assert(audible());
     sound_volume(0);
     assert(!audible());
     sound_volume(2);
-    /* every clip is inside the samples and short */
-    for (int i = 0; i < PK_SOUNDS; i++)
-        assert(PK_CLIPS[i].rate >= 8000 && PK_CLIPS[i].len > 0 && PK_CLIPS[i].len <= PK_CLIPS[i].rate * 2);
+    sound_music(true);
+    music_close(&music);
 }
 
 int main(void) {
@@ -187,8 +100,7 @@ int main(void) {
     text("cards", " 0 [Board          ]: E3T - Board\n                      Board\n 1 [Device         ]: "
                   "USB-Audio - USB Audio Device\n");
     assert(usb_card("cards") == 1);
-    test_music();
-    test_mix();
+    test_volume();
 
     /* the card: the short buffer first, then whatever it takes */
     put("pcmC1D0p", "", 0);
@@ -261,6 +173,6 @@ int main(void) {
     sound_music(true);
     wait_for(&written, get(&written) + 3);
     sound_close();
-    puts("sound: card search, music file, mixing, PCM calls and thread ok");
+    puts("sound: card search, volume, PCM calls and thread ok");
     return 0;
 }

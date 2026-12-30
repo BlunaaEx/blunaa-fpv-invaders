@@ -8,8 +8,8 @@
  *
  * Environment: TG_RUN_DIR (own files), TG_RUN_ROOT (tinkerglass run directory), TG_CONFIG_FILE
  * (settings), TG_DATA_DIR (music.wav; TG_RUN_DIR without it). For tests: FPV_TESTCARD_MS,
- * FPV_SND_CARDS, FPV_SND_DIR, FPV_MUSIC (another music file), FPV_BLACKBOX (DJI's system log),
- * FPV_DISPLAY (the display's list of planes).
+ * FPV_SND_CARDS, FPV_SND_DIR, FPV_MUSIC (another music file), FPV_SDCARD (where the SD card is),
+ * FPV_BLACKBOX (DJI's system log), FPV_DISPLAY (the display's list of planes).
  */
 #include <math.h>
 #include <stdio.h>
@@ -27,6 +27,7 @@
 #include "game.h"
 #include "host.h"
 #include "overlay.h"
+#include "record.h"
 #include "render.h"
 #include "report.h"
 #include "settings.h"
@@ -73,6 +74,8 @@ static void apply_settings(program *p, uint64_t now) {
     g->coarse = set->coarse;
     sound_volume(set->volume);
     sound_music(set->music);
+    record_music(set->music);
+    record_when(set->record);
     anchor_apply(set);
 }
 
@@ -106,6 +109,7 @@ static void play(program *p, const sighting *v, uint64_t now, int w, int h) {
     const float k = (float)SCREEN_H / (float)v->fh * (float)v->shrink; /* card px per tracker px */
     const uint64_t delay = anchor_delay((uint64_t)p->set.display_delay * 1000u),
                    ahead = p->latency_us + delay;
+    if (record_mark(now)) g->marked_at = now; /* a sound file begins with this picture */
     const snapshot was = report_look(g);
     frame_update(g, &p->follow, v, now, p->last_at ? v->at - p->last_at : 0, ahead, k, w, h);
     report_events(&was, g, w, h);
@@ -211,8 +215,9 @@ static void begin(program *p, const char *run) {
     vlog("best: easy %u, normal %u, hard %u", p->best[G_EASY], p->best[G_NORMAL], p->best[G_HARD]);
     char music[300];
     snprintf(music, sizeof music, "%s/music.wav", data);
-    sound_open(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"),
-               env_or("FPV_MUSIC", music));
+    const char *music_file = env_or("FPV_MUSIC", music);
+    sound_open(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"), music_file);
+    record_open(env_or("FPV_SDCARD", "/mnt/media_rw/sdcard0"), music_file);
     const bool threaded = p->set.threads && camera_start_thread();
     vlog("switches: predict %d, memory %d, threads %d, late %d, plane %d, small gun %d, lens %d %%",
          p->set.predict, p->set.memory, threaded, p->set.late, p->set.plane, p->set.small_gun, p->set.lens);
@@ -270,5 +275,6 @@ int main(void) {
     overlay_close(&p.card);
     drone_close();
     unlink(p.status);
+    record_close(); /* last: the SD card may be slow, and the file on it is good so far anyway */
     return failed && !stopping() ? 1 : 0;
 }

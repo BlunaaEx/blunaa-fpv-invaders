@@ -9,6 +9,7 @@
 #include "bridge.h"
 #include "host.h"
 #include "render.h"
+#include "record.h"
 #include "sound.h"
 #include "tg_contract.h"
 
@@ -137,6 +138,16 @@ static void report_sound(void) {
          s.errors, s.music, s.loops);
 }
 
+/* what the recorder sees of the card, so that a video without a sound file can be explained */
+static void report_recording(void) {
+    const record_state s = record_report();
+    static const char *const WHEN[] = { "off", "with the DVR", "whole game" };
+    vlog("recording: %s, SD card %d; newest video %s, %lld kB, growing %d; sound files %u, now %s, %.0f s, "
+         "sounds left out %u",
+         WHEN[s.when], s.card, *s.video ? s.video : "none", (long long)(s.video_size / 1024), s.filming,
+         s.files, *s.file ? s.file : "none", (double)s.seconds, s.dropped);
+}
+
 /* per picture, in units of `unit` us */
 static unsigned long mean(uint64_t us, unsigned long pictures, unsigned long unit) {
     return pictures ? (unsigned long)(us / (pictures * unit)) : 0;
@@ -166,6 +177,7 @@ void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint
     anchor_report();
     report_world(g);
     report_sound();
+    report_recording();
     report_screen(t, now);
     report_machine();
     probe_audio(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"));

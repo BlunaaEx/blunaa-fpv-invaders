@@ -1,8 +1,8 @@
-# Blunaa - FPV Invaders 3.2.0 (alpha)
+# Blunaa - FPV Invaders 3.2.1 (alpha)
 
 AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod: monsters appear in the drone's live picture and stay where they are while you fly.
 
-**State:** versions up to 3.0.0 ran on goggles; **3.1.0 and 3.2.0 are not tested on goggles yet.** What changed: `CHANGELOG.md`. Mod and documents carry the same version.
+**State:** versions up to 3.0.0 ran on goggles; **3.1.0 to 3.2.1 are not tested on goggles yet.** What changed: `CHANGELOG.md`. Mod and documents carry the same version.
 
 | You want to | Look at |
 |---|---|
@@ -28,10 +28,25 @@ The workflow builds tinkerglass 0.4.0 with this mod and publishes its web app wi
 - A killed monster leaves ammunition or health: hold the crosshair on it, or fly up to it.
 - A weapon without any ammunition left makes way for the next one.
 - Setting "Difficulty" (Easy, Normal, Hard): what a hit costs, how often monsters attack, how far you have to move to dodge a bullet, how much health a kill gives. Each has its own best score, shown at game over and kept on the goggles.
-- Settings (tinkerglass → Mods → the mod): Difficulty, Predict movement, Display delay, Measure display delay, Late correction, Own display plane, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Music, Small gun, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
+- Settings (tinkerglass → Mods → the mod): Difficulty, Predict movement, Display delay, Measure display delay, Late correction, Own display plane, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Music, Record game sound, Small gun, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
 - **Sound** needs a USB-C sound adapter (without one the game is silent). Turn the volume down before putting headphones on.
 - **Music:** upload a WAV file (16 bit, mono or stereo, up to 40 MB) on the mod's page under "Music file", then switch the game on. No music is part of this repository. For a mono file: `ffmpeg -i song.mp3 -ac 1 -ar 22050 -c:a pcm_s16le music.wav`.
 - **Download report** in the app (before restarting the goggles) includes the game's log: every monster, kill, weapon change and hit, drawing times, sound card, memory and battery temperature.
+
+## A video with sound
+DJI's recorder films what the goggles show, but without sound. While it records, the mod keeps the game's sound (effects and music) as a WAV file on the same SD card: `FPV_INVADERS/DJI_0012.wav` belongs to `DJI_0012.MOV`. About 6 MB a minute, stereo music twice as much. It needs no sound adapter and does not depend on the volume.
+
+1. SD card in the goggles, setting "Record game sound" on "With the DVR" (the start value). Start the game, then the recording.
+2. A **white square** at the top right and "SOUND REC" show that the sound file begins. Note the time of the square in the video, for example 1.2 s.
+3. Join both on a computer with [ffmpeg](https://ffmpeg.org); the picture is not changed:
+
+       ffmpeg -i DJI_0012.MOV -itsoffset 1.2 -i DJI_0012.wav -map 0:v -map 1:a -c:v copy -c:a aac -shortest DJI_0012_sound.mov
+
+   In a video editor: put the beep at the start of the sound file under the first picture with the square.
+
+- No square? Then the mod has not noticed the recording. Set "Whole game", start the recording first and the game after it; the file is then called `GAME.wav`.
+- Files are never overwritten (`DJI_0012_2.wav`). The sound stops when less than 100 MB are free on the card.
+- **Not tried on goggles yet**, neither whether the recording is noticed there nor whether sound and picture stay together in long videos.
 
 ## Own display plane: what to know
 - The living monster is shown on the display plane GFX1 instead of the overlay card. That is faster, and with "Late correction" it follows each camera picture.

@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * Sound on a USB sound card (headphones on the goggles' USB-C): effects from pack_data.c mixed
- * with music from a file of your own on the goggles. Silent without a card.
+ * (mixer.h) with music from a file of your own on the goggles. Silent without a card.
  */
 #ifndef FPV_INVADERS_SOUND_H
 #define FPV_INVADERS_SOUND_H
 #include <stdbool.h>
+#include <stdint.h>
 #include "pack.h"
-
-#define SOUND_VOICES 8 /* effects at once; one more takes the oldest one's place */
 
 /* what happened so far, for the log */
 typedef struct {
@@ -16,6 +15,7 @@ typedef struct {
     int card, rate, channels; /* card -1: none opened yet */
     int music;                /* 0 no file, 1 playing or ready, -1 a file that cannot be used */
     unsigned loops;           /* times the music started again */
+    uint32_t music_at;        /* how far the music is, in bytes of its samples */
 } sound_stats;
 
 /* starts the player thread; cards: /proc/asound/cards, dir: /dev/snd,

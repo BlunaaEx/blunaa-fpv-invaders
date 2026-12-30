@@ -34,9 +34,11 @@ uint64_t now_us(void) { return clock_us(); }
 void vlog(const char *fmt, ...) {
     va_list a;
     va_start(a, fmt);
+    flockfile(stderr); /* several threads log: whole lines */
     vfprintf(stderr, fmt, a);
-    va_end(a);
     fputc('\n', stderr);
+    funlockfile(stderr);
+    va_end(a);
 }
 
 const char *env_or(const char *name, const char *fallback) {

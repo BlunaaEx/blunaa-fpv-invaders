@@ -17,6 +17,7 @@ typedef struct {
     int small_gun;      /* 0, 1 */
     int coarse;         /* 0, 1: large monsters take the nearest source pixel */
     int music;          /* 0, 1: play music.wav */
+    int record;         /* RECORD_* (record.h): when the sound is kept as a file */
     int difficulty;     /* 0 easy, 1 normal, 2 hard */
     int volume;         /* 0 off .. 3 high */
     int turning;        /* 1 toward the flight, -1 away from it, 0 off */

@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include "frame.h"
+#include "record.h"
 #include "sound.h"
 
 #define W 1440
@@ -13,6 +14,14 @@ static int played[32], plays;
 void sound_play(int which) {
     assert(plays < 32);
     played[plays++] = which;
+}
+/* the recording gets the same sounds, with the time of the picture they belong to */
+static uint64_t recorded_at;
+static int recorded;
+void record_play(int which, uint64_t now) {
+    assert(plays && played[plays - 1] == which);
+    recorded_at = now;
+    recorded++;
 }
 
 static sighting still(void) {
@@ -118,10 +127,11 @@ static void test_sounds(void) {
     int idle = 0;
     for (int i = 0; i < 61; i++, now += 33000) {
         frame_update(&g, &f, &v, now, 33000, 0, 6, W, H);
+        assert(!plays || recorded_at == now);
         for (int k = 0; k < plays; k++) idle += played[k] == PK_S_SAW_IDLE;
         plays = 0;
     }
-    assert(idle >= 4 && idle <= 6);
+    assert(idle >= 4 && idle <= 6 && recorded > idle);
 }
 
 int main(void) {
