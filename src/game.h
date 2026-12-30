@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * The game world: the monsters, the weapons and the rules. No drawing and no device calls, so it
+ * The game world: the monsters, the weapons, health, pick-ups and the rules. No drawing and no device calls, so it
  * runs unchanged in the host tests. Drawing is in render.h.
  *
  * Coordinates: everything here is in "card pixels", the pixels of the overlay picture, origin top
@@ -13,6 +13,7 @@
 #define FPV_INVADERS_GAME_H
 #include <stdbool.h>
 #include <stdint.h>
+#include "pack.h"
 #include "track.h"
 #include "views.h"
 
@@ -21,22 +22,25 @@
 #define G_PAUSE_MIN_US 3000000u      /* after one is gone, this long to the next, */
 #define G_PAUSE_MAX_US 6000000u      /* ... up to this long */
 #define G_NEVER UINT64_MAX           /* next_spawn: none will come (tests) */
-#define G_HP 3                       /* hit points of a normal monster */
-#define G_MAG 8                      /* shots per magazine of the first weapon */
 #define G_GROW_US 400000u            /* a new alien grows this long and cannot be hit */
 #define G_AIM_US 250000u             /* crosshair this long on an alien before the first shot */
-#define G_SHOT_US 300000u            /* between two shots of the first weapon */
-#define G_RELOAD_US 1500000u         /* reload time of the first two weapons */
-#define G_BURST_US 500000u           /* how long a killed monster's burst is shown */
+#define G_DEATH_US 900000u           /* how long a killed monster bursts or burns */
 #define G_SPAWN_US 2000000u          /* the first one comes after half of this */
 #define G_AWAY_US 8000000u           /* out of sight this long: a new one may come in its place */
 #define G_FORGET_US 60000000u        /* out of sight this long: gone */
-#define G_POINTS 100                 /* per normal alien; heavier ones count 3 and 6 times */
-#define G_WEAPONS 3
-#define G_KINDS 5                    /* 0..2 normal, 3 brute, 4 overlord */
-#define G_BRUTE_HP 6
-#define G_LORD_HP 12
-#define G_BANNER_US 2500000u         /* how long "NEW WEAPON" is shown */
+#define G_POINTS 100                 /* per monster of 3 hit points; stronger ones count more */
+#define G_KINDS PK_KINDS             /* easy to hard, they come in this order */
+#define G_WEAPONS PK_GUNS            /* after each kill the next one */
+#define G_BANNER_US 2000000u         /* how long a new weapon's name is shown */
+#define G_HEALTH 100
+#define G_OVER_US 4000000u           /* "GAME OVER", then a new game */
+#define G_BALLS 3                    /* fireballs in the air at once */
+#define G_BALL_US 2000000u           /* from the monster to you */
+#define G_DROPS 3                    /* pick-ups lying about */
+#define G_DROP_US 12000000u          /* then a pick-up is gone */
+#define G_COLLECT_US 600000u         /* crosshair this long on a pick-up takes it */
+#define G_ATTACK_US 600000u          /* one attack, start to end; it hits in the middle */
+#define G_EVENTS 8                   /* sounds of one step */
 /* the monsters turn while the drone flies sideways; speeds in card widths per second */
 #define G_TURN_ON .12f               /* faster than this: show a turned view */
 #define G_TURN_OFF .05f              /* slower than this: front view again */
@@ -46,25 +50,53 @@
 #define TAG_PLANE 4u                 /* the monster is on its own plane */
 #define G_SETTLE_HALF_US 80000.0f    /* soft correction: after this long half of a jump is made up */
 
-/* One weapon. The game starts with G_ARMS[0]; the others come with kills. */
+enum { G_SHELLS, G_BULLETS, G_ROCKETS, G_CELLS, G_POOLS };   /* what the guns use up */
+enum { G_BALL, G_BULLET_SHOT, G_BITE };                      /* how a monster attacks */
+
+/* One weapon, in the order they are handed out. */
 typedef struct {
     const char *name;                /* as shown in the HUD */
-    int damage, mag;                 /* hit points per shot; shots per magazine */
-    unsigned from_kills;             /* unlocked after this many kills */
+    int damage, mag;                 /* hit points per shot; shots per magazine, 0: needs none */
+    int pool, cost;                  /* G_SHELLS..; taken from the pool per shot */
     uint64_t shot_us, reload_us;     /* between two shots; for a reload */
-    uint32_t colour;                 /* HUD and muzzle flash, 0xAARRGGBB */
+    uint32_t colour;                 /* HUD and muzzle glow, 0xAARRGGBB */
+    int sound;                       /* PK_S_* of a shot */
+    bool melee;                      /* only hurts what is close */
 } g_weapon;
 extern const g_weapon G_ARMS[G_WEAPONS];
+extern const int G_POOL_FULL[G_POOLS];
+
+/* One kind of monster. */
+typedef struct {
+    const char *name;
+    int hp, attack;                  /* G_BALL.. */
+    float scale;                     /* size compared with a zombie */
+    int see, die;                    /* PK_S_* */
+} g_kind;
+extern const g_kind G_KIND[G_KINDS];
 
 /* One monster slot. */
 typedef struct {
     float x, y, size;                /* centre and width on the card, px */
     float ox, oy, os;                /* soft correction: still to be made up, added to x, y, size when shown */
     uint64_t born, hit_at, died, away; /* when it appeared, was last hit, was killed, left the card; 0: not */
+    uint64_t attack_at, next_attack; /* when the running attack began, 0 none; when the next one does */
+    bool struck;                     /* the running attack has done its work */
+    bool blown;                      /* killed by an explosion: it bursts into pieces */
     int hp, max_hp, kind;            /* hit points left and full; kind 0..G_KINDS-1 */
-    bool used;                       /* the slot holds a monster (living or bursting) */
+    bool used;                       /* the slot holds a monster (living or dying) */
     struct { unsigned serial; float x, y, size; } home[T_PLACES];   /* where it was in each remembered view */
 } g_alien;
+
+/* A fireball: from where it was thrown to where you were then, both moving with the picture. */
+typedef struct { float x0, y0, x1, y1; uint64_t born; bool used, blue; } g_ball;
+/* Something to collect. */
+typedef struct {
+    float x, y, size, first;         /* place, width now and when it appeared, px */
+    uint64_t born, aimed;            /* aimed: crosshair on it since, 0 not */
+    bool used, health;
+    int pool;                        /* G_SHELLS.. when it is ammunition */
+} g_drop;
 
 /* The whole game. Set from outside: tracking and the fields under "settings and inputs". */
 typedef struct {
@@ -72,7 +104,15 @@ typedef struct {
     int target;                      /* alien under the crosshair, -1 none */
     uint64_t aim_since, shot_at, reload_at, next_spawn; /* reload_at 0: not reloading */
     int ammo, weapon;                /* shots left in the magazine; index into G_ARMS */
-    uint64_t unlocked_at;            /* when the last new weapon came, 0: none yet */
+    uint64_t unlocked_at;            /* when the weapon last changed, 0: not yet */
+    int pool[G_POOLS];               /* ammunition beside the magazine */
+    int health;                      /* 0..G_HEALTH */
+    uint64_t hurt_at, over_at, took_at; /* last hit taken; game over since; last pick-up; 0: none */
+    bool took_health;
+    g_ball ball[G_BALLS];
+    g_drop drop[G_DROPS];
+    uint8_t events[G_EVENTS];        /* PK_S_* that happened in the last step */
+    int nevents;
     unsigned kills, score, shots, hits, spawned;
     uint32_t rng;                    /* state of the random numbers */
     bool tracking;                   /* the tracker knows how the picture moved (HUD: TRACK/LOST) */
@@ -118,6 +158,9 @@ g_alien game_seen(const game *g, const g_alien *a, int card_w, int card_h);
 void game_late(const game *g, const g_alien *a, motion newer, float remain, int card_w, int card_h,
                float *dx, float *dy);
 
-/* One step of the rules at time `now`: turn, forget, spawn, reload, aim and shoot. */
+/* Where a fireball is at `now` and how wide, px; false: not in the air. */
+bool game_ball(const g_ball *b, uint64_t now, int card_h, float *x, float *y, float *size);
+
+/* One step of the rules at time `now`: turn, forget, spawn, attacks, pick-ups, reload, aim and shoot. */
 void game_step(game *g, uint64_t now, int card_w, int card_h);
 #endif

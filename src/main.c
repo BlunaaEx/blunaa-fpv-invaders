@@ -7,7 +7,8 @@
  * five seconds and the shut-down. Map of the parts: docs/ARCHITECTURE.md.
  *
  * Environment: TG_RUN_DIR (own files), TG_RUN_ROOT (tinkerglass run directory), TG_CONFIG_FILE
- * (settings). For tests: FPV_TESTCARD_MS, FPV_SND_CARDS, FPV_SND_DIR.
+ * (settings), TG_DATA_DIR (music.wav; TG_RUN_DIR without it). For tests: FPV_TESTCARD_MS,
+ * FPV_SND_CARDS, FPV_SND_DIR, FPV_MUSIC (another music file).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +16,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "art.h"
 #include "bridge.h"
 #include "camera.h"
 #include "card_write.h"
@@ -46,9 +48,62 @@ static void apply_settings(const settings *set, game *g) {
     g->soft = set->soft;
     g->coarse = set->coarse;
     sound_volume(set->volume);
+    sound_music(set->music);
 #ifdef FPV_LAB
     lab_apply(set, g);
 #endif
+}
+
+/* what the game had before a step, to tell the log what happened in it */
+typedef struct { unsigned spawned, kills, shots; int weapon, health; uint64_t took_at, over_at; } before;
+
+static before look(const game *g) {
+    return (before){ g->spawned, g->kills, g->shots, g->weapon, g->health, g->took_at, g->over_at };
+}
+
+/* one line per event: everything needed to judge the pictures and the rules afterwards */
+static void tell(const before *b, const game *g, int w, int h) {
+    if (g->spawned > b->spawned)
+        for (int i = 0; i < G_ALIENS; i++)
+            if (g->a[i].used && !g->a[i].died && g->a[i].born == g->stepped) {
+                const g_kind *k = &G_KIND[g->a[i].kind];
+                vlog("spawn: %s (%d), size %d px on a %dx%d card, hp %d, weapon %s", k->name, g->a[i].kind,
+                     (int)g->a[i].size, w, h, g->a[i].hp, G_ARMS[g->weapon].name);
+            }
+    if (g->kills > b->kills)
+        for (int i = 0; i < G_ALIENS; i++)
+            if (g->a[i].used && g->a[i].died == g->stepped)
+                vlog("kill: %s, %s, size %d px, %u ms after it appeared, shots so far %u", G_KIND[g->a[i].kind].name,
+                     g->a[i].blown ? "burst" : "burnt", (int)g->a[i].size,
+                     (unsigned)((g->a[i].died - g->a[i].born) / 1000u), g->shots);
+    if (g->weapon != b->weapon)
+        vlog("weapon: %s -> %s (%d of %d), magazine %d", G_ARMS[b->weapon].name, G_ARMS[g->weapon].name, g->weapon + 1,
+             G_WEAPONS, g->ammo);
+    if (g->took_at != b->took_at && g->took_at)
+        vlog("pick-up: %s, health %d", g->took_health ? "health" : "ammunition", g->health);
+    if (g->health < b->health) vlog("hurt: health %d -> %d", b->health, g->health);
+    if (g->over_at != b->over_at) vlog("%s: kills %u, score %u", g->over_at ? "game over" : "new game", g->kills, g->score);
+}
+
+/* memory held and the warmest sensor, as far as the system tells */
+static void report_machine(void) {
+    unsigned long rss = 0;
+    char line[128];
+    FILE *f = fopen("/proc/self/status", "r");
+    while (f && fgets(line, sizeof line, f))
+        if (sscanf(line, "VmRSS: %lu", &rss) == 1) break;
+    if (f) fclose(f);
+    long warmest = 0;
+    int sensors = 0;
+    for (int i = 0; i < 24; i++) {
+        char path[80];
+        long t = 0;
+        snprintf(path, sizeof path, "/sys/class/thermal/thermal_zone%d/temp", i);
+        if (!(f = fopen(path, "r"))) continue;
+        if (fscanf(f, "%ld", &t) == 1) sensors++, warmest = t > warmest ? t : warmest;
+        fclose(f);
+    }
+    vlog("machine: memory %lu kB, warmest sensor %ld (of %d, as the kernel counts)", rss, warmest, sensors);
 }
 
 /* counters for the report */
@@ -77,6 +132,20 @@ static void report(tally *t, uint64_t now, const game *g, const sighting *v, uin
          (unsigned long)(t->worst / 1000u), (int)t->biggest, t->folded);
     vlog("settings: predict %d, display delay %d ms, soft correction %d, coarse large monsters %d",
          set->predict, set->display_delay, set->soft, set->coarse);
+    uint64_t part[3];
+    game_draw_times(part);
+    vlog("drawing per frame: monsters %lu us, gun %lu us, readouts %lu us; monster pictures built %u, worst %u us",
+         (unsigned long)(part[0] / n), (unsigned long)(part[1] / n), (unsigned long)(part[2] / n), art_builds(),
+         art_worst_us());
+    int balls = 0, drops = 0;
+    for (int i = 0; i < G_BALLS; i++) balls += g->ball[i].used;
+    for (int i = 0; i < G_DROPS; i++) drops += g->drop[i].used;
+    vlog("game: weapon %s, health %d, score %u, fireballs %d, pick-ups %d", G_ARMS[g->weapon].name, g->health, g->score,
+         balls, drops);
+    const sound_stats s = sound_report();
+    vlog("sound: card %d, %d Hz, %d channels; effects %u (%u cut off), opened %u, gaps %u, errors %u; music %d, loops %u",
+         s.card, s.rate, s.channels, s.played, s.stolen, s.opens, s.underruns, s.errors, s.music, s.loops);
+    report_machine();
     memset(t->spent, 0, sizeof t->spent);
     t->worst = 0, t->biggest = 0, t->folded = 0;
     write_status(status, "green", "Running", d);
@@ -125,7 +194,10 @@ int main(void) {
     const uint64_t test_us = strtoull(env_or("FPV_TESTCARD_MS", "3000"), NULL, 10) * 1000u;
     tally t = { 0 };
     write_status(status, "green", "Running", "Aim at an alien to shoot");
-    sound_open(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"));
+    char music[300];                   /* uploaded in the web app (mod.json "data"), else beside the log */
+    snprintf(music, sizeof music, "%s/music.wav", env_or("TG_DATA_DIR", run));
+    vlog("assets: %d monsters, %d weapons, %d pictures, %d sounds", G_KINDS, G_WEAPONS, PK_IMAGE_N, PK_SOUNDS);
+    sound_open(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"), env_or("FPV_MUSIC", music));
     const bool threaded = set.threads && camera_start_thread();
     vlog("switches: predict %d, memory %d, threads %d, small gun %d, lens %d %%", set.predict, set.memory, threaded, set.small_gun,
          set.lens);
@@ -166,7 +238,9 @@ int main(void) {
         else {
             const float k = (float)SCREEN_H / (float)v.fh * (float)v.shrink;     /* card px per tracker px */
             const uint64_t ahead = latency + (uint64_t)set.display_delay * 1000u;
+            const before was = look(&g);
             frame_update(&g, &follow, &v, now, last_at ? v.at - last_at : 0, ahead, k, w, h);
+            tell(&was, &g, w, h);
 #ifdef FPV_LAB
             lab_before_draw(&g, v.at, ahead, k, w, h);
 #endif

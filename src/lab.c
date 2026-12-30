@@ -137,7 +137,7 @@ void lab_before_draw(game *g, uint64_t at, uint64_t ahead_us, float k, int w, in
 }
 
 /* everything the picture on the plane depends on */
-typedef struct { int kind, view, frame, flash, side, x, y, size, hp, max_hp, coarse; uint64_t growing; } content;
+typedef struct { int kind, view, frame, flash, hit, side, x, y, size, hp, max_hp, coarse; uint64_t growing; } content;
 
 bool lab_after_draw(const game *g, uint64_t now) {
     static uint32_t px[PLANE_MAX_SIDE * PLANE_MAX_SIDE];
@@ -168,11 +168,12 @@ bool lab_after_draw(const game *g, uint64_t now) {
     content c;
     memset(&c, 0, sizeof c);                          /* compared with memcmp */
     c.kind = a.kind, c.view = g->view, c.side = side, c.hp = a.hp, c.max_hp = a.max_hp, c.coarse = g->coarse;
-    c.frame = (int)((now / 110000u + (uint64_t)slot * 3) % ART_FRAMES);
+    c.frame = draw_frame(&a, slot, now);
+    c.hit = a.hit_at && now - a.hit_at < HIT_SHOW_US ? 1 + (int)((now - a.hit_at) / 30000u) : 0;
     c.flash = a.hit_at && now - a.hit_at < 120000u;
     c.x = sx + (int)lroundf(dx) - px0, c.y = sy + (int)lroundf(dy) - py0;      /* the middle, unless at an edge */
     c.size = (int)(a.size / 4) * 4;
-    c.growing = now - a.born < G_GROW_US ? now : 0;
+    c.growing = now - a.born < ART_SPAWN_US ? now : 0;
     bool ok;
     if (have_last && !memcmp(&c, &last, sizeof c)) ok = plane_move(px0, py0);
     else {

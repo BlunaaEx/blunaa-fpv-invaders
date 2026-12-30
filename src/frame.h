@@ -14,6 +14,7 @@
 typedef struct {
     predictor pre;                       /* the last movement, for the look-ahead */
     unsigned last_serial;                /* reference view of the last picture */
+    uint64_t idle_at;                /* when the idling saw was last heard */
 } follower;
 
 /* v: a sighting with a picture (kind 1); now: the time; dt_us: since the previous picture was

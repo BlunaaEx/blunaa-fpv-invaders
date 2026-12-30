@@ -121,44 +121,52 @@ int main(void) {
     assert(painted(S) == 0);
     assert(gfx_text_width("", 30) == 0 && gfx_text_width("AB", 30) == 50);
 
-    /* the pictures: every frame is drawn, frames differ, the corners stay clear */
+    /* every packed picture unpacks */
     art_prepare();
     art_prepare();
-    for (int k = 0; k < ART_KINDS; k++)
-        for (int f = 0; f < ART_FRAMES; f++) {
-            const surface a = art_alien(k, f);
-            assert(painted(a) > ART_ALIEN * ART_ALIEN / 6 && !a.px[0] && !a.px[ART_ALIEN * ART_ALIEN - 1]);
-            assert(memcmp(a.px, art_alien(k, (f + 1) % ART_FRAMES).px, ART_ALIEN * ART_ALIEN * 4));
-    for (int k = 0; k < ART_KINDS; k++) {                   /* the turned views */
-        const size_t len = ART_ALIEN * ART_ALIEN * 4;
-        assert(art_view(k, ART_FRONT, 3).px == art_alien(k, 3).px);
-        for (int f = 0; f < ART_FRAMES; f++) {
-            const surface l = art_view(k, ART_LEFT, f), r = art_view(k, ART_RIGHT, f);
-            assert(painted(l) > 8000 && painted(r) > 8000);
-            assert(memcmp(l.px, r.px, len) && memcmp(l.px, art_alien(k, f).px, len));
-        }
+    for (int n = 0; n < PK_IMAGE_N; n++) {
+        int x, y;
+        const surface p = art_picture(n, &x, &y);
+        assert(p.px && p.w > 0 && p.h > 0);
     }
-    /* the face really moves: the middle of the eyes' brightest pixels goes left and right */
+    assert(!art_picture(-1, NULL, NULL).px && !art_picture(PK_IMAGE_N, NULL, NULL).px);
+    /* monsters: every frame of every view is drawn, the corners stay clear, they walk and turn */
+    const size_t len = (size_t)ART_ALIEN * ART_ALIEN * 4;
+    static uint32_t keep[ART_ALIEN * ART_ALIEN], cells[PK_GRID * PK_GRID];
     for (int k = 0; k < ART_KINDS; k++) {
-        float mid[3];
-        for (int view = ART_FRONT; view <= ART_RIGHT; view++) {
-            const surface a = art_view(k, view, 0);
-            double sum = 0, n = 0;
-            for (int y = 0; y < a.h; y++)
-                for (int x = 0; x < a.w; x++) {
-                    const uint32_t q = a.px[y * a.w + x];
-                    if (q >> 24 == 255 && (q >> 8 & 255) > 235 && (q >> 16 & 255) > 200) sum += x, n++;
-                }
-            assert(n > 0);
-            mid[view] = (float)(sum / n);
-        }
-        assert(mid[ART_LEFT] < mid[ART_FRONT] - 8 && mid[ART_RIGHT] > mid[ART_FRONT] + 8);
+        for (int v = ART_FRONT; v <= ART_RIGHT; v++)
+            for (int f = 0; f < ART_FRAMES; f++) {
+                const surface a = art_view(k, v, f);
+                assert(painted(a) > 3000 && !a.px[0] && !a.px[ART_ALIEN * ART_ALIEN - 1]);
+                art_cells(k, v, f, cells);
+                int n = 0;
+                for (int i = 0; i < PK_GRID * PK_GRID; i++) n += cells[i] != 0;
+                assert(n > 100);
+            }
+        memcpy(keep, art_alien(k, 0).px, len);
+        assert(memcmp(keep, art_view(k, ART_LEFT, 0).px, len) && memcmp(keep, art_view(k, ART_RIGHT, 0).px, len));
+        assert(memcmp(art_view(k, ART_LEFT, 0).px, art_view(k, ART_RIGHT, 0).px, len));
+        assert(memcmp(keep, art_alien(k, 6).px, len));     /* attacking looks different */
     }
-        }
-    for (int i = 0; i < ART_GUNS; i++) {
-        const surface g = art_gun(i);
-        assert(painted(g) > ART_GUN_W * ART_GUN_H / 5 && !g.px[0] && g.px[300 * ART_GUN_W + ART_GUN_W / 2] >> 24 == 255);
-        assert(!i || memcmp(g.px, art_gun(i - 1).px, ART_GUN_W * ART_GUN_H * 4));
+    /* cubes: a lit upper edge, a shadow to the right; the spectre is half seen through */
+    const surface ghost = art_alien(7, 0);
+    for (int i = 0; i < ART_ALIEN * ART_ALIEN; i++) assert(!(ghost.px[i] >> 24) || ghost.px[i] >> 24 == 0x6E);
+    /* kept pictures are not built twice; when the room is full the oldest makes way */
+    const surface first = art_view(0, ART_FRONT, 0);
+    const unsigned built = art_builds();
+    assert(art_view(0, ART_FRONT, 0).px == first.px && art_builds() == built);
+    for (int i = 0; i < ART_CACHE; i++) art_view(1 + i / 8, ART_FRONT, i % 8);
+    art_view(0, ART_FRONT, 0);
+    assert(art_builds() > built);
+    art_worst_us();
+    assert(art_worst_us() == 0);
+    /* guns: all have a resting picture, they stand on the bottom edge */
+    for (int i = 0; i < PK_GUNS; i++) {
+        int x, y;
+        const surface g = art_gun(i, ART_IDLE, 0, &x, &y);
+        assert(g.px && painted(g) > 200 && y + g.h <= 2 && x < 0 && x + g.w > 0);
+        for (int group = ART_FIRE; group <= ART_PUMP; group++)
+            assert(!art_gun(i, group, 7, &x, &y).px == !PK_GUN[i].n[group]);
     }
     puts("drawing: blend, shapes, clipping, lettering, sprites and art ok");
     return 0;

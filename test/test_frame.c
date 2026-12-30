@@ -19,7 +19,7 @@ static sighting still(void) {
 static void one(game *g, float x, float y) {
     game_init(g, 1);
     g->next_spawn = G_NEVER;
-    g->a[0] = (g_alien){ .x = x, .y = y, .size = 150, .hp = 99, .max_hp = 99, .used = true };
+    g->a[0] = (g_alien){ .x = x, .y = y, .size = 150, .hp = 99, .max_hp = 99, .used = true, .next_attack = G_NEVER };
 }
 
 static void test_motion_and_places(void) {
@@ -74,16 +74,28 @@ static void test_sounds(void) {
     follower f = { 0 };
     sighting v = still();
     uint64_t now = 1000000;
-    int shots = 0, reload = 0, ready = 0;
-    for (int i = 0; i < 200; i++, now += 33000) {
+    int shots = 0, pump = 0, shut = 0;
+    for (int i = 0; i < 400; i++, now += 33000) {
         frame_update(&g, &f, &v, now, 33000, 0, 6, W, H);
         for (int k = 0; k < plays; k++)
-            if (played[k] == SOUND_RELOAD) reload++;
-            else if (played[k] == SOUND_READY) ready++;
-            else assert(played[k] == 0), shots++;          /* the first weapon's shot */
+            if (played[k] == PK_S_PUMP) pump++;
+            else if (played[k] == PK_S_BREAK_SHUT) shut++;
+            else assert(played[k] == PK_S_SHOTGUN), shots++;
         plays = 0;
     }
-    assert((unsigned)shots == g.shots && shots > G_MAG && reload >= 1 && ready >= 1);
+    assert((unsigned)shots == g.shots && shots > G_ARMS[0].mag && pump >= 1 && shut >= 1);
+
+    /* the saw idles while it has nothing to cut */
+    one(&g, 100, 100);
+    g.weapon = 8;
+    f = (follower){ 0 };
+    int idle = 0;
+    for (int i = 0; i < 61; i++, now += 33000) {
+        frame_update(&g, &f, &v, now, 33000, 0, 6, W, H);
+        for (int k = 0; k < plays; k++) idle += played[k] == PK_S_SAW_IDLE;
+        plays = 0;
+    }
+    assert(idle >= 4 && idle <= 6);
 }
 
 int main(void) {

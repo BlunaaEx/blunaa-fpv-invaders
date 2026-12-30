@@ -27,7 +27,14 @@ static inline void draw_line(surface s, float x0, float y0, float x1, float y1, 
     gfx_line(s, (pt){ x0, y0 }, (pt){ x1, y1 }, r, r, c);
 }
 
-/* A monster at its place, or its burst when it was killed. slot varies the animation.
+#define ART_SPAWN_US 600000u           /* how long the teleport fog covers a new monster */
+#define HIT_SHOW_US 300000u            /* how long pieces fly off a hit monster */
+#define RAISE_US 150000u               /* after a kill the old gun still fires this long */
+#define RISE_US 250000u                /* then the new one comes up */
+
+/* The walk, hurt or attack frame a living monster shows at `now`. */
+int draw_frame(const g_alien *a, int slot, uint64_t now);
+/* A monster at its place with fog, flying pieces and hit points, or its death. slot varies the animation.
  * coarse: a monster drawn at more than twice the size of its art takes the nearest pixel. */
 void draw_alien(surface s, const g_alien *a, int slot, uint64_t now, int view, bool coarse);
 /* The same with the up and down movement given: draw_bob for now, or 0 where the picture is moved as a whole. */
@@ -38,9 +45,15 @@ float draw_bob(const g_alien *a, int slot, uint64_t now);
 void draw_lock(surface s, const g_alien *a, uint64_t since, uint64_t now);
 /* A chevron at the edge towards a monster outside the picture; nothing when it is inside. */
 void draw_arrow(surface s, const g_alien *a);
-/* The weapon in the middle at the bottom, with kick, muzzle flash and reload movement. */
+/* The weapon in the middle at the bottom: firing, pumping, reloading, coming up. */
 void draw_gun(surface s, const game *g, uint64_t now);
+/* whether that picture changes by itself at `now` (it then belongs to the moving layer) */
+bool draw_gun_moves(const game *g, uint64_t now);
+/* fireballs and pick-ups */
+void draw_things(surface s, const game *g, uint64_t now);
+/* the red edge after a hit */
+void draw_hurt(surface s, const game *g, uint64_t now);
 void draw_crosshair(surface s, const game *g);
-/* The panels. live: monsters shown; bar: reload progress in px (0..272); banner: "NEW WEAPON". */
-void draw_hud(surface s, const game *g, uint64_t now, unsigned live, int bar, bool banner);
+/* The panels. bar: reload progress in px (0..312); banner: the new weapon's name; took: what was picked up. */
+void draw_hud(surface s, const game *g, int bar, bool banner, bool took);
 #endif

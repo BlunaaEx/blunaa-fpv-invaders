@@ -6,12 +6,12 @@
 #include "sound.h"
 #include <errno.h>
 #include <fcntl.h>
-#include <math.h>
 #include <pthread.h>
 #include <sound/asound.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
@@ -22,16 +22,21 @@
 
 void vlog(const char *fmt, ...);
 
-#define PEAK 3500                       /* of 32767, at volume 2: about -19 dB, to spare the ears */
-#define MAX_MS 520
-#define MAX_FRAMES (48 * MAX_MS)
-#define QUEUE 3                          /* a shot and the reload it starts, and one spare */
+#define PERIOD 1024                      /* frames mixed at a time: about 21 ms */
+#define LIMIT 14000                      /* no sample louder than this of 32767, to spare the ears */
+
+typedef struct { int sound; uint64_t pos; bool used; unsigned age; } voice;   /* pos: 32.32 samples of the clip */
 
 static pthread_t thread;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
-static int running, quit, queue[QUEUE], queued, volume = 2;
+static int running, quit, volume = 2, music_on = 1;
+static voice voices[SOUND_VOICES];
+static unsigned age;
+static sound_stats stats = { .card = -1 };
 static const char *cards_path, *dev_dir;
+
+static struct { FILE *f; long from; uint32_t len, left; int rate, channels; uint32_t frac; int16_t now[2]; } music;
 
 /* number of the first USB sound card, -1 none */
 static int usb_card(const char *cards) {
@@ -45,75 +50,103 @@ static int usb_card(const char *cards) {
     return found;
 }
 
-/* ---- the sounds, made here from sines and noise: no sound files --------------------------------
- * Each is a few layers. A layer is a tone sliding from one pitch to another, or noise, with a
- * quick rise and a fall that dies away. */
-typedef struct {
-    int at_ms, ms;
-    float from, to;                      /* Hz; from 0: noise, `to` is then its low-pass (0..1) */
-    float gain, edge;                    /* edge 0: pure sine, towards 1: harder, more overtones */
-} layer;
+/* ---- the music file --------------------------------------------------------------------------- */
 
-static const layer PULSE[] = {
-    { 0, 14, 0, 0.9f, 0.7f, 0 }, { 0, 130, 1700, 260, 0.9f, 0.45f }, { 0, 90, 3400, 700, 0.25f, 0 }, { 4, 110, 150, 55, 0.8f, 0.2f },
-};
-static const layer TWIN[] = {
-    { 0, 8, 0, 0.9f, 0.5f, 0 }, { 0, 70, 2500, 800, 0.8f, 0.7f }, { 34, 8, 0, 0.9f, 0.5f, 0 }, { 34, 80, 2100, 650, 0.8f, 0.7f },
-    { 0, 90, 190, 80, 0.5f, 0.2f },
-};
-static const layer NOVA[] = {
-    { 0, 70, 220, 1100, 0.45f, 0.5f }, { 62, 45, 0, 0.8f, 1.0f, 0 }, { 62, 380, 190, 36, 1.0f, 0.35f }, { 62, 300, 0, 0.08f, 0.9f, 0 },
-    { 90, 240, 900, 120, 0.35f, 0.6f },
-};
-static const layer RELOAD[] = {                    /* latch, magazine out, charging up */
-    { 0, 18, 0, 0.55f, 0.9f, 0 }, { 0, 70, 240, 130, 0.6f, 0.3f }, { 120, 22, 0, 0.35f, 0.8f, 0 }, { 120, 90, 170, 90, 0.7f, 0.3f },
-    { 210, 300, 260, 1250, 0.4f, 0.25f }, { 210, 300, 263, 1262, 0.3f, 0 },
-};
-static const layer READY[] = {                     /* two clicks of the latch and a ping */
-    { 0, 14, 0, 0.7f, 0.9f, 0 }, { 0, 40, 320, 180, 0.5f, 0.3f }, { 75, 18, 0, 0.5f, 1.0f, 0 }, { 75, 45, 420, 220, 0.6f, 0.3f },
-    { 110, 190, 1320, 1320, 0.5f, 0 }, { 110, 150, 1980, 1980, 0.25f, 0 },
-};
-#define SOUND(a) { a, sizeof a / sizeof a[0] }
-static const struct { const layer *l; unsigned n; } SOUNDS[SOUND_COUNT] = { SOUND(PULSE), SOUND(TWIN), SOUND(NOVA), SOUND(RELOAD), SOUND(READY) };
+static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
-/* the sound `which` at `rate`, loudest sample PEAK scaled by the volume; returns the frames */
-static int synth(int which, int rate, int channels, int16_t *out) {
-    static float mix[MAX_FRAMES];
-    const int k = which < 0 || which >= SOUND_COUNT ? 0 : which;
-    int n = 0;
-    memset(mix, 0, sizeof mix);
-    uint32_t seed = 0x2545F491u;
-    for (unsigned i = 0; i < SOUNDS[k].n; i++) {
-        const layer *l = &SOUNDS[k].l[i];
-        const int at = rate * l->at_ms / 1000, len = rate * l->ms / 1000, rise = rate / 700;
-        float phase = 0, low = 0;
-        for (int j = 0; j < len && at + j < MAX_FRAMES; j++) {
-            const float t = (float)j / (float)len;
-            float v;
-            if (l->from == 0) {
-                seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5;
-                low += l->to * ((float)(seed >> 8) / 8388608.0f - 1 - low);
-                v = low;
-            } else {
-                phase += l->from * powf(l->to / l->from, t) * 6.2831853f / (float)rate;
-                v = sinf(phase);
-                if (l->edge > 0) v = tanhf(v * (1 + 4 * l->edge)) / tanhf(1 + 4 * l->edge);
-            }
-            const float env = (j < rise ? (float)j / (float)rise : 1.0f) * (1 - t) * (1 - t);
-            mix[at + j] += v * env * l->gain;
-        }
-        if (at + len > n) n = at + len;
+static void music_close(void) {
+    if (music.f) fclose(music.f);
+    memset(&music, 0, sizeof music);
+}
+
+/* 1: ready to play, 0: no such file, -1: not a WAV file of 16 bit PCM in mono or stereo */
+static int music_open(const char *path) {
+    music_close();
+    FILE *f = path ? fopen(path, "rb") : NULL;
+    if (!f) return 0;
+    uint8_t h[12], fmt[16];
+    int ok = fread(h, 1, 12, f) == 12 && !memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4), known = 0;
+    while (ok && fread(h, 1, 8, f) == 8) {
+        const uint32_t len = le32(h + 4);
+        if (!memcmp(h, "fmt ", 4) && len >= 16) {
+            if (fread(fmt, 1, 16, f) != 16) break;
+            const int kind = fmt[0] | fmt[1] << 8, bits = fmt[14] | fmt[15] << 8;
+            music.channels = fmt[2] | fmt[3] << 8, music.rate = (int)le32(fmt + 4);
+            known = kind == 1 && bits == 16 && (music.channels == 1 || music.channels == 2) &&
+                    music.rate >= 8000 && music.rate <= 96000;
+            if (fseek(f, (long)(len - 16 + (len & 1)), SEEK_CUR)) break;
+        } else if (!memcmp(h, "data", 4)) {
+            if (!known || len < 4) break;
+            music.f = f, music.from = ftell(f), music.len = music.left = len;
+            return 1;
+        } else if (fseek(f, (long)(len + (len & 1)), SEEK_CUR)) break;
     }
-    if (n > MAX_FRAMES) n = MAX_FRAMES;
-    float top = 0;
-    for (int i = 0; i < n; i++) top = fmaxf(top, fabsf(mix[i]));
+    fclose(f);
+    memset(&music, 0, sizeof music);
+    return -1;
+}
+
+/* the next sample pair of the file, again from the start at its end; false: it cannot be read */
+static bool music_next(void) {
+    uint8_t b[4];
+    const uint32_t n = (uint32_t)music.channels * 2;
+    if (music.left < n || fread(b, 1, n, music.f) != n) {
+        if (fseek(music.f, music.from, SEEK_SET) || fread(b, 1, n, music.f) != n) return false;
+        music.left = music.len;
+        stats.loops++;
+    }
+    music.left -= n;
+    music.now[0] = (int16_t)(b[0] | b[1] << 8);
+    music.now[1] = n == 4 ? (int16_t)(b[2] | b[3] << 8) : music.now[0];
+    return true;
+}
+
+/* ---- mixing ------------------------------------------------------------------------------------ */
+
+/* whether there is anything to hear */
+static bool audible(void) {
+    if (__atomic_load_n(&volume, __ATOMIC_RELAXED) <= 0) return false;
+    if (music.f && __atomic_load_n(&music_on, __ATOMIC_RELAXED)) return true;
+    for (int i = 0; i < SOUND_VOICES; i++)
+        if (voices[i].used) return true;
+    return false;
+}
+
+/* n frames of effects and music at `rate` into out; the voices move on. Called with mu held. */
+static void mix(int16_t *out, int n, int rate, int channels) {
+    static int32_t sum[PERIOD * 2];
     const int step = __atomic_load_n(&volume, __ATOMIC_RELAXED);
-    const float peak = step <= 0 ? 0 : step == 1 ? PEAK / 2.0f : step == 2 ? PEAK : PEAK * 2.0f;
-    for (int i = 0; i < n; i++) {
-        const int16_t v = (int16_t)(top > 0 ? mix[i] / top * peak : 0);
-        for (int c = 0; c < channels; c++) out[i * channels + c] = v;
+    const int gain = step <= 0 ? 0 : step == 1 ? 20 : step == 2 ? 40 : 80;        /* of one 8 bit step */
+    const int tune = step <= 0 ? 0 : step == 1 ? 2000 : step == 2 ? 4000 : 8000;  /* music: of 32768 */
+    memset(sum, 0, sizeof sum);
+    for (int v = 0; v < SOUND_VOICES; v++) {
+        voice *o = &voices[v];
+        if (!o->used) continue;
+        const pk_clip *c = &PK_CLIPS[o->sound];
+        const uint64_t by = ((uint64_t)c->rate << 32) / (unsigned)rate;
+        for (int i = 0; i < n; i++, o->pos += by) {
+            const uint32_t at = (uint32_t)(o->pos >> 32);
+            if (at >= c->len) { o->used = false; break; }
+            const int x = (PK_PCM[c->at + at] - 128) * gain;
+            sum[2 * i] += x, sum[2 * i + 1] += x;
+        }
     }
-    return n;
+    if (music.f && __atomic_load_n(&music_on, __ATOMIC_RELAXED)) {
+        const uint32_t by = (uint32_t)(((uint64_t)music.rate << 16) / (unsigned)rate);
+        for (int i = 0; i < n; i++) {
+            for (music.frac += by; music.frac >= 65536; music.frac -= 65536)
+                if (!music_next()) { music_close(), stats.music = -1; goto done; }
+            sum[2 * i] += music.now[0] * tune / 32768, sum[2 * i + 1] += music.now[1] * tune / 32768;
+        }
+    }
+done:
+    for (int i = 0; i < n; i++) {
+        for (int c = 0; c < channels; c++) {
+            int x = channels == 1 ? (sum[2 * i] + sum[2 * i + 1]) / 2 : sum[2 * i + c];
+            x = x > LIMIT ? LIMIT : x < -LIMIT ? -LIMIT : x;
+            out[i * channels + c] = (int16_t)x;
+        }
+    }
 }
 
 /* ---- the kernel's PCM interface ------------------------------------------------------------- */
@@ -130,7 +163,13 @@ static void exactly(struct snd_pcm_hw_params *p, int param, unsigned value) {
     i->min = i->max = value, i->integer = 1;
 }
 
-static int configure(int fd, int rate, int channels) {
+static void between(struct snd_pcm_hw_params *p, int param, unsigned from, unsigned to) {
+    struct snd_interval *i = &p->intervals[param - SNDRV_PCM_HW_PARAM_FIRST_INTERVAL];
+    i->min = from, i->max = to, i->integer = 1;
+}
+
+/* short: with a buffer of a few periods, so that a shot is heard at once */
+static int configure(int fd, int rate, int channels, bool shortened) {
     struct snd_pcm_hw_params p;
     memset(&p, 0, sizeof p);
     for (int i = SNDRV_PCM_HW_PARAM_FIRST_MASK; i <= SNDRV_PCM_HW_PARAM_LAST_MASK; i++)
@@ -143,70 +182,153 @@ static int configure(int fd, int rate, int channels) {
     only(&p, SNDRV_PCM_HW_PARAM_SUBFORMAT, (unsigned)SNDRV_PCM_SUBFORMAT_STD);
     exactly(&p, SNDRV_PCM_HW_PARAM_CHANNELS, (unsigned)channels);
     exactly(&p, SNDRV_PCM_HW_PARAM_RATE, (unsigned)rate);
+    if (shortened) {
+        between(&p, SNDRV_PCM_HW_PARAM_PERIOD_SIZE, 256, 2 * PERIOD);
+        between(&p, SNDRV_PCM_HW_PARAM_PERIODS, 2, 4);
+    }
     return SND_IOCTL(fd, SNDRV_PCM_IOCTL_HW_PARAMS, &p);
 }
 
-/* one sound, start to end; the device is opened each time, so plugging in and out just works */
-static void play(int which) {
-    static int said_ok, said_bad;
-    static int16_t buf[MAX_FRAMES * 2];
+/* opens the first USB card ready to be written to, -1: none or none that takes these formats */
+static int device_open(int *rate, int *channels) {
+    static int said_bad;
     const int card = usb_card(cards_path);
-    if (card < 0 || __atomic_load_n(&volume, __ATOMIC_RELAXED) <= 0) return;
+    if (card < 0) return -1;
     char path[300];
     snprintf(path, sizeof path, "%s/pcmC%dD0p", dev_dir, card);
     static const int TRY[][2] = { { 48000, 2 }, { 44100, 2 }, { 48000, 1 }, { 44100, 1 } };
-    for (int i = 0; i < 4; i++) {
-        const int fd = open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
-        if (fd < 0) break;
-        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
-        if (configure(fd, TRY[i][0], TRY[i][1]) == 0) {
-            struct snd_xferi x = { .buf = buf };
-            x.frames = (snd_pcm_uframes_t)synth(which, TRY[i][0], TRY[i][1], buf);
-            if (SND_IOCTL(fd, SNDRV_PCM_IOCTL_PREPARE, 0) == 0 && SND_IOCTL(fd, SNDRV_PCM_IOCTL_WRITEI_FRAMES, &x) == 0) {
-                SND_IOCTL(fd, SNDRV_PCM_IOCTL_DRAIN, 0);
-                if (!said_ok) said_ok = 1, vlog("sound: playing on card %d, %d Hz, %d channels", card, TRY[i][0], TRY[i][1]);
-                close(fd);
-                return;
+    for (int shortened = 1; shortened >= 0; shortened--)
+        for (int i = 0; i < 4; i++) {
+            const int fd = open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+            if (fd < 0) break;
+            fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+            if (configure(fd, TRY[i][0], TRY[i][1], shortened) == 0 && SND_IOCTL(fd, SNDRV_PCM_IOCTL_PREPARE, 0) == 0) {
+                *rate = TRY[i][0], *channels = TRY[i][1];
+                stats.opens++, stats.card = card, stats.rate = *rate, stats.channels = *channels;
+                if (stats.opens == 1)
+                    vlog("sound: playing on card %d, %d Hz, %d channels, %s buffer", card, *rate, *channels,
+                         shortened ? "short" : "the card's own");
+                said_bad = 0;
+                return fd;
             }
+            const int e = errno;
+            close(fd);
+            errno = e;
         }
-        const int e = errno;
-        close(fd);
-        errno = e;
-    }
+    stats.errors++;
     if (!said_bad) said_bad = 1, vlog("sound: card %d cannot be used: %s", card, strerror(errno));
+    return -1;
 }
 
-/* the player thread: takes sounds from the queue, one after the other */
+/* one period to the card; after a gap the card is prepared again. false: it is gone. */
+static bool put_period(int fd, const int16_t *buf, int frames) {
+    struct snd_xferi x = { .buf = (void *)buf, .frames = (snd_pcm_uframes_t)frames };
+    for (int again = 0; again < 2; again++) {
+        if (SND_IOCTL(fd, SNDRV_PCM_IOCTL_WRITEI_FRAMES, &x) == 0) return true;
+        if (errno != EPIPE || SND_IOCTL(fd, SNDRV_PCM_IOCTL_PREPARE, 0)) break;
+        pthread_mutex_lock(&mu);
+        stats.underruns++;
+        pthread_mutex_unlock(&mu);
+    }
+    return false;
+}
+
+/* The player thread: while there is something to hear the card stays open and gets one period after
+ * the other; after two seconds of silence it is given up. */
 static void *run(void *arg) {
     (void)arg;
+    static int16_t buf[PERIOD * 2];
+    int fd = -1, rate = 0, channels = 0, quiet = 0;
     pthread_mutex_lock(&mu);
     while (!quit) {
-        if (!queued) { pthread_cond_wait(&cv, &mu); continue; }
-        const int which = queue[0];
-        memmove(queue, queue + 1, (size_t)--queued * sizeof queue[0]);
+        if (fd < 0 && !audible()) { pthread_cond_wait(&cv, &mu); continue; }
+        if (fd < 0) {
+            pthread_mutex_unlock(&mu);
+            fd = device_open(&rate, &channels);
+            pthread_mutex_lock(&mu);
+            quiet = 0;
+            if (fd < 0) {                                    /* no card: forget the effects, look again soon */
+                memset(voices, 0, sizeof voices);
+                struct timespec until;
+                clock_gettime(CLOCK_REALTIME, &until);
+                until.tv_sec += 1;
+                pthread_cond_timedwait(&cv, &mu, &until);
+                continue;
+            }
+        }
+        quiet = audible() ? 0 : quiet + PERIOD;
+        mix(buf, PERIOD, rate, channels);
         pthread_mutex_unlock(&mu);
-        play(which);
+        const bool ok = put_period(fd, buf, PERIOD);
+        const bool done = !ok || quiet > 2 * rate;
+        if (done) {
+            if (ok) SND_IOCTL(fd, SNDRV_PCM_IOCTL_DRAIN, 0);
+            close(fd);
+        }
         pthread_mutex_lock(&mu);
+        if (done) {
+            fd = -1;
+            if (!ok) stats.errors++, memset(voices, 0, sizeof voices);
+        }
     }
     pthread_mutex_unlock(&mu);
+    if (fd >= 0) close(fd);
     return NULL;
 }
 
-void sound_open(const char *cards, const char *dir) {
+void sound_open(const char *cards, const char *dir, const char *path) {
     cards_path = cards, dev_dir = dir;
-    quit = 0, queued = 0;
+    quit = 0;
+    memset(voices, 0, sizeof voices);
+    stats = (sound_stats){ .card = -1 };
+    stats.music = music_open(path);
+    if (stats.music > 0)
+        vlog("sound: music %s, %d Hz, %d channels, %u s", path, music.rate, music.channels,
+             music.len / ((unsigned)music.rate * (unsigned)music.channels * 2u));
+    else
+        vlog("sound: %s %s", stats.music ? "music file cannot be used:" : "no music file at", path ? path : "(none)");
     running = pthread_create(&thread, NULL, run, NULL) == 0;
 }
 
-void sound_volume(int step) { __atomic_store_n(&volume, step, __ATOMIC_RELAXED); }
-
-void sound_play(int which) {
-    if (!running) return;
+void sound_volume(int step) {
+    if (__atomic_exchange_n(&volume, step, __ATOMIC_RELAXED) == step || !running) return;
     pthread_mutex_lock(&mu);
-    if (queued == QUEUE) memmove(queue, queue + 1, (size_t)--queued * sizeof queue[0]);   /* the oldest goes */
-    queue[queued++] = which;
     pthread_cond_signal(&cv);
     pthread_mutex_unlock(&mu);
+}
+
+void sound_music(bool on) {
+    if (__atomic_exchange_n(&music_on, on, __ATOMIC_RELAXED) == (int)on || !running) return;
+    pthread_mutex_lock(&mu);
+    pthread_cond_signal(&cv);
+    pthread_mutex_unlock(&mu);
+}
+
+/* puts a sound on a free voice, or on the one that has played longest */
+static void start(int which) {
+    int slot = 0;
+    for (int i = 0; i < SOUND_VOICES; i++) {
+        if (!voices[i].used) { slot = i; break; }
+        if (voices[i].age < voices[slot].age) slot = i;
+    }
+    if (voices[slot].used) stats.stolen++;
+    voices[slot] = (voice){ .sound = which, .used = true, .age = ++age };
+    stats.played++;
+}
+
+void sound_play(int which) {
+    if (!running || which < 0 || which >= PK_SOUNDS || __atomic_load_n(&volume, __ATOMIC_RELAXED) <= 0) return;
+    pthread_mutex_lock(&mu);
+    start(which);
+    pthread_cond_signal(&cv);
+    pthread_mutex_unlock(&mu);
+}
+
+sound_stats sound_report(void) {
+    pthread_mutex_lock(&mu);
+    const sound_stats s = stats;
+    pthread_mutex_unlock(&mu);
+    return s;
 }
 
 void sound_close(void) {
@@ -217,4 +339,5 @@ void sound_close(void) {
     pthread_mutex_unlock(&mu);
     pthread_join(thread, NULL);
     running = 0;
+    music_close();
 }

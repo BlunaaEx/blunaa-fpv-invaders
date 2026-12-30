@@ -46,7 +46,7 @@ void camera_on_picture(void (*fn)(void)) { on_picture = fn; }
 static void one(game *g, float x, float y) {
     game_init(g, 1);
     g->next_spawn = G_NEVER;
-    g->a[0] = (g_alien){ .x = x, .y = y, .size = 200, .born = 1, .hp = 5, .max_hp = 5, .used = true };
+    g->a[0] = (g_alien){ .x = x, .y = y, .size = 200, .born = 1, .hp = 5, .max_hp = 5, .used = true, .next_attack = G_NEVER };
 }
 
 /* one picture through the lab, as main.c does it; returns where the card has the monster's paint */
@@ -66,7 +66,7 @@ static int painted_in(const uint32_t *card, int x0, int y0, int x1, int y1) {
 /* the middle of what is painted around the monster */
 static float middle(const uint32_t *card) {
     double sum = 0, n = 0;
-    for (int y = 300; y < 750; y++)
+    for (int y = 300; y < 480; y++)                        /* above the crosshair */
         for (int x = 400; x < 1100; x++)
             if (card[y * W + x] >> 24) sum += x, n++;
     return (float)(sum / n);
