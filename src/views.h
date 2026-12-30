@@ -6,8 +6,8 @@
 #ifndef FPV_INVADERS_VIEWS_H
 #define FPV_INVADERS_VIEWS_H
 
-#define ART_FRONT 0                   /* facing the pilot */
-#define ART_LEFT 1                    /* face turned left */
-#define ART_RIGHT 2                   /* face turned right */
+#define ART_FRONT 0 /* facing the pilot */
+#define ART_LEFT  1 /* face turned left */
+#define ART_RIGHT 2 /* face turned right */
 
 #endif

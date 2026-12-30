@@ -8,27 +8,35 @@
 static void test_settings(void) {
     settings s;
     settings_read(&s, NULL);
-    assert(s.predict == 1 && s.memory == 1 && s.threads == 1 && s.small_gun == 0 && s.lens == 0 && s.volume == 2 && s.turning == 1 && s.monster_size == 50);
-    assert(s.display_delay == 10 && s.soft == 1 && s.coarse == 0 && !s.late && !s.plane && !s.tag);
+    assert(s.predict == 1 && s.memory == 1 && s.threads == 1 && s.late == 1 && s.plane == 1 && s.soft == 1);
+    assert(s.small_gun == 0 && s.coarse == 0 && s.music == 1 && s.volume == 2 && s.turning == 1);
+    assert(s.monster_size == 50 && s.lens == 0 && s.display_delay == 10);
     settings_read(&s, "no such file");
     assert(s.predict == 1);
     FILE *f = fopen("test.conf", "w");
-    fputs("predict=0\nmemory=false\nthreads=off\nsmall_gun=1\nlens=-7\nvolume=High\nturning=Away\nmonster_size=Whole picture\ndisplay_delay=25\nsoft=0\ncoarse=1\nlate=1\nplane=1\ntag=1\nother=3\nnonsense\n", f);
+    fputs("predict=0\nmemory=false\nthreads=off\nsmall_gun=1\nlens=-7\nvolume=High\r\nturning=Away\n"
+          "monster_size=Whole picture\ndisplay_delay=25\nsoft=0\ncoarse=on\nmusic=0\nlate=0\nplane=0\n"
+          "tag=1\nother=3\nnonsense\n",
+          f);
     fclose(f);
     settings_read(&s, "test.conf");
-    assert(!s.predict && !s.memory && !s.threads && s.small_gun && s.lens == -7 && s.volume == 3 && s.turning == -1 && s.monster_size == 100);
-    assert(s.display_delay == 25 && !s.soft && s.coarse && s.late && s.plane && s.tag);
+    assert(!s.predict && !s.memory && !s.threads && s.small_gun && s.lens == -7 && s.volume == 3 &&
+           s.turning == -1);
+    assert(s.monster_size == 100 && s.display_delay == 25 && !s.soft && s.coarse && !s.music && !s.late &&
+           !s.plane);
     f = fopen("test.conf", "w");
-    fputs("predict=maybe\nlens=99\nvolume=loud\nturning=sideways\nmonster_size=huge\ndisplay_delay=500\nsoft=maybe\n", f);
+    fputs("predict=maybe\nlens=99\nvolume=loud\nturning=sideways\nmonster_size=huge\ndisplay_delay=500\nsoft="
+          "maybe\nplane=\n",
+          f);
     fclose(f);
     settings_read(&s, "test.conf");
     assert(s.predict == 1 && s.lens == 20 && s.volume == 2 && s.turning == 1);
-    assert(s.display_delay == 80 && s.soft == 1);
+    assert(s.monster_size == 50 && s.display_delay == 80 && s.soft == 1 && s.plane == 1);
     f = fopen("test.conf", "w");
-    fputs("display_delay=-5\n", f);
+    fputs("display_delay=-5\nlens=\nlens=3x\n", f);
     fclose(f);
     settings_read(&s, "test.conf");
-    assert(s.display_delay == 0);
+    assert(s.display_delay == 0 && s.lens == 0);
     remove("test.conf");
 }
 
@@ -36,19 +44,19 @@ static void test_predict(void) {
     predictor p = { 0 };
     const motion right = { 1, 0, 30, 0 };
     motion m = predict(&p, right, true, 100000, 100000, 1440);
-    assert(m.tx == 0);                                       /* one movement is not yet a speed */
+    assert(m.tx == 0); /* one movement is not yet a speed */
     m = predict(&p, right, true, 100000, 100000, 1440);
     assert(fabsf(m.tx - 24) < .01f && m.ty == 0 && m.a == 1 && m.b == 0);
-    m = predict(&p, (motion){ 1, 0, 6, 0 }, true, 100000, 100000, 1440);      /* braking */
+    m = predict(&p, (motion){ 1, 0, 6, 0 }, true, 100000, 100000, 1440); /* braking */
     assert(fabsf(m.tx - 4.8f) < .01f);
-    m = predict(&p, (motion){ 1, 0, -20, 0 }, true, 100000, 100000, 1440);    /* turned round */
+    m = predict(&p, (motion){ 1, 0, -20, 0 }, true, 100000, 100000, 1440); /* turned round */
     assert(m.tx == 0);
-    m = predict(&p, (motion){ 1, 0, -20, 0 }, true, 100000, 900000, 1440);    /* lead capped */
+    m = predict(&p, (motion){ 1, 0, -20, 0 }, true, 100000, 900000, 1440); /* lead capped */
     assert(fabsf(m.tx + 24) < .01f);
     predict(&p, (motion){ 1, 0, 900, 0 }, true, 100000, 100000, 1440);
     m = predict(&p, (motion){ 1, 0, 900, 0 }, true, 100000, 100000, 1440);
-    assert(m.tx == 144);                                     /* never more than a tenth */
-    m = predict(&p, right, false, 100000, 100000, 1440);     /* movement unknown */
+    assert(m.tx == 144);                                 /* never more than a tenth */
+    m = predict(&p, right, false, 100000, 100000, 1440); /* movement unknown */
     assert(m.tx == 0 && m.a == 1);
     m = predict(&p, right, true, 100000, 100000, 1440);
     assert(m.tx == 0);
@@ -67,14 +75,14 @@ static void test_steady(void) {
     predictor p = { 0 };
     const motion slow = { 1, 0, 1, 0 }, fast = { 1, 0, 60, 0 };
     motion m = predict_steady(&p, (motion){ 1, 0, 10, -4 }, slow, true, 33000, 1440);
-    assert(m.tx == 10 && m.ty == -4 && m.a == 1 && m.b == 0);           /* the first one as it is */
+    assert(m.tx == 10 && m.ty == -4 && m.a == 1 && m.b == 0); /* the first one as it is */
     m = predict_steady(&p, (motion){ 1, 0, -10, -4 }, slow, true, 33000, 1440);
-    assert(m.tx > 1 && m.tx < 10 && fabsf(m.ty + 4) < 1e-4f);           /* jitter: only part of the way */
+    assert(m.tx > 1 && m.tx < 10 && fabsf(m.ty + 4) < 1e-4f); /* jitter: only part of the way */
     p.steady = false;
     predict_steady(&p, (motion){ 1, 0, 10, 0 }, fast, true, 33000, 1440);
     m = predict_steady(&p, (motion){ 1, 0, 100, 0 }, fast, true, 33000, 1440);
-    assert(m.tx > 80 && m.tx <= 100);                                   /* fast: nearly all of it */
-    m = predict_steady(&p, motion_still(), slow, false, 33000, 1440);   /* unknown: as given, afresh */
+    assert(m.tx > 80 && m.tx <= 100);                                 /* fast: nearly all of it */
+    m = predict_steady(&p, motion_still(), slow, false, 33000, 1440); /* unknown: as given, afresh */
     assert(m.tx == 0 && !p.steady);
     /* settling on a constant value */
     for (int i = 0; i < 40; i++) m = predict_steady(&p, (motion){ 1, 0, 7, 0 }, slow, true, 33000, 1440);

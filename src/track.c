@@ -10,20 +10,24 @@
 #include <math.h>
 #include <string.h>
 
-#define WIN 12                           /* patch of WIN x WIN */
-#define AREA (WIN * WIN)
-#define OFF ((WIN - 1) / 2.0f)           /* patch centre from its first pixel */
-#define COARSE 10                        /* first guess: +- quarter-size px */
+#define WIN        12 /* patch of WIN x WIN */
+#define AREA       (WIN * WIN)
+#define OFF        ((WIN - 1) / 2.0f) /* patch centre from its first pixel */
+#define COARSE     10                 /* first guess: +- quarter-size px */
 #define ITERATIONS 10
 
 int track_shrink(const uint8_t *y, int w, int h, uint8_t *out, int *ow, int *oh) {
     int f = (w + T_MAX_W - 1) / T_MAX_W, fy = (h + T_MAX_H - 1) / T_MAX_H;
     if (fy > f) f = fy;
     if (f < 1) f = 1;
-    *ow = w / f, *oh = h / f;
+    *ow = w / f;
+    *oh = h / f;
     for (int j = 0; j < *oh; j++) {
         const uint8_t *row = y + (size_t)(j * f) * (size_t)w;
-        if (f == 3) { kern_shrink3(row, row + w, row + 2 * w, out + j * *ow, *ow); continue; }
+        if (f == 3) {
+            kern_shrink3(row, row + w, row + 2 * w, out + j * *ow, *ow);
+            continue;
+        }
         for (int i = 0; i < *ow; i++) {
             unsigned s = 0;
             for (int v = 0; v < f; v++)
@@ -70,12 +74,19 @@ static void coarse_shift(const uint8_t *prev, const uint8_t *cur, int w, int h, 
     for (int y = -COARSE; y <= COARSE; y++)
         for (int x = -COARSE; x <= COARSE; x++) {
             uint32_t s = 0;
-            for (int j = my; j < sh - my; j++) s += kern_sad(a + j * sw + mx, b + (j + y) * sw + mx + x, sw - 2 * mx);
+            for (int j = my; j < sh - my; j++)
+                s += kern_sad(a + j * sw + mx, b + (j + y) * sw + mx + x, sw - 2 * mx);
             if (!x && !y) still = s;
-            if (s < best) best = s, bx = x, by = y;
+            if (s < best) {
+                best = s;
+                bx = x;
+                by = y;
+            }
         }
-    if (still - best < (uint32_t)((sw - 2 * mx) * (sh - 2 * my))) bx = by = 0;   /* less than one grey step better */
-    *dx = (float)(bx * (1 << l)), *dy = (float)(by * (1 << l));
+    if (still - best < (uint32_t)((sw - 2 * mx) * (sh - 2 * my)))
+        bx = by = 0; /* less than one grey step better */
+    *dx = (float)(bx * (1 << l));
+    *dy = (float)(by * (1 << l));
 }
 
 /* ---- corners --------------------------------------------------------------------------------- */
@@ -89,7 +100,7 @@ static int find_corners(const uint8_t *img, int w, int h, t_corner *out) {
     int n = 0;
     for (int cy = 0; cy < CELLS_Y; cy++)
         for (int cx = 0; cx < CELLS_X; cx++) {
-            float best = 12;                             /* grey^2 per px: less is flat or noise */
+            float best = 12; /* grey^2 per px: less is flat or noise */
             int bx = -1, by = -1;
             for (int y = h * cy / CELLS_Y; y < h * (cy + 1) / CELLS_Y; y += 2)
                 for (int x = w * cx / CELLS_X; x < w * (cx + 1) / CELLS_X; x += 2) {
@@ -99,11 +110,18 @@ static int find_corners(const uint8_t *img, int w, int h, t_corner *out) {
                         for (int i = -2; i <= 2; i++) {
                             const uint8_t *p = img + (y + j) * w + x + i;
                             const int gx = p[1] - p[-1], gy = p[w] - p[-w];
-                            a += gx * gx, b += gx * gy, c += gy * gy;
+                            a += gx * gx;
+                            b += gx * gy;
+                            c += gy * gy;
                         }
-                    const float fa = (float)a / 100, fb = (float)b / 100, fc = (float)c / 100;  /* 25 px, gradient x2 */
+                    const float fa = (float)a / 100, fb = (float)b / 100,
+                                fc = (float)c / 100; /* 25 px, gradient x2 */
                     const float eig = (fa + fc) / 2 - sqrtf((fa - fc) * (fa - fc) / 4 + fb * fb);
-                    if (eig > best) best = eig, bx = x, by = y;
+                    if (eig > best) {
+                        best = eig;
+                        bx = x;
+                        by = y;
+                    }
                 }
             if (bx >= 0 && n < T_CORNERS) out[n++] = (t_corner){ (float)bx, (float)by };
         }
@@ -133,22 +151,26 @@ static void window(const uint8_t *img, int w, int h, float x, float y, int16_t *
         return;
     }
     for (int j = 0; j < WIN; j++)
-        for (int i = 0; i < WIN; i++) out[j * WIN + i] = (int16_t)(grey_at(img, w, h, x + (float)i, y + (float)j) * 16 + .5f);
+        for (int i = 0; i < WIN; i++)
+            out[j * WIN + i] = (int16_t)(grey_at(img, w, h, x + (float)i, y + (float)j) * 16 + .5f);
 }
 
 /* Follow one corner from the reference pyramid into the current one. `back` undoes the guessed
  * roll and zoom, so the patch is taken as it should look now. qx, qy: in the guess, out found. */
-static bool follow(const uint8_t *key, const uint8_t *cur, int w, int h, t_corner c, motion back, float *qx, float *qy) {
-    float dx = 0, dy = 0;                                /* found minus guess, in level px */
+static bool follow(const uint8_t *key, const uint8_t *cur, int w, int h, t_corner c, motion back, float *qx,
+                   float *qy) {
+    float dx = 0, dy = 0; /* found minus guess, in level px */
     for (int l = T_LEVELS - 1; l >= 0; l--) {
         const int lw = w >> l, lh = h >> l;
         const uint8_t *k = key + level_at(w, h, l), *now = cur + level_at(w, h, l);
-        const float scale = 1.0f / (float)(1 << l), kx = (c.x + .5f) * scale - .5f, ky = (c.y + .5f) * scale - .5f;
+        const float scale = 1.0f / (float)(1 << l), kx = (c.x + .5f) * scale - .5f,
+                    ky = (c.y + .5f) * scale - .5f;
         float patch[(WIN + 2) * (WIN + 2)];
         for (int j = 0; j < WIN + 2; j++)
             for (int i = 0; i < WIN + 2; i++) {
                 const float u = (float)i - 1 - OFF, v = (float)j - 1 - OFF;
-                patch[j * (WIN + 2) + i] = grey_at(k, lw, lh, kx + back.a * u - back.b * v, ky + back.b * u + back.a * v) * 16;
+                patch[j * (WIN + 2) + i] =
+                    grey_at(k, lw, lh, kx + back.a * u - back.b * v, ky + back.b * u + back.a * v) * 16;
             }
         int16_t want[AREA], gx[AREA], gy[AREA];
         int32_t sx = 0, sy = 0;
@@ -158,20 +180,26 @@ static bool follow(const uint8_t *key, const uint8_t *cur, int w, int h, t_corne
                 want[j * WIN + i] = (int16_t)(p[0] + .5f);
                 gx[j * WIN + i] = (int16_t)lrintf((p[1] - p[-1]) / 2);
                 gy[j * WIN + i] = (int16_t)lrintf((p[WIN + 2] - p[-(WIN + 2)]) / 2);
-                sx += gx[j * WIN + i], sy += gy[j * WIN + i];
+                sx += gx[j * WIN + i];
+                sy += gy[j * WIN + i];
             }
         /* centred gradients: a brightness change then drops out of the sums */
-        const int mx = (sx + (sx >= 0 ? AREA / 2 : -AREA / 2)) / AREA, my = (sy + (sy >= 0 ? AREA / 2 : -AREA / 2)) / AREA;
+        const int mx = (sx + (sx >= 0 ? AREA / 2 : -AREA / 2)) / AREA,
+                  my = (sy + (sy >= 0 ? AREA / 2 : -AREA / 2)) / AREA;
         float a = 0, b = 0, d = 0;
         for (int i = 0; i < AREA; i++) {
-            gx[i] = (int16_t)(gx[i] - mx), gy[i] = (int16_t)(gy[i] - my);
-            a += (float)gx[i] * gx[i], b += (float)gx[i] * gy[i], d += (float)gy[i] * gy[i];
+            gx[i] = (int16_t)(gx[i] - mx);
+            gy[i] = (int16_t)(gy[i] - my);
+            a += (float)gx[i] * gx[i];
+            b += (float)gx[i] * gy[i];
+            d += (float)gy[i] * gy[i];
         }
         const float det = a * d - b * b;
         const float eig = ((a + d) / 2 - sqrtf((a - d) * (a - d) / 4 + b * b)) / (AREA * 256.0f);
-        if (eig < 0.5f || det <= 0) {                    /* nothing to hold on to at this size */
+        if (eig < 0.5f || det <= 0) { /* nothing to hold on to at this size */
             if (!l) return false;
-            dx *= 2, dy *= 2;
+            dx *= 2;
+            dy *= 2;
             continue;
         }
         const float gqx = (*qx + .5f) * scale - .5f - OFF, gqy = (*qy + .5f) * scale - .5f - OFF;
@@ -180,28 +208,38 @@ static bool follow(const uint8_t *key, const uint8_t *cur, int w, int h, t_corne
             window(now, lw, lh, gqx + dx, gqy + dy, got);
             int32_t bx, by;
             kern_mismatch(got, want, gx, gy, AREA, &bx, &by);
-            const float ux = (d * (float)bx - b * (float)by) / det, uy = (a * (float)by - b * (float)bx) / det;
-            dx -= ux, dy -= uy;
+            const float ux = (d * (float)bx - b * (float)by) / det,
+                        uy = (a * (float)by - b * (float)bx) / det;
+            dx -= ux;
+            dy -= uy;
             if (fabsf(dx) > (float)WIN || fabsf(dy) > (float)WIN) return false;
             if (ux * ux + uy * uy < 0.02f * 0.02f) break;
         }
-        if (!l) {                                        /* does it really look like the patch? */
+        if (!l) { /* does it really look like the patch? */
             window(now, lw, lh, gqx + dx, gqy + dy, got);
             int32_t mean = 0, miss = 0;
             for (int i = 0; i < AREA; i++) mean += got[i] - want[i];
             mean /= AREA;
-            for (int i = 0; i < AREA; i++) miss += got[i] - want[i] - mean < 0 ? mean - got[i] + want[i] : got[i] - want[i] - mean;
+            for (int i = 0; i < AREA; i++)
+                miss += got[i] - want[i] - mean < 0 ? mean - got[i] + want[i] : got[i] - want[i] - mean;
             if (miss > 20 * 16 * AREA) return false;
-        } else dx *= 2, dy *= 2;
+        } else {
+            dx *= 2;
+            dy *= 2;
+        }
     }
-    *qx += dx, *qy += dy;
+    *qx += dx;
+    *qy += dy;
     return true;
 }
 
 /* ---- fit ------------------------------------------------------------------------------------- */
 
 /* one followed corner: from (px,py) to (qx,qy); use: agrees with the fit */
-typedef struct { float px, py, qx, qy; bool use; } pair;
+typedef struct {
+    float px, py, qx, qy;
+    bool use;
+} pair;
 
 /* least squares for shift, roll and zoom through the pairs in use; p: place in the reference view,
  * q: where it is now. false: fewer than two, or all in one spot. */
@@ -209,23 +247,37 @@ static bool fit(const pair *p, int n, motion *m) {
     float cpx = 0, cpy = 0, cqx = 0, cqy = 0;
     int k = 0;
     for (int i = 0; i < n; i++)
-        if (p[i].use) cpx += p[i].px, cpy += p[i].py, cqx += p[i].qx, cqy += p[i].qy, k++;
+        if (p[i].use) {
+            cpx += p[i].px;
+            cpy += p[i].py;
+            cqx += p[i].qx;
+            cqy += p[i].qy;
+            k++;
+        }
     if (k < 2) return false;
-    cpx /= (float)k, cpy /= (float)k, cqx /= (float)k, cqy /= (float)k;
+    cpx /= (float)k;
+    cpy /= (float)k;
+    cqx /= (float)k;
+    cqy /= (float)k;
     float num_a = 0, num_b = 0, den = 0;
     for (int i = 0; i < n; i++) {
         if (!p[i].use) continue;
         const float x = p[i].px - cpx, y = p[i].py - cpy, u = p[i].qx - cqx, v = p[i].qy - cqy;
-        num_a += x * u + y * v, num_b += x * v - y * u, den += x * x + y * y;
+        num_a += x * u + y * v;
+        num_b += x * v - y * u;
+        den += x * x + y * y;
     }
     if (den < 1) return false;
-    m->a = num_a / den, m->b = num_b / den;
-    m->tx = cqx - (m->a * cpx - m->b * cpy), m->ty = cqy - (m->b * cpx + m->a * cpy);
+    m->a = num_a / den;
+    m->b = num_b / den;
+    m->tx = cqx - (m->a * cpx - m->b * cpy);
+    m->ty = cqy - (m->b * cpx + m->a * cpy);
     return true;
 }
 
 /* place -> cur, starting from the guess. false: too few corners agree. */
-static bool match(const tracker *t, const t_place *key, int w, int h, motion guess, motion *out, float *share, int *agree) {
+static bool match(const tracker *t, const t_place *key, int w, int h, motion guess, motion *out, float *share,
+                  int *agree) {
     pair p[T_CORNERS];
     int n = 0, visible = 0;
     const float cx = (float)(w - 1) / 2, cy = (float)(h - 1) / 2, radius = hypotf((float)w, (float)h) / 2;
@@ -235,19 +287,24 @@ static bool match(const tracker *t, const t_place *key, int w, int h, motion gue
         float x = key->c[i].x - cx, y = key->c[i].y - cy;
         float ex = x, ey = y;
         motion_point(guess, t->k1, radius, &ex, &ey);
-        ex += cx, ey += cy;
-        if (ex < 0 || ey < 0 || ex >= (float)w || ey >= (float)h) continue;   /* left the picture */
+        ex += cx;
+        ey += cy;
+        if (ex < 0 || ey < 0 || ex >= (float)w || ey >= (float)h) continue; /* left the picture */
         visible++;
         if (!follow(key->pix, t->cur, w, h, key->c[i], back, &ex, &ey)) continue;
         float qx = ex - cx, qy = ey - cy;
-        if (t->k1 != 0) lens_undo(t->k1, radius, &x, &y), lens_undo(t->k1, radius, &qx, &qy);
+        if (t->k1 != 0) {
+            lens_undo(t->k1, radius, &x, &y);
+            lens_undo(t->k1, radius, &qx, &qy);
+        }
         p[n++] = (pair){ x, y, qx, qy, true };
     }
     motion m = guess;
     int inliers = 0;
     /* outliers first judged against the guess too: a few wild ones must not steer the first fit */
     for (int i = 0; i < n; i++) {
-        const float u = guess.a * p[i].px - guess.b * p[i].py + guess.tx, v = guess.b * p[i].px + guess.a * p[i].py + guess.ty;
+        const float u = guess.a * p[i].px - guess.b * p[i].py + guess.tx,
+                    v = guess.b * p[i].px + guess.a * p[i].py + guess.ty;
         p[i].use = hypotf(u - p[i].qx, v - p[i].qy) <= 8.0f;
         inliers += p[i].use;
     }
@@ -293,7 +350,8 @@ static int recall(tracker *t, int w, int h, int skip, int most, motion *out) {
         tried++;
         if (!match(t, p, w, h, guess, out, &share, &agree)) continue;
         /* only a view that need not be left again at once */
-        if (agree >= 10 && share >= 0.6f && !far_from((motion){ out->a, out->b, out->tx * 1.25f, out->ty * 1.25f }, w, share)) {
+        if (agree >= 10 && share >= 0.6f &&
+            !far_from((motion){ out->a, out->b, out->tx * 1.25f, out->ty * 1.25f }, w, share)) {
             t->next_try = (unsigned)i;
             return i;
         }
@@ -307,10 +365,14 @@ static void remember(tracker *t, int w, int h, motion pose) {
     t_corner c[T_CORNERS];
     const int n = find_corners(t->cur, w, h, c);
     int at = -1;
-    if (t->no_memory) at = 0;
+    if (t->no_memory)
+        at = 0;
     else
         for (int i = 0; i < T_PLACES; i++) {
-            if (!t->places[i].serial) { at = i; break; }
+            if (!t->places[i].serial) {
+                at = i;
+                break;
+            }
             if (at < 0 || t->places[i].used_at < t->places[at].used_at) at = i;
         }
     t_place *p = &t->places[at];
@@ -328,9 +390,14 @@ static void remember(tracker *t, int w, int h, motion pose) {
 /* ---- public ---------------------------------------------------------------------------------- */
 
 void track_reset(tracker *t) {
-    t->have = false, t->returned = false, t->lost = 0;
-    t->place = 0, t->serial = 0, t->key_to_prev = motion_still();
-    t->next_try = 0, t->steps = 0;
+    t->have = false;
+    t->returned = false;
+    t->lost = 0;
+    t->place = 0;
+    t->serial = 0;
+    t->key_to_prev = motion_still();
+    t->next_try = 0;
+    t->steps = 0;
     for (int i = 0; i < T_PLACES; i++) t->places[i].serial = 0;
 }
 
@@ -350,7 +417,9 @@ bool track_step(tracker *t, const uint8_t *img, int w, int h, motion *step) {
     t->steps++;
     if (!t->have || t->w != w || t->h != h) {
         track_reset(t);
-        t->w = w, t->h = h, t->steps = 1;
+        t->w = w;
+        t->h = h;
+        t->steps = 1;
         remember(t, w, h, motion_still());
         memcpy(t->prev, t->cur, sizeof t->prev);
         t->have = true;
@@ -371,7 +440,8 @@ bool track_step(tracker *t, const uint8_t *img, int w, int h, motion *step) {
         t->lost = 0;
         ref->used_at = t->steps;
         leave = far_from(now, w, share);
-    } else t->lost++;
+    } else
+        t->lost++;
     memcpy(t->prev, t->cur, sizeof t->prev);
     if (!leave && known) return true;
 
@@ -379,16 +449,23 @@ bool track_step(tracker *t, const uint8_t *img, int w, int h, motion *step) {
         motion m;
         const int i = recall(t, w, h, t->place, known ? 3 : 2, &m);
         if (i >= 0) {
-            t->place = i, t->serial = t->places[i].serial, t->key_to_prev = m;
+            t->place = i;
+            t->serial = t->places[i].serial;
+            t->key_to_prev = m;
             t->places[i].used_at = t->steps;
-            t->returned = true, t->lost = 0;
+            t->returned = true;
+            t->lost = 0;
             return known;
         }
     }
-    if (leave) remember(t, w, h, motion_then(ref->pose, now));
-    else if (t->lost >= 3) {                             /* a new view, if it has enough to hold on to */
+    if (leave)
+        remember(t, w, h, motion_then(ref->pose, now));
+    else if (t->lost >= 3) { /* a new view, if it has enough to hold on to */
         t_corner c[T_CORNERS];
-        if (find_corners(t->cur, w, h, c) >= 10) remember(t, w, h, motion_then(ref->pose, last)), t->lost = 0;
+        if (find_corners(t->cur, w, h, c) >= 10) {
+            remember(t, w, h, motion_then(ref->pose, last));
+            t->lost = 0;
+        }
     }
     return known;
 }

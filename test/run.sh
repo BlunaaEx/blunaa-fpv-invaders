@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# shellcheck disable=SC2046,SC2086  # lists of files and flags are meant to be split
 # Host tests (Linux, gcc or clang). TG = a tinkerglass checkout. Nothing here touches goggles.
 # Needs: python3. With node and TG's packages installed, mod.json is
 # also checked by tinkerglass's validator. COVERAGE=1 prints line coverage (gcc).
@@ -14,64 +16,65 @@ trap '[ -z "$APP_PID" ] || kill "$APP_PID" 2>/dev/null || true' EXIT
 cd "$B"
 mkdir obj
 obj() { $CC $F -c "$1" -o "obj/$2.o"; }
+# builds test/test_NAME.c with the given objects and libraries and runs it. One command per line:
+# in "build && run", set -e would let a failed build pass.
+check() {
+    name=$1; shift
+    obj "$M/test/test_$name.c" "test_$name"
+    $CC $F "obj/test_$name.o" "$@" -o "t_$name"
+    "./t_$name"
+}
 RENDER="render draw_world draw_hud gfx art pack_data"
-APP="main host camera frame overlay game $RENDER sound track"
+APP="main host settings report camera frame anchor plane overlay game $RENDER sound track"
 for s in $APP; do obj "$M/src/$s.c" "$s"; done
 objs() { for s in "$@"; do printf 'obj/%s.o ' "$s"; done; }
 srcs() { for s in "$@"; do printf '%s/src/%s.c ' "$M" "$s"; done; }
 
 echo "== game"
-obj "$M/test/test_game.c" test_game
-$CC $F obj/test_game.o $(objs game $RENDER) -lm -o t_game && ./t_game
+check game $(objs game $RENDER) -lm
 
 echo "== sighting to world"
-obj "$M/test/test_frame.c" test_frame
-$CC $F obj/test_frame.o $(objs frame game track) -lm -o t_frame && ./t_frame
+check frame $(objs frame game track) -lm
 
 echo "== switch-off"
-obj "$M/test/test_host.c" test_host
-$CC $F obj/test_host.o $(objs host) -o t_host && ./t_host
+check host $(objs host)
 
 echo "== camera thread"
-obj "$M/test/test_camera.c" test_camera
-$CC $F obj/test_camera.o $(objs camera track) -lm -lpthread -o t_camera && ./t_camera
+check camera $(objs camera track) -lm -lpthread
 
 echo "== overlay file"
-obj "$M/test/test_overlay.c" test_overlay
-$CC $F obj/test_overlay.o obj/overlay.o -o t_overlay && ./t_overlay
+check overlay obj/overlay.o
 
 echo "== drawing"
-obj "$M/test/test_gfx.c" test_gfx
-$CC $F obj/test_gfx.o obj/gfx.o obj/art.o obj/pack_data.o -lm -o t_gfx && ./t_gfx
+check gfx obj/gfx.o obj/art.o obj/pack_data.o -lm
 
 echo "== sound"
-obj "$M/test/test_sound.c" test_sound
-$CC $F obj/test_sound.o obj/pack_data.o -lm -lpthread -o t_sound && ./t_sound
+check sound obj/pack_data.o -lm -lpthread
+# the player thread and the game share its state
+TSAN_F="-std=gnu11 -g -O1 -fsanitize=thread -I $M/src -I $M/test -I $TG/device/sdk"
+$CC $TSAN_F "$M/test/test_sound.c" "$M/src/pack_data.c" -lm -lpthread -o t_sound_tsan
+TSAN_OPTIONS=halt_on_error=1 ./t_sound_tsan
 
 echo "== fast loops"
-obj "$M/test/test_kern.c" test_kern
-$CC $F obj/test_kern.o -o t_kern && ./t_kern
+check kern
 
-echo "== Lab: own plane"
-obj "$M/test/test_plane.c" test_plane
-$CC $F obj/test_plane.o -lpthread -o t_plane && ./t_plane
+echo "== own plane"
+check plane -lpthread
 
-echo "== Lab: switches"
-obj "$M/test/test_lab.c" test_lab
-obj "$M/src/lab.c" lab_alone
-$CC $F obj/test_lab.o obj/lab_alone.o $(objs game $RENDER) -lm -lpthread -o t_lab && ./t_lab
+echo "== late correction and own plane"
+check anchor $(objs anchor game $RENDER) -lm -lpthread
+
+echo "== log"
+check report $(objs report settings game sound $RENDER) -lm -lpthread
 
 echo "== settings and prediction"
-obj "$M/test/test_small.c" test_small
-$CC $F obj/test_small.o -lm -o t_small && ./t_small
+check small obj/settings.o -lm
 
 echo "== camera motion"
-obj "$M/test/test_track.c" test_track
-$CC $F obj/test_track.o obj/track.o -lm -o t_track && ./t_track
+check track obj/track.o -lm
 
 echo "== camera source"
-obj "$M/test/test_drone.c" test_drone
-$CC $F obj/test_drone.o -lpthread -o t_drone && ./t_drone
+check drone -lpthread
 
 echo "== DJI library loading"
 mkdir full partial empty
@@ -86,16 +89,21 @@ for l in libmdcbuffer libmdcclient libduml_hal; do
     $CC -shared -fPIC "$p" -o "partial/$l.so"
 done
 obj "$M/test/test_mdc.c" test_mdc
-$CC $F obj/test_mdc.o -ldl -o t_mdc && ./t_mdc "$B/full" "$B/partial" "$B/empty"
+$CC $F obj/test_mdc.o -ldl -o t_mdc
+./t_mdc "$B/full" "$B/partial" "$B/empty"
 
 echo "== program"
+# camera, display library and Android's properties are stand-ins; without the library ($B/hal) the
+# plane is not to be had and the monster is drawn on the card
 obj "$M/test/fake_drone.c" fake_drone
-$CC $F $(objs $APP) obj/fake_drone.o -lm -lpthread -o app
+obj "$M/test/fake_props.c" fake_props
+$CC $F $(objs $APP fake_drone fake_props) -lm -lpthread -ldl -o app
+mkdir hal
+$CC -shared -fPIC "$M/test/fake_hal.c" -o hal/libduml_hal.so
 $CC $F "$M/test/check_overlay.c" -o check_overlay
 
 # the two threads under the thread sanitizer
-TSAN_F="-std=gnu11 -g -O1 -fsanitize=thread -I $M/src -I $M/test -I $TG/device/sdk"
-$CC $TSAN_F $(srcs $APP) "$M"/test/fake_drone.c -lm -lpthread -o app_tsan
+$CC $TSAN_F $(srcs $APP) "$M/test/fake_drone.c" "$M/test/fake_props.c" -lm -lpthread -ldl -o app_tsan
 
 fail() { echo "FAIL program: $*"; cat run/game.log 2>/dev/null || true; exit 1; }
 n=0
@@ -125,7 +133,7 @@ await 'test -s root/display/overlay && grep -q "test card 640x360" run/game.log'
 await '"$B/check_overlay" root/display/overlay testcard 2>/dev/null'      # drawn once the art is ready
 await 'grep -q ", card 1440x1080" run/game.log'
 sleep 0.5; "$B/check_overlay" root/display/overlay 1440
-await 'grep -q "value=Running" run/status && grep -q "detail=Frames " run/status'
+await 'grep -q "value=Running" run/status && grep -q "detail=Kills 0, score 0" run/status'
 grep -q "picture 720x540, brightness 110" run/game.log || fail "heartbeat line"
 await 'grep -q "audio:.*USB-Audio.*nodes: pcmC1D0p" run/game.log'
 unset FPV_SND_CARDS FPV_SND_DIR
@@ -133,11 +141,15 @@ stop; FPV_TESTCARD_MS=300; echo "program: test card first, then the game, counte
 
 fresh; start pan
 await 'test -s root/display/overlay'
-await 'grep -q "aliens [1-9]" run/status'
+await 'grep -q "monsters [1-9]" run/game.log'
 "$B/check_overlay" root/display/overlay 1440 tracked
-grep -q "tracked [1-9]" run/status || fail "nothing tracked"
+grep -q "tracked [1-9]" run/game.log || fail "nothing tracked"
 grep -q "ms per frame" run/game.log || fail "no timing"
-stop; echo "program: moving picture is followed, aliens appear ok"
+# tinkerglass marks a line with one of these words as an error or a warning: the regular lines of a
+# run without trouble hold none of them
+marked='(sound: card|game: weapon|anchor: |machine: |settings: ).*(error|fail|refus|cannot|warn|weak|stale|retry)'
+! grep -qE "$marked" run/game.log || fail "a regular log line reads as an error"
+stop; echo "program: moving picture is followed, monsters appear ok"
 
 fresh; start resize
 await 'test -s root/display/overlay && grep -q "frame 960x540, card 1920x1080" run/game.log'
@@ -163,9 +175,9 @@ rc=0; wait "$APP_PID" || rc=$?; APP_PID=
 [ $rc = 1 ] && [ ! -e run/status ] && [ ! -e root/display/overlay ] || fail "dead service: rc=$rc"
 echo "program: media service died ok"
 
-fresh; printf 'threads=0\npredict=0\nmemory=0\nsmall_gun=1\nlens=3\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
-await 'grep -q "aliens [1-9]" run/status'
-grep -q "switches: predict 0, memory 0, threads 0, small gun 1, lens 3 %" run/game.log || fail "switches"
+fresh; printf 'threads=0\npredict=0\nmemory=0\nlate=0\nplane=0\nsmall_gun=1\nlens=3\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
+await 'grep -q "monsters [1-9]" run/game.log'
+grep -q "switches: predict 0, memory 0, threads 0, late 0, plane 0, small gun 1, lens 3 %" run/game.log || fail "switches"
 grep -q "views 1, recognised 0" run/game.log || fail "memory switch"
 await 'grep -q "settings: predict 0, display delay 10 ms, soft correction 1, coarse large monsters 0" run/game.log'
 unset TG_CONFIG_FILE
@@ -173,33 +185,43 @@ stop; echo "program: all switches off, one thread ok"
 
 fresh; FPV_TESTCARD_MS=300
 FAKE_DRONE=pan TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan" & APP_PID=$!
-await 'grep -q "aliens [1-9]" run/status'
+await 'grep -q "monsters [1-9]" run/game.log'
 grep -q "threads 1" run/game.log || fail "not threaded"
 TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan"; wait "$APP_PID" || fail "thread sanitizer"; APP_PID=
 ! grep -q "ThreadSanitizer" run/game.log || fail "thread sanitizer report"
 echo "program: two threads, no data race reported ok"
 
-# the Lab variant, with a stand-in for the display library and Android's properties
-mkdir -p "$B/hal"
-$CC -shared -fPIC "$M/test/fake_hal.c" -o "$B/hal/libduml_hal.so"
-$CC $F -DFPV_LAB=1 $(srcs $APP lab plane) "$M"/test/fake_drone.c "$M"/test/fake_props.c -lm -lpthread -ldl -o "$B/app_lab"
-fresh; printf 'late=1\nplane=1\ntag=1\n' > conf
-TG_CONFIG_FILE=conf LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan "$B/app_lab" & APP_PID=$!
+# the plane is there: taken, used, and everything given back at the end
+fresh
+LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan "$B/app" & APP_PID=$!
 await 'grep -q "plane: GFX1 taken, dji_arhome stopped" run/game.log'
-await 'grep -q "lab: late 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
+await 'grep -q "anchor: late correction 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
 [ -e run/arhome.stopped ] || fail "no marker while arhome is stopped"
-LD_LIBRARY_PATH="$B/hal" "$B/app_lab"; wait "$APP_PID" || fail "Lab: exit code after switch-off"; APP_PID=
+LD_LIBRARY_PATH="$B/hal" "$B/app"; wait "$APP_PID" || fail "plane: exit code after switch-off"; APP_PID=
 [ ! -e run/arhome.stopped ] || fail "arhome left stopped"
-echo "program: Lab variant takes the plane, shows the monster, gives everything back ok"
+grep -q "plane: given back, dji_arhome started again" run/game.log || fail "giving back not logged"
+! grep -qE "$marked" run/game.log || fail "plane: a regular log line reads as an error"
+echo "program: takes the plane, shows the monster, gives everything back ok"
+
+# the media service dies while the monster is on the plane: the cause is logged and the picture is
+# gone before the plane is given back
+fresh
+LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=dies "$B/app" & APP_PID=$!
+await 'grep -q "value=Stopped" run/status 2>/dev/null && grep -q "given back" run/game.log'
+[ ! -e root/display/overlay ] || fail "picture left over the video"
+awk '/Stopped: media service died/ { cause = NR } /plane: given back/ { back = NR } END { exit !(cause && cause < back) }' run/game.log ||
+    fail "the cause has to be logged first"
+rc=0; wait "$APP_PID" || rc=$?; APP_PID=
+[ $rc = 1 ] || fail "dead service with the plane: rc=$rc"
+echo "program: media service died with the plane in use ok"
 
 # the follower on the camera thread and the main thread share the plane: no data race
-$CC $TSAN_F -DFPV_LAB=1 $(srcs $APP lab plane) "$M"/test/fake_drone.c "$M"/test/fake_props.c -lm -lpthread -ldl -o "$B/app_lab_tsan"
-fresh; printf 'late=1\nplane=1\ntag=1\n' > conf
-TG_CONFIG_FILE=conf LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan TSAN_OPTIONS=halt_on_error=1 "$B/app_lab_tsan" & APP_PID=$!
-await 'grep -q "lab: late 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
-LD_LIBRARY_PATH="$B/hal" TSAN_OPTIONS=halt_on_error=1 "$B/app_lab_tsan"; wait "$APP_PID" || fail "Lab: thread sanitizer"; APP_PID=
-! grep -q "ThreadSanitizer" run/game.log || fail "Lab: thread sanitizer report"
-echo "program: Lab with two threads, no data race reported ok"
+fresh
+LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan" & APP_PID=$!
+await 'grep -q "anchor: late correction 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
+LD_LIBRARY_PATH="$B/hal" TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan"; wait "$APP_PID" || fail "plane: thread sanitizer"; APP_PID=
+! grep -q "ThreadSanitizer" run/game.log || fail "plane: thread sanitizer report"
+echo "program: plane with two threads, no data race reported ok"
 
 # music: a file beside the log is named in it
 fresh; python3 -c 'import wave; w = wave.open("run/music.wav", "wb"); w.setparams((2, 2, 22050, 0, "NONE", "")); w.writeframes(bytes(88200))'
@@ -223,10 +245,11 @@ cd "$B"
 if command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/null; then
     echo "== ARM (NEON) under qemu"
     A="aarch64-linux-gnu-gcc -O3 -std=gnu11 -static -Wall -Wextra -Wno-unused-parameter -Werror -I $M/src -I $M/test -I $TG/device/sdk"
-    $A "$M/test/test_kern.c" -o a_kern && qemu-aarch64 ./a_kern
-    $A "$M/test/test_track.c" "$M/src/track.c" -lm -o a_track && qemu-aarch64 ./a_track
-    $A "$M/test/test_game.c" $(srcs game $RENDER) -lm -o a_game && qemu-aarch64 ./a_game
-    $A "$M/test/test_frame.c" $(srcs frame game track) -lm -o a_frame && qemu-aarch64 ./a_frame
+    arm() { name=$1; shift; $A "$M/test/test_$name.c" "$@" -lm -o "a_$name"; qemu-aarch64 "./a_$name"; }
+    arm kern
+    arm track $(srcs track)
+    arm game $(srcs game $RENDER)
+    arm frame $(srcs frame game track)
 else
     echo "ARM (NEON) tests SKIPPED (no aarch64-linux-gnu-gcc and qemu-aarch64)"
 fi
@@ -247,7 +270,9 @@ fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
     echo "== line coverage"
-    for s in main:main host:host camera:camera frame:frame overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound track:track; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in main:main host:host settings:settings report:report camera:camera frame:frame anchor:anchor plane:plane overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound track:track; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
     for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
 fi
+cd /
+rm -rf "$B"                             # kept after a failure, for a look at the logs
 echo "ALL TESTS PASSED"

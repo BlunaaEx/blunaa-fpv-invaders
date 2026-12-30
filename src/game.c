@@ -4,7 +4,8 @@
 #include <math.h>
 #include <string.h>
 
-/*                              name              dmg mag pool       cost shot_us  reload_us  colour       sound */
+// clang-format off
+/*    name              dmg mag pool     cost shot_us  reload_us colour       sound        melee */
 const g_weapon G_ARMS[G_WEAPONS] = {           /* the order of GUNS in tools/pack_assets.py */
     { "SHOTGUN",          3,  8, G_SHELLS,  1,  900000u, 1500000u, 0xFFFFC043u, PK_S_SHOTGUN, false },
     { "SUPER SHOTGUN",    7,  2, G_SHELLS,  2, 1400000u, 1500000u, 0xFFFFC043u, PK_S_SUPER, false },
@@ -42,16 +43,19 @@ const g_kind G_KIND[G_KINDS] = {               /* the order of MONSTERS in tools
     { "CYBERDEMON",     30, G_BALL,        1.60f, PK_S_SEE_BOSS,  PK_S_DIE_BOSS },
     { "SPIDER",         30, G_BULLET_SHOT, 1.70f, PK_S_SEE_SPIDER, PK_S_DIE_SPIDER },
 };
+// clang-format on
 
 static void event(game *g, int sound) {
     if (g->nevents < G_EVENTS) g->events[g->nevents++] = (uint8_t)sound;
 }
 
-/* A weapon comes up: its magazine is filled, and the pool holds at least that much, so that every
- * weapon of the round can be tried. */
+/* A weapon is in your hands: its magazine is filled, and the pool holds at least that much, so that
+ * every weapon of the round can be tried. */
 static void take_weapon(game *g, int which) {
     const g_weapon *arm = &G_ARMS[which];
-    g->weapon = which, g->reload_at = 0, g->ammo = arm->mag;
+    g->weapon = which;
+    g->reload_at = 0;
+    g->ammo = arm->mag;
     if (arm->mag) {
         const int need = arm->mag * arm->cost;
         if (g->pool[arm->pool] < need) g->pool[arm->pool] = need;
@@ -59,27 +63,40 @@ static void take_weapon(game *g, int which) {
     }
 }
 
+/* the next weapon of the round comes up; aiming starts afresh */
+static void next_weapon(game *g, uint64_t now) {
+    take_weapon(g, (g->weapon + 1) % G_WEAPONS);
+    g->unlocked_at = now;
+    g->target = -1;
+    event(g, PK_S_WEAPON_UP);
+}
+
 /* a new game: full health and ammunition, the first weapon, the first monster */
 static void new_round(game *g) {
-    for (int i = 0; i < G_ALIENS; i++) g->a[i].used = false;
-    memset(g->ball, 0, sizeof g->ball), memset(g->drop, 0, sizeof g->drop);
-    g->health = G_HEALTH, g->kills = g->score = g->shots = g->hits = g->spawned = 0;
+    for (int i = 0; i < G_MONSTERS; i++) g->a[i].used = false;
+    memset(g->ball, 0, sizeof g->ball);
+    memset(g->drop, 0, sizeof g->drop);
+    g->health = G_HEALTH;
+    g->kills = g->score = g->shots = g->hits = g->spawned = 0;
     g->hurt_at = g->over_at = g->took_at = g->shot_at = g->unlocked_at = g->next_spawn = 0;
-    g->occupied = false, g->target = -1;
+    g->occupied = false;
+    g->target = -1;
     for (int i = 0; i < G_POOLS; i++) g->pool[i] = G_POOL_FULL[i];
     take_weapon(g, 0);
 }
 
 void game_init(game *g, uint32_t seed) {
     memset(g, 0, sizeof *g);
-    g->rng = seed ? seed : 1;            /* the generator would stay at 0 */
+    g->rng = seed ? seed : 1; /* the generator would stay at 0 */
     g->turning = 1;
     new_round(g);
 }
 
 /* xorshift: 0 <= result < 1 */
 static float chance(game *g) {
-    g->rng ^= g->rng << 13, g->rng ^= g->rng >> 17, g->rng ^= g->rng << 5;
+    g->rng ^= g->rng << 13;
+    g->rng ^= g->rng >> 17;
+    g->rng ^= g->rng << 5;
     return (float)(g->rng >> 8) / 16777216.0f;
 }
 
@@ -93,7 +110,8 @@ static void move_point(float k1, motion m, int w, int h, float *x, float *y) {
     const float cx = (float)w / 2, cy = (float)h / 2;
     float u = *x - cx, v = *y - cy;
     motion_point(m, k1, hypotf(cx, cy), &u, &v);
-    *x = cx + u, *y = cy + v;
+    *x = cx + u;
+    *y = cy + v;
 }
 
 /* monsters stay visible (at least 36 px) and never grow beyond the card's height */
@@ -104,9 +122,9 @@ static float fit_size(float size, int card_h) {
 void game_move(game *g, motion m, float k, int card_w, int card_h) {
     const motion c = scaled(m, k);
     const float zoom = hypotf(m.a, m.b);
-    g->shifted += c.tx;                  /* for the turned views, see turn_step */
-    for (int i = 0; i < G_ALIENS; i++) {
-        g_alien *a = &g->a[i];
+    g->shifted += c.tx; /* for the turned views, see turn_step */
+    for (int i = 0; i < G_MONSTERS; i++) {
+        g_monster *a = &g->a[i];
         if (!a->used) continue;
         move_point(g->k1, c, card_w, card_h, &a->x, &a->y);
         a->size = fit_size(a->size * zoom, card_h);
@@ -125,48 +143,60 @@ void game_move(game *g, motion m, float k, int card_w, int card_h) {
     }
 }
 
-void game_place(game *g, int place, unsigned serial, motion from, bool returned, float k, int card_w, int card_h) {
+void game_place(game *g, int place, unsigned serial, motion from, bool returned, float k, int card_w,
+                int card_h) {
     if (place < 0 || place >= T_PLACES || !serial) return;
     const motion to = scaled(from, k), back = motion_inverse(to);
     const float zoom = hypotf(from.a, from.b);
-    for (int i = 0; i < G_ALIENS; i++) {
-        g_alien *a = &g->a[i];
+    for (int i = 0; i < G_MONSTERS; i++) {
+        g_monster *a = &g->a[i];
         if (!a->used) continue;
-        if (a->home[place].serial != serial) {   /* first time in this view: note it in the view's own frame */
+        if (a->home[place].serial != serial) { /* first time in this view: note it in the view's own frame */
             float x = a->x, y = a->y;
             move_point(g->k1, back, card_w, card_h, &x, &y);
-            a->home[place].serial = serial, a->home[place].x = x, a->home[place].y = y;
+            a->home[place].serial = serial;
+            a->home[place].x = x;
+            a->home[place].y = y;
             a->home[place].size = a->size / zoom;
-        } else if (returned) {                   /* seen here before: back to the noted place */
+        } else if (returned) { /* seen here before: back to the noted place */
             const float was_x = a->x + a->ox, was_y = a->y + a->oy, was_size = a->size + a->os;
-            a->x = a->home[place].x, a->y = a->home[place].y;
+            a->x = a->home[place].x;
+            a->y = a->home[place].y;
             move_point(g->k1, to, card_w, card_h, &a->x, &a->y);
             a->size = fit_size(a->home[place].size * zoom, card_h);
             /* soft: shown where it was, game_step closes the gap. A gap of more than a quarter
              * of the card is jumped: gliding that far would look like flying. */
-            a->ox = was_x - a->x, a->oy = was_y - a->y, a->os = was_size - a->size;
+            a->ox = was_x - a->x;
+            a->oy = was_y - a->y;
+            a->os = was_size - a->size;
             if (!g->soft || fabsf(a->ox) > (float)card_w / 4 || fabsf(a->oy) > (float)card_w / 4)
                 a->ox = a->oy = a->os = 0;
         }
     }
 }
 
-void game_shown(const game *g, const g_alien *a, int card_w, int card_h, float *x, float *y) {
-    *x = a->x + a->ox, *y = a->y + a->oy;
+void game_ahead(const game *g, int card_w, int card_h, float *x, float *y) {
     if (g->led) move_point(g->k1, g->lead, card_w, card_h, x, y);
 }
 
-g_alien game_seen(const game *g, const g_alien *a, int card_w, int card_h) {
-    g_alien s = *a;
+void game_shown(const game *g, const g_monster *a, int card_w, int card_h, float *x, float *y) {
+    *x = a->x + a->ox;
+    *y = a->y + a->oy;
+    game_ahead(g, card_w, card_h, x, y);
+}
+
+g_monster game_seen(const game *g, const g_monster *a, int card_w, int card_h) {
+    g_monster s = *a;
     game_shown(g, a, card_w, card_h, &s.x, &s.y);
-    if (g->led || a->os != 0) s.size = fit_size((a->size + a->os) * (g->led ? hypotf(g->lead.a, g->lead.b) : 1), card_h);
-    s.ox = s.oy = s.os = 0;              /* already in the copy */
+    if (g->led || a->os != 0)
+        s.size = fit_size((a->size + a->os) * (g->led ? hypotf(g->lead.a, g->lead.b) : 1), card_h);
+    s.ox = s.oy = s.os = 0; /* already in the copy */
     /* only the copy is limited: the world keeps the true size, so flying back shrinks it as before */
     if (g->max_share > 0 && s.size > g->max_share * (float)card_h) s.size = g->max_share * (float)card_h;
     return s;
 }
 
-void game_late(const game *g, const g_alien *a, motion newer, float remain, int card_w, int card_h,
+void game_late(const game *g, const g_monster *a, motion newer, float remain, int card_w, int card_h,
                float *dx, float *dy) {
     float px, py;
     game_shown(g, a, card_w, card_h, &px, &py);
@@ -180,31 +210,43 @@ void game_late(const game *g, const g_alien *a, motion newer, float remain, int 
 
 /* ---- appearing and disappearing -------------------------------------------------------------- */
 
-static bool alive(const g_alien *a) { return a->used && !a->died; }
+static bool alive(const g_monster *a) { return a->used && !a->died; }
+
+bool game_present(const g_monster *a, uint64_t now) {
+    return a->used && !(a->away && now - a->away >= G_AWAY_US);
+}
 
 /* A new monster at a random place of the card. */
 static void spawn(game *g, uint64_t now, int w, int h) {
-    for (int i = 0; i < G_ALIENS; i++)          /* one at a time: one left far behind makes way */
+    for (int i = 0; i < G_MONSTERS; i++) /* one at a time: one left far behind makes way */
         if (g->a[i].used && !g->a[i].died) g->a[i].used = false;
     int slot = -1;
-    for (int i = 0; i < G_ALIENS && slot < 0; i++)
+    for (int i = 0; i < G_MONSTERS && slot < 0; i++)
         if (!g->a[i].used) slot = i;
     if (slot >= 0) {
-        g_alien *a = &g->a[slot];
+        g_monster *a = &g->a[slot];
         /* the order of the calls of chance() is part of the behaviour: size, then x and y */
         const float size = (float)h * (0.14f + 0.10f * chance(g));
         float x, y;
         int tries = 0;
-        do {                                       /* never right under the crosshair */
+        do { /* never right under the crosshair */
             x = (float)w * (0.12f + 0.76f * chance(g));
             y = (float)h * (0.18f + 0.50f * chance(g));
         } while (fabsf(x - (float)w / 2) < size && fabsf(y - (float)h / 2) < size && ++tries < 20);
-        const int kind = (int)(g->spawned % G_KINDS);              /* easy to hard, then again */
+        const int kind = (int)(g->spawned % G_KINDS); /* easy to hard, then again */
         const g_kind *k = &G_KIND[kind];
-        *a = (g_alien){ .x = x, .y = y, .size = size * k->scale, .born = now, .hp = k->hp, .max_hp = k->hp,
-                        .kind = kind, .used = true, .next_attack = now + 2500000u };
+        *a = (g_monster){ .x = x,
+                          .y = y,
+                          .size = size * k->scale,
+                          .born = now,
+                          .hp = k->hp,
+                          .max_hp = k->hp,
+                          .kind = kind,
+                          .used = true,
+                          .next_attack = now + 2500000u };
         g->spawned++;
-        event(g, PK_S_TELEPORT), event(g, k->see);
+        event(g, PK_S_TELEPORT);
+        event(g, k->see);
     }
 }
 
@@ -213,22 +255,25 @@ static void spawn(game *g, uint64_t now, int w, int h) {
 static int retire(game *g, uint64_t now, int card_w, int card_h) {
     const float w = (float)card_w, h = (float)card_h;
     int live = 0;
-    for (int i = 0; i < G_ALIENS; i++) {
-        g_alien *a = &g->a[i];
+    for (int i = 0; i < G_MONSTERS; i++) {
+        g_monster *a = &g->a[i];
         if (!a->used) continue;
         if (a->died) {
             if (now - a->died >= G_DEATH_US) a->used = false;
             continue;
         }
-        const g_alien seen = game_seen(g, a, card_w, card_h);
-        if (seen.x >= 0 && seen.x < w && seen.y >= 0 && seen.y < h) a->away = 0;
-        else if (!a->away) a->away = now;
+        const g_monster seen = game_seen(g, a, card_w, card_h);
+        if (seen.x >= 0 && seen.x < w && seen.y >= 0 && seen.y < h)
+            a->away = 0;
+        else if (!a->away)
+            a->away = now;
         /* forgotten after a while out of sight, or at once when more than four card widths off */
-        if ((a->away && now - a->away >= G_FORGET_US) || fabsf(a->x - w / 2) > 4 * w || fabsf(a->y - h / 2) > 4 * w) {
+        if ((a->away && now - a->away >= G_FORGET_US) || fabsf(a->x - w / 2) > 4 * w ||
+            fabsf(a->y - h / 2) > 4 * w) {
             a->used = false;
             continue;
         }
-        if (!a->away || now - a->away < G_AWAY_US) live++;
+        if (game_present(a, now)) live++;
     }
     return live;
 }
@@ -236,13 +281,18 @@ static int retire(game *g, uint64_t now, int card_w, int card_h) {
 /* Lets the next monster appear, a few seconds after the last one has gone. */
 static void schedule_spawn(game *g, uint64_t now, int live, int card_w, int card_h) {
     if (!g->next_spawn) g->next_spawn = now + G_SPAWN_US / 2;
-    if (live >= G_LIVE) g->occupied = true;
+    if (live >= G_LIVE)
+        g->occupied = true;
     else if (g->next_spawn != G_NEVER) {
-        if (g->occupied) {                       /* it just went: a few seconds of peace */
+        if (g->occupied) { /* it just went: a few seconds of peace */
             g->occupied = false;
-            g->next_spawn = now + G_PAUSE_MIN_US + (uint64_t)(chance(g) * (float)(G_PAUSE_MAX_US - G_PAUSE_MIN_US));
+            g->next_spawn =
+                now + G_PAUSE_MIN_US + (uint64_t)(chance(g) * (float)(G_PAUSE_MAX_US - G_PAUSE_MIN_US));
         }
-        if (now >= g->next_spawn) spawn(g, now, card_w, card_h), g->occupied = true;
+        if (now >= g->next_spawn) {
+            spawn(g, now, card_w, card_h);
+            g->occupied = true;
+        }
     }
 }
 
@@ -250,11 +300,15 @@ static void schedule_spawn(game *g, uint64_t now, int live, int card_w, int card
 
 /* Makes up part of what is left of a correction, by the time since the last step. */
 static void settle(game *g, uint64_t now) {
-    const float keep = !g->stepped || now <= g->stepped ? 1 : powf(.5f, (float)(now - g->stepped) / G_SETTLE_HALF_US);
-    for (int i = 0; i < G_ALIENS; i++) {
-        g_alien *a = &g->a[i];
-        a->ox *= keep, a->oy *= keep, a->os *= keep;
-        if (!g->soft || (fabsf(a->ox) < .5f && fabsf(a->oy) < .5f && fabsf(a->os) < .5f)) a->ox = a->oy = a->os = 0;
+    const float keep =
+        !g->stepped || now <= g->stepped ? 1 : powf(.5f, (float)(now - g->stepped) / G_SETTLE_HALF_US);
+    for (int i = 0; i < G_MONSTERS; i++) {
+        g_monster *a = &g->a[i];
+        a->ox *= keep;
+        a->oy *= keep;
+        a->os *= keep;
+        if (!g->soft || (fabsf(a->ox) < .5f && fabsf(a->oy) < .5f && fabsf(a->os) < .5f))
+            a->ox = a->oy = a->os = 0;
     }
 }
 
@@ -268,60 +322,84 @@ static void turn_step(game *g, uint64_t now, float width) {
         const float us = (float)(now - g->stepped), share = us / (us + G_TURN_SMOOTH_US);
         g->speed += share * (g->shifted / width / (us / 1e6f) - g->speed);
         g->shifted = 0;
-    } else if (!g->stepped) g->shifted = 0;
+    } else if (!g->stepped)
+        g->shifted = 0;
     g->stepped = now;
-    const float v = g->speed * (float)g->turning;        /* > 0: face left */
+    const float v = g->speed * (float)g->turning; /* > 0: face left */
     if (g->view == ART_LEFT && v < G_TURN_OFF) g->view = ART_FRONT;
     if (g->view == ART_RIGHT && v > -G_TURN_OFF) g->view = ART_FRONT;
-    if (v > G_TURN_ON) g->view = ART_LEFT;
-    else if (v < -G_TURN_ON) g->view = ART_RIGHT;
+    if (v > G_TURN_ON)
+        g->view = ART_LEFT;
+    else if (v < -G_TURN_ON)
+        g->view = ART_RIGHT;
 }
-
-/* ---- shooting -------------------------------------------------------------------------------- */
 
 /* ---- fireballs, attacks, pick-ups ------------------------------------------------------------ */
 
-bool game_ball(const g_ball *b, uint64_t now, int card_h, float *x, float *y, float *size) {
+bool game_ball(const game *g, const g_ball *b, uint64_t now, int card_w, int card_h, float *x, float *y,
+               float *size) {
     if (!b->used || now < b->born) return false;
     float t = (float)(now - b->born) / (float)G_BALL_US;
     if (t > 1) t = 1;
-    *x = b->x0 + (b->x1 - b->x0) * t, *y = b->y0 + (b->y1 - b->y0) * t;
+    *x = b->x0 + (b->x1 - b->x0) * t;
+    *y = b->y0 + (b->y1 - b->y0) * t;
+    game_ahead(g, card_w, card_h, x, y);
     *size = (float)card_h * (.03f + .17f * t * t);
     return true;
 }
 
 static void hurt(game *g, uint64_t now, int damage) {
-    g->health -= damage, g->hurt_at = now;
-    if (g->health > 0) { event(g, PK_S_HURT); return; }
-    g->health = 0, g->over_at = now, g->target = -1;
+    g->health -= damage;
+    g->hurt_at = now;
+    if (g->health > 0) {
+        event(g, PK_S_HURT);
+        return;
+    }
+    g->health = 0;
+    g->over_at = now;
+    g->target = -1;
     event(g, PK_S_DEAD);
 }
 
+/* The monster comes closer. Its size in every remembered view grows with it: put back into one, it
+ * must not be as far away again as when that view was first seen. */
+static void approach(g_monster *a, float factor) {
+    a->size *= factor;
+    for (int i = 0; i < T_PLACES; i++) a->home[i].size *= factor;
+}
+
 /* A living monster: comes closer if it bites or you hold the saw, and attacks in its own time. */
-static void act(game *g, uint64_t now, g_alien *a, float passed, int card_w, int card_h) {
+static void act(game *g, uint64_t now, g_monster *a, float passed, int card_w, int card_h) {
     const g_kind *k = &G_KIND[a->kind];
     const float h = (float)card_h;
     if (now - a->born < G_GROW_US) return;
     float grow = k->attack == G_BITE ? .06f : 0;
     if (G_ARMS[g->weapon].melee) grow += .08f;
-    if (grow > 0 && a->size < .4f * h) a->size *= 1 + grow * passed;
+    if (grow > 0 && a->size < .4f * h) approach(a, 1 + grow * passed);
     if (!a->attack_at) {
         if (now < a->next_attack || a->away) return;
-        if (k->attack == G_BITE && a->size < .3f * h) return;      /* not close enough yet */
-        a->attack_at = now, a->struck = false;
+        if (k->attack == G_BITE && a->size < .3f * h) return; /* not close enough yet */
+        a->attack_at = now;
+        a->struck = false;
         return;
     }
     if (!a->struck && now - a->attack_at >= G_ATTACK_US / 2) {
         a->struck = true;
-        if (k->attack == G_BITE) event(g, PK_S_BITE), hurt(g, now, 15);
-        else if (k->attack == G_BULLET_SHOT) event(g, PK_S_GUN), hurt(g, now, 8);
-        else
+        if (k->attack == G_BITE) {
+            event(g, PK_S_BITE);
+            hurt(g, now, 15);
+        } else if (k->attack == G_BULLET_SHOT) {
+            event(g, PK_S_GUN);
+            hurt(g, now, 8);
+        } else
             for (int i = 0; i < G_BALLS; i++)
                 if (!g->ball[i].used) {
-                    const g_alien s = game_seen(g, a, card_w, card_h);
+                    const g_monster s = game_seen(g, a, card_w, card_h);
                     /* a little beside the crosshair, or the gun would always shoot it down by itself */
                     const float side = chance(g) < .5f ? -.14f : .14f;
-                    g->ball[i] = (g_ball){ s.x, s.y, (float)card_w / 2 + side * h, h / 2, now, true, k->scale >= 1.2f };
+                    g->ball[i] = (g_ball){
+                        s.x, s.y, (float)card_w / 2 + side * h, h / 2, now, true, k->scale >= 1.2f
+                    };
                     event(g, PK_S_FIREBALL);
                     break;
                 }
@@ -337,28 +415,43 @@ static void balls_step(game *g, uint64_t now, int card_w, int card_h) {
     for (int i = 0; i < G_BALLS; i++) {
         g_ball *b = &g->ball[i];
         if (!b->used || now - b->born < G_BALL_US) continue;
+        float x, y, size;
+        const bool shown = game_ball(g, b, now, card_w, card_h, &x, &y, &size);
         b->used = false;
-        if (hypotf(b->x1 - (float)card_w / 2, b->y1 - (float)card_h / 2) < .15f * (float)card_h)
-            event(g, PK_S_FIREBALL_HIT), hurt(g, now, 20);
+        if (shown && hypotf(x - (float)card_w / 2, y - (float)card_h / 2) < .15f * (float)card_h) {
+            event(g, PK_S_FIREBALL_HIT);
+            hurt(g, now, 20);
+        }
     }
 }
 
 /* What a killed monster leaves: health if you are hurt (every second time), otherwise ammunition
  * for the weapon that comes next. */
-static void leave_drop(game *g, uint64_t now, const g_alien *a, int card_h) {
+static void leave_drop(game *g, uint64_t now, const g_monster *a, int card_h) {
     int slot = 0;
     for (int i = 0; i < G_DROPS; i++) {
-        if (!g->drop[i].used) { slot = i; break; }
-        if (g->drop[i].born < g->drop[slot].born) slot = i;           /* the oldest makes way */
+        if (!g->drop[i].used) {
+            slot = i;
+            break;
+        }
+        if (g->drop[i].born < g->drop[slot].born) slot = i; /* the oldest makes way */
     }
     const float size = .1f * (float)card_h;
     const g_weapon *next = &G_ARMS[(g->weapon + 1) % G_WEAPONS];
-    g->drop[slot] = (g_drop){ .x = a->x, .y = a->y, .size = size, .first = size, .born = now, .used = true,
-                              .health = g->health < G_HEALTH && (g->kills & 1), .pool = next->pool };
+    g->drop[slot] = (g_drop){ .x = a->x,
+                              .y = a->y,
+                              .size = size,
+                              .first = size,
+                              .born = now,
+                              .used = true,
+                              .health = g->health < G_HEALTH && (g->kills & 1),
+                              .pool = next->pool };
 }
 
 static void collect(game *g, uint64_t now, g_drop *d) {
-    d->used = false, g->took_at = now, g->took_health = d->health;
+    d->used = false;
+    g->took_at = now;
+    g->took_health = d->health;
     event(g, PK_S_ITEM);
     if (d->health) {
         g->health = g->health + 25 > G_HEALTH ? G_HEALTH : g->health + 25;
@@ -374,12 +467,25 @@ static void drops_step(game *g, uint64_t now, bool aiming_free, int card_w, int 
     for (int i = 0; i < G_DROPS; i++) {
         g_drop *d = &g->drop[i];
         if (!d->used) continue;
-        if (now - d->born >= G_DROP_US) { d->used = false; continue; }
-        const float dx = fabsf(d->x - (float)card_w / 2), dy = fabsf(d->y - (float)card_h / 2);
-        if (d->size >= 1.8f * d->first && dx < .2f * (float)card_h && dy < .25f * (float)card_h) { collect(g, now, d); continue; }
-        if (!aiming_free || dx > d->size / 2 || dy > d->size / 2 || now - d->born < 500000u) { d->aimed = 0; continue; }
-        if (!d->aimed) d->aimed = now;
-        else if (now - d->aimed >= G_COLLECT_US) collect(g, now, d);
+        if (now - d->born >= G_DROP_US) {
+            d->used = false;
+            continue;
+        }
+        float x = d->x, y = d->y;
+        game_ahead(g, card_w, card_h, &x, &y);
+        const float dx = fabsf(x - (float)card_w / 2), dy = fabsf(y - (float)card_h / 2);
+        if (d->size >= 1.8f * d->first && dx < .2f * (float)card_h && dy < .25f * (float)card_h) {
+            collect(g, now, d);
+            continue;
+        }
+        if (!aiming_free || dx > d->size / 2 || dy > d->size / 2 || now - d->born < 500000u) {
+            d->aimed = 0;
+            continue;
+        }
+        if (!d->aimed)
+            d->aimed = now;
+        else if (now - d->aimed >= G_COLLECT_US)
+            collect(g, now, d);
     }
 }
 
@@ -389,9 +495,9 @@ static void drops_step(game *g, uint64_t now, bool aiming_free, int card_w, int 
 static int under_crosshair(const game *g, uint64_t now, int card_w, int card_h) {
     const float w = (float)card_w, h = (float)card_h;
     int under = -1;
-    for (int i = 0; i < G_ALIENS; i++) {
+    for (int i = 0; i < G_MONSTERS; i++) {
         if (!alive(&g->a[i]) || now - g->a[i].born < G_GROW_US) continue;
-        const g_alien a = game_seen(g, &g->a[i], card_w, card_h);
+        const g_monster a = game_seen(g, &g->a[i], card_w, card_h);
         if (fabsf(a.x - w / 2) > a.size / 2 || fabsf(a.y - h / 2) > a.size / 2) continue;
         if (under < 0 || g->a[i].size > g->a[under].size) under = i;
     }
@@ -404,7 +510,8 @@ static int ball_under(const game *g, uint64_t now, int card_w, int card_h) {
     for (int i = 0; i < G_BALLS; i++) {
         float x, y, s;
         if (g->ball[i].used && now - g->ball[i].born >= G_BALL_US / 2 &&
-            game_ball(&g->ball[i], now, card_h, &x, &y, &s) && hypotf(x - (float)card_w / 2, y - (float)card_h / 2) < s / 2 + 20)
+            game_ball(g, &g->ball[i], now, card_w, card_h, &x, &y, &s) &&
+            hypotf(x - (float)card_w / 2, y - (float)card_h / 2) < s / 2 + 20)
             return i;
     }
     return -1;
@@ -418,7 +525,8 @@ static bool ready(const game *g, uint64_t now) {
 /* one round leaves the gun */
 static void fire(game *g, uint64_t now) {
     const g_weapon *arm = &G_ARMS[g->weapon];
-    g->shots++, g->shot_at = now;
+    g->shots++;
+    g->shot_at = now;
     event(g, arm->sound);
     if (arm->mag) g->ammo--;
 }
@@ -426,12 +534,15 @@ static void fire(game *g, uint64_t now) {
 /* One shot at the monster in slot `at`: damage, kill, score, the next weapon. */
 static void shoot(game *g, uint64_t now, int at, int card_h) {
     const g_weapon *arm = &G_ARMS[g->weapon];
-    g_alien *a = &g->a[at];
+    g_monster *a = &g->a[at];
     fire(g, now);
-    g->hits++, a->hit_at = now;
+    g->hits++;
+    a->hit_at = now;
     a->hp -= arm->damage;
     if (a->hp > 0) return;
-    a->hp = 0, a->died = now, a->attack_at = 0, g->target = -1;
+    a->hp = 0;
+    a->died = now;
+    a->attack_at = 0;
     a->blown = arm->damage >= 8 || (g->kills & 1);
     g->kills++;
     g->score += (unsigned)(G_POINTS * G_KIND[a->kind].hp / 3);
@@ -439,23 +550,26 @@ static void shoot(game *g, uint64_t now, int at, int card_h) {
     event(g, G_KIND[a->kind].die);
     if (arm->sound == PK_S_ROCKET || arm->sound == PK_S_BFG) event(g, PK_S_BOOM);
     leave_drop(g, now, a, card_h);
-    take_weapon(g, (g->weapon + 1) % G_WEAPONS);
-    g->unlocked_at = now;
-    event(g, PK_S_WEAPON_UP);
+    next_weapon(g, now);
 }
 
-/* an empty magazine is filled from the pool by itself */
+/* An empty magazine is filled from the pool by itself. With nothing left there either, the next
+ * weapon comes up: without this a game could never go on (no ammunition, so no kill, so no pick-up). */
 static void reload(game *g, uint64_t now) {
     const g_weapon *arm = &G_ARMS[g->weapon];
     if (!arm->mag) return;
     if (g->reload_at) {
         if (now - g->reload_at < arm->reload_us) return;
         const int n = g->pool[arm->pool] / arm->cost < arm->mag ? g->pool[arm->pool] / arm->cost : arm->mag;
-        g->ammo = n, g->pool[arm->pool] -= n * arm->cost, g->reload_at = 0;
+        g->ammo = n;
+        g->pool[arm->pool] -= n * arm->cost;
+        g->reload_at = 0;
         event(g, PK_S_BREAK_SHUT);
     } else if (!g->ammo && g->pool[arm->pool] >= arm->cost) {
         g->reload_at = now;
         event(g, PK_S_PUMP);
+    } else if (!g->ammo) {
+        next_weapon(g, now);
     }
 }
 
@@ -464,18 +578,19 @@ static void reload(game *g, uint64_t now) {
 void game_step(game *g, uint64_t now, int card_w, int card_h) {
     g->nevents = 0;
     const float passed = !g->stepped || now <= g->stepped ? 0 : fminf((float)(now - g->stepped) / 1e6f, .2f);
-    settle(g, now);                      /* before turn_step, which moves g->stepped on */
+    settle(g, now); /* before turn_step, which moves g->stepped on */
     turn_step(g, now, (float)card_w);
     if (g->over_at) {
         if (now - g->over_at >= G_OVER_US) new_round(g);
         return;
     }
     schedule_spawn(g, now, retire(g, now, card_w, card_h), card_w, card_h);
-    for (int i = 0; i < G_ALIENS && !g->over_at; i++)
+    for (int i = 0; i < G_MONSTERS && !g->over_at; i++)
         if (alive(&g->a[i])) act(g, now, &g->a[i], passed, card_w, card_h);
     if (!g->over_at) balls_step(g, now, card_w, card_h);
-    if (g->over_at) {                    /* everything stops */
-        memset(g->ball, 0, sizeof g->ball), memset(g->drop, 0, sizeof g->drop);
+    if (g->over_at) { /* everything stops */
+        memset(g->ball, 0, sizeof g->ball);
+        memset(g->drop, 0, sizeof g->drop);
         return;
     }
     reload(g, now);
@@ -484,12 +599,20 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
     const int ball = ball_under(g, now, card_w, card_h);
     const int under = under_crosshair(g, now, card_w, card_h);
     drops_step(g, now, under < 0 && ball < 0, card_w, card_h);
-    if (under != g->target) g->target = under, g->aim_since = now;
+    if (under != g->target) {
+        g->target = under;
+        g->aim_since = now;
+    }
     if (ball >= 0 && !G_ARMS[g->weapon].melee) {
-        if (ready(g, now)) fire(g, now), g->ball[ball].used = false, event(g, PK_S_FIREBALL_HIT);
+        if (ready(g, now)) {
+            fire(g, now);
+            g->ball[ball].used = false;
+            event(g, PK_S_FIREBALL_HIT);
+        }
         return;
     }
     if (under < 0 || !ready(g, now) || now - g->aim_since < G_AIM_US) return;
-    if (G_ARMS[g->weapon].melee && game_seen(g, &g->a[under], card_w, card_h).size < .22f * (float)card_h) return;
+    if (G_ARMS[g->weapon].melee && game_seen(g, &g->a[under], card_w, card_h).size < .22f * (float)card_h)
+        return;
     shoot(g, now, under, card_h);
 }

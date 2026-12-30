@@ -10,11 +10,15 @@
 #include "game.h"
 #include "predict.h"
 
+#define FRAME_LOST_US 500000u /* "LOST" is shown only after this long without tracking */
+
 /* What has to be remembered from one picture to the next. Start with all zero. */
 typedef struct {
-    predictor pre;                       /* the last movement, for the look-ahead */
-    unsigned last_serial;                /* reference view of the last picture */
-    uint64_t idle_at;                /* when the idling saw was last heard */
+    predictor pre;        /* the last movement, for the look-ahead */
+    unsigned last_serial; /* reference view of the last picture */
+    uint64_t idle_at;     /* when the idling saw was last heard */
+    bool losing;          /* the picture is not being followed */
+    uint64_t lost_at;     /* since when */
 } follower;
 
 /* v: a sighting with a picture (kind 1); now: the time; dt_us: since the previous picture was

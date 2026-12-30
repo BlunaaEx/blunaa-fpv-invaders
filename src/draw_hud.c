@@ -7,15 +7,17 @@
 static void number(char *out, unsigned v) {
     char d[12];
     int n = 0;
-    do d[n++] = (char)('0' + v % 10), v /= 10; while (v);
+    do d[n++] = (char)('0' + v % 10), v /= 10;
+    while (v);
     for (int i = 0; i < n; i++) out[i] = d[n - 1 - i];
     out[n] = 0;
 }
 
 /* glass panel with cut corners */
 static void panel_draw(surface s, float x, float y, float w, float h) {
-    const float k = 18;                           /* size of the cut */
-    const pt v[] = { { x + k, y }, { x + w, y }, { x + w, y + h - k }, { x + w - k, y + h }, { x, y + h }, { x, y + k } };
+    const float k = 18; /* size of the cut */
+    const pt v[] = { { x + k, y },         { x + w, y }, { x + w, y + h - k },
+                     { x + w - k, y + h }, { x, y + h }, { x, y + k } };
     gfx_poly(s, v, 6, COL_PANEL, COL_PANEL);
     for (int i = 0, j = 5; i < 6; j = i++) draw_line(s, v[j].x, v[j].y, v[i].x, v[i].y, 1, COL_DIM);
     draw_line(s, x + k, y, x + k + w * .3f, y, 2.5f, COL_CYAN);
@@ -33,7 +35,8 @@ static void panel(surface s, float x, float y, int w, int h) {
     if (size[i][0] != w || size[i][1] != h) {
         memset(store[i], 0, sizeof store[i]);
         panel_draw(p, 2, 2, (float)w, (float)h);
-        size[i][0] = w, size[i][1] = h;
+        size[i][0] = w;
+        size[i][1] = h;
     }
     gfx_sprite(s, p, x - 2, y - 2, (float)p.w, (float)p.h, 0);
 }
@@ -50,7 +53,10 @@ static void middle(surface s, float cx, float y, float size, const char *t, uint
 /* the sign of an ammunition pool: shells, bullets, a rocket, a cell */
 static void ammo_sign(surface s, float x, float y, int pool) {
     if (pool == G_SHELLS)
-        for (int i = 0; i < 3; i++) box(s, x + (float)i * 18, y, 13, 32, COL_RED), box(s, x + (float)i * 18, y + 32, 13, 12, COL_AMBER);
+        for (int i = 0; i < 3; i++) {
+            box(s, x + (float)i * 18, y, 13, 32, COL_RED);
+            box(s, x + (float)i * 18, y + 32, 13, 12, COL_AMBER);
+        }
     else if (pool == G_BULLETS)
         for (int i = 0; i < 3; i++) {
             const float u = x + (float)i * 18;
@@ -62,39 +68,54 @@ static void ammo_sign(surface s, float x, float y, int pool) {
         const pt tip[] = { { x + 14, y + 16 }, { x + 26, y - 2 }, { x + 38, y + 16 } };
         gfx_poly(s, tip, 3, COL_RED, COL_RED);
         box(s, x + 14, y + 16, 24, 22, 0xFFB8C2CCu);
-        box(s, x + 6, y + 30, 8, 14, COL_RED), box(s, x + 38, y + 30, 8, 14, COL_RED);
+        box(s, x + 6, y + 30, 8, 14, COL_RED);
+        box(s, x + 38, y + 30, 8, 14, COL_RED);
     } else {
         box(s, x + 18, y - 2, 16, 6, 0xFFB8C2CCu);
         box(s, x + 6, y + 4, 40, 40, 0xFF2E6FD0u);
-        box(s, x + 14, y + 14, 24, 8, 0xFF9CD4FFu), box(s, x + 14, y + 28, 24, 8, 0xFF9CD4FFu);
+        box(s, x + 14, y + 14, 24, 8, 0xFF9CD4FFu);
+        box(s, x + 14, y + 28, 24, 8, 0xFF9CD4FFu);
     }
 }
 
-/* Everything shown here must be part of hud_key in render.c, or it will not be redrawn. */
-void draw_hud(surface s, const game *g, int bar, bool banner, bool took) {
-    const float fw = (float)s.w, fh = (float)s.h;
-    const g_weapon *arm = &G_ARMS[g->weapon];
-    char n[12];
-    /* top left: is the picture being followed */
+/* top left: is the picture being followed */
+static void field_track(surface s, const game *g) {
     panel(s, 36, 36, 250, 58);
     gfx_glow(s, 64, 64, 24, g->tracking ? 0x903DFFA2u : 0x90FF3B5Cu);
     gfx_ellipse(s, 64, 64, 11, 11, g->tracking ? COL_GREEN : COL_RED, g->tracking ? COL_GREEN : COL_RED);
     gfx_text(s, 92, 53, 24, g->tracking ? "TRACK" : "LOST", COL_WHITE);
-    /* top middle: score */
+}
+
+/* top middle: score */
+static void field_score(surface s, const game *g) {
+    const float fw = (float)s.w;
+    char n[12];
     panel(s, fw / 2 - 150, 36, 300, 58);
     gfx_text(s, fw / 2 - 126, 54, 22, "SCORE", COL_WHITE);
     number(n, g->score);
     gfx_text(s, fw / 2 + 126 - gfx_text_width(n, 34), 48, 34, n, COL_AMBER);
+}
+
+static void field_health(surface s, const game *g) {
+    const float fh = (float)s.h;
+    char n[12];
     /* bottom left: health */
     panel(s, 36, fh - 200, 360, 164);
     const uint32_t life = g->health > 30 ? COL_GREEN : COL_RED;
-    box(s, 62, fh - 164, 60, 60, 0xFFE8EEF4u);                       /* the first aid sign */
-    box(s, 84, fh - 156, 16, 44, COL_RED), box(s, 70, fh - 142, 44, 16, COL_RED);
+    box(s, 62, fh - 164, 60, 60, 0xFFE8EEF4u); /* the first aid sign */
+    box(s, 84, fh - 156, 16, 44, COL_RED);
+    box(s, 70, fh - 142, 44, 16, COL_RED);
     gfx_text(s, 144, fh - 184, 16, "HEALTH", COL_DIM | 0xFF000000u);
     number(n, (unsigned)g->health);
     gfx_text(s, 144, fh - 156, 56, n, life);
     box(s, 60, fh - 84, 312, 24, COL_EMPTY);
     if (g->health > 0) box(s, 60, fh - 84, 3.12f * (float)g->health, 24, life);
+}
+
+static void field_weapon(surface s, const game *g, int bar) {
+    const float fw = (float)s.w, fh = (float)s.h;
+    const g_weapon *arm = &G_ARMS[g->weapon];
+    char n[12];
     /* bottom right: weapon and ammunition */
     const float right = fw - 396;
     panel(s, right, fh - 200, 360, 164);
@@ -102,7 +123,7 @@ void draw_hud(surface s, const game *g, int bar, bool banner, bool took) {
     if (!arm->mag) {
         gfx_text(s, right + 24, fh - 130, 44, "NO AMMO", COL_WHITE);
     } else {
-        const uint32_t col = g->ammo > arm->mag / 5 ? COL_WHITE : COL_RED;       /* red: nearly empty */
+        const uint32_t col = g->ammo > arm->mag / 5 ? COL_WHITE : COL_RED; /* red: nearly empty */
         ammo_sign(s, right + 24, fh - 150, arm->pool);
         number(n, (unsigned)g->ammo);
         gfx_text(s, right + 104, fh - 154, 56, n, col);
@@ -115,12 +136,13 @@ void draw_hud(surface s, const game *g, int bar, bool banner, bool took) {
         } else if (g->ammo > 0)
             box(s, right + 24, fh - 84, 312.0f * (float)g->ammo / (float)arm->mag, 24, arm->colour);
     }
-    if (g->tag & TAG_SHOWN) {                        /* Lab: which variant is running, for recordings */
-        const char *t = (g->tag & TAG_LATE) ? ((g->tag & TAG_PLANE) ? "LAB 38 40" : "LAB 38")
-                                             : ((g->tag & TAG_PLANE) ? "LAB 40" : "LAB");
-        panel(s, fw - 286, 36, 250, 58);
-        gfx_text(s, fw - 260, 53, 24, t, COL_AMBER);
-    }
+}
+
+/* game over, the new weapon's name, what was picked up */
+static void field_centre(surface s, const game *g, bool banner, bool took) {
+    const float fw = (float)s.w, fh = (float)s.h;
+    const g_weapon *arm = &G_ARMS[g->weapon];
+    char n[12];
     if (g->over_at) {
         panel(s, fw / 2 - 210, fh / 2 - 190, 420, 96);
         middle(s, fw / 2, fh / 2 - 176, 40, "GAME OVER", COL_RED);
@@ -132,4 +154,14 @@ void draw_hud(surface s, const game *g, int bar, bool banner, bool took) {
         middle(s, fw / 2, 192, 26, arm->name, arm->colour);
     }
     if (took) middle(s, fw / 2, fh / 2 + 110, 28, g->took_health ? "HEALTH" : "AMMO", COL_GREEN);
+}
+
+void draw_hud_field(surface s, const game *g, int field, int bar, bool banner, bool took) {
+    switch (field) {
+    case HUD_TRACK: field_track(s, g); break;
+    case HUD_SCORE: field_score(s, g); break;
+    case HUD_HEALTH: field_health(s, g); break;
+    case HUD_WEAPON: field_weapon(s, g, bar); break;
+    default: field_centre(s, g, banner, took); break;
+    }
 }

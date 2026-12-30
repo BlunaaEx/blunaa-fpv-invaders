@@ -1,11 +1,18 @@
-# Blunaa - FPV Invaders 3.0.0 (alpha)
+# Blunaa - FPV Invaders 3.1.0 (alpha)
 
-AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod. Versions up to 2.5.1 ran on goggles; **3.0.0 is not tested on goggles.** 3.0.0 replaces the own drawings and tones by 18 Freedoom monsters built of little cubes, 13 weapons, effects and recorded sounds, and adds health, attacking monsters, pick-ups and music from a file of your own. Mod and documents carry the same version.
+AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod: monsters appear in the drone's live picture and stay where they are while you fly.
+
+**State:** versions up to 3.0.0 ran on goggles; **3.1.0 is not tested on goggles yet.** What changed: `CHANGELOG.md`. Mod and documents carry the same version.
+
+| You want to | Look at |
+|---|---|
+| play | [Install](#install-try-only-gone-after-a-restart) and [Play](#play) below |
+| understand the code | `docs/ARCHITECTURE.md` |
+| change something | `CONTRIBUTING.md` |
+| know the state and risks (German) | newest `docs/STATUS_*` |
 
 The workflow builds tinkerglass 0.4.0 with this mod and publishes its web app with GitHub Pages
 (Settings → Pages → Source: GitHub Actions). Source of the published app: tinkerglass tag `v0.4.0` plus this repository.
-
-How the code is put together: `docs/ARCHITECTURE.md`. Setup and risks: `docs/`.
 
 ## Install (try only, gone after a restart)
 1. Open the published app in Chrome or Edge, goggles on USB, **Connect**.
@@ -19,19 +26,17 @@ How the code is put together: `docs/ARCHITECTURE.md`. Setup and risks: `docs/`.
 - **Every kill brings the next of 13 weapons** (nine from fr0gOS Live AR, four from Freedoom), so that all can be tried. The new weapon gets at least one magazine. The saws only cut what is close.
 - Monsters fight back: bullets hit at once (8), fireballs fly to where you looked (20; turn away or shoot them in the second half of their flight), biters come closer (15). A kill gives 10 health. At 0: game over, after 4 s a new game.
 - A killed monster leaves ammunition or health: hold the crosshair on it, or fly up to it.
-- Settings (tinkerglass → Mods → the mod): Predict movement, Display delay, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Music, Small gun, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
+- A weapon without any ammunition left makes way for the next one.
+- Settings (tinkerglass → Mods → the mod): Predict movement, Display delay, Late correction, Own display plane, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Music, Small gun, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
 - **Sound** needs a USB-C sound adapter (without one the game is silent). Turn the volume down before putting headphones on.
-- **Music:** upload a WAV file (16 bit, mono or stereo, up to 40 MB) on the mod's page under "Music file", then switch the game on. No music is part of this repository. For a mono file: `ffmpeg -i song.mp3 -ac 1 -ar 22050 -c:a pcm_s16le music.wav`. The Lab has its own upload.
-- **Download report** in the app (before restarting the goggles) includes the game's log: every monster, kill, weapon change and hit, drawing times, sound card, memory and temperature.
+- **Music:** upload a WAV file (16 bit, mono or stereo, up to 40 MB) on the mod's page under "Music file", then switch the game on. No music is part of this repository. For a mono file: `ffmpeg -i song.mp3 -ac 1 -ar 22050 -c:a pcm_s16le music.wav`.
+- **Download report** in the app (before restarting the goggles) includes the game's log: every monster, kill, weapon change and hit, drawing times, sound card, memory and battery temperature.
 
-## Lab (test variant, `lab/mod.json`)
-A second mod, **Blunaa - FPV Invaders Lab**, built from the same sources with `-DFPV_LAB=1`, to compare against the normal one. Run only one of the two at a time. Its extra switches are off by default:
-
-- **Late correction:** just before the monster is shown it is moved by what the camera has seen since the picture it was drawn for.
-- **Own display plane:** the living monster is shown on the display plane GFX1 instead of the overlay card. With late correction on too, it follows each new camera picture. **This stops DJI's `dji_arhome` service while in use** (as tinkerglass PC Display does). What else that service does is not documented. **Bench only, never in flight.** If the screen looks wrong or the service was left stopped after a crash, restart the goggles.
-- **Test tag on screen:** `LAB`, `LAB 38`, `LAB 40` in the top right corner, to tell recordings apart.
-
-Its log (`lab:`, `plane:`, `probe:` lines) is part of **Download report**. Test plan: `docs/TESTPLAN_*`.
+## Own display plane: what to know
+- The living monster is shown on the display plane GFX1 instead of the overlay card. That is faster, and with "Late correction" it follows each camera picture.
+- **This stops DJI's `dji_arhome` service while the game runs** (as tinkerglass PC Display does) and starts it again at the end. What else that service does is not documented. If you miss something of DJI's display meanwhile, switch "Own display plane" off: the monster is then drawn with the rest.
+- If the plane is not to be had, the game does without it and says so in its log (`plane:` lines).
+- After a crash the next start of the game starts the service again; a restart of the goggles does too.
 
 ## Public release (not done yet)
 1. Repository → About → add the topic `tinkerglass-mod`.
@@ -42,7 +47,7 @@ Its log (`lab:`, `plane:`, `probe:` lines) is part of **Download report**. Test 
 ## Tests
     TG=<tinkerglass 0.4.0 checkout> ./test/run.sh
 
-Needs gcc or clang and python3; with node and the checkout's packages installed, `mod.json` is also checked by tinkerglass. They run on every push and pull request. Everything runs on the computer: **no Android build and no goggles are tested by them.** New code comes with a test.
+Needs gcc or clang and python3; `test/lint.sh` checks layout and does the static analysis. With node and the checkout's packages installed, `mod.json` is also checked by tinkerglass. Both run on every push and pull request. Everything runs on the computer: **no Android build and no goggles are tested by them.** New code comes with a test.
 
 After a change that must not alter what is drawn or how the game plays:
 

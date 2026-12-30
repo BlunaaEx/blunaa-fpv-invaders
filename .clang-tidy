@@ -1,0 +1,23 @@
+# What test/lint.sh checks. Left out: rules about style that the layout tool settles, about C library
+# calls without a check of what they return where that does not matter (log lines), and about argument
+# order, which short geometric functions always break.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  performance-*,
+  misc-*,
+  readability-duplicate-include,
+  readability-inconsistent-declaration-parameter-name,
+  readability-redundant-*,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-narrowing-conversions,
+  -bugprone-reserved-identifier,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -misc-include-cleaner,
+  -misc-no-recursion
+WarningsAsErrors: '*'
+HeaderFilterRegex: 'src/.*'

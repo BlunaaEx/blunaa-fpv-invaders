@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* See art.h. Called from the drawing thread only. */
 #include "art.h"
+#include "clock.h"
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
-#define SPECTRE 7                     /* its place in MONSTERS of tools/pack_assets.py */
+#define SPECTRE 7 /* its place in MONSTERS of tools/pack_assets.py */
 
 /* run length coded pixels of a picture, through its own colours */
 static void unpack(const pk_image *m, uint32_t *out) {
@@ -49,30 +49,33 @@ void art_cells(int kind, int view, int frame, uint32_t *out) {
     const pk_image *m = &PK_IMAGES[PK_MONSTER + (kind * PK_VIEWS + view) * PK_FRAMES + frame];
     memset(out, 0, sizeof tmp);
     unpack(m, tmp);
-    for (int y = 0; y < m->h; y++) memcpy(out + (y + m->y) * PK_GRID + m->x, tmp + y * m->w, (size_t)m->w * 4);
+    for (int y = 0; y < m->h; y++)
+        memcpy(out + (y + m->y) * PK_GRID + m->x, tmp + y * m->w, (size_t)m->w * 4);
 }
 
 static uint32_t shade(uint32_t c, int percent) {
-    const uint32_t r = (c >> 16 & 255) * (uint32_t)percent / 100, g = (c >> 8 & 255) * (uint32_t)percent / 100,
-                   b = (c & 255) * (uint32_t)percent / 100;
+    const uint32_t r = (c >> 16 & 255) * (uint32_t)percent / 100,
+                   g = (c >> 8 & 255) * (uint32_t)percent / 100, b = (c & 255) * (uint32_t)percent / 100;
     return (c & 0xFF000000u) | (r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 | (b > 255 ? 255 : b);
 }
 
 static void block(uint32_t *px, int x, int y, int w, int h, uint32_t c) {
     for (int j = 0; j < h; j++)
-        for (int i = 0; i < w; i++) px[(y + j) * ART_ALIEN + x + i] = c;
+        for (int i = 0; i < w; i++) px[(y + j) * ART_SIDE + x + i] = c;
 }
 
 /* The cubes of one picture: first their sides, two pixels down and to the right in shadow, then
  * their fronts with a light upper and a dark lower edge. */
 static void build(int kind, int view, int frame, uint32_t *px) {
     static uint32_t cell[PK_GRID * PK_GRID];
-    const int off = (ART_ALIEN - PK_GRID * ART_CUBE) / 2;
+    const int off = (ART_SIDE - PK_GRID * ART_CUBE) / 2;
     art_cells(kind, view, frame, cell);
-    memset(px, 0, (size_t)ART_ALIEN * ART_ALIEN * 4);
+    memset(px, 0, (size_t)ART_SIDE * ART_SIDE * 4);
     for (int y = 0; y < PK_GRID; y++)
         for (int x = 0; x < PK_GRID; x++)
-            if (cell[y * PK_GRID + x]) block(px, off + x * ART_CUBE + 2, off + y * ART_CUBE + 2, ART_CUBE, ART_CUBE, shade(cell[y * PK_GRID + x], 40));
+            if (cell[y * PK_GRID + x])
+                block(px, off + x * ART_CUBE + 2, off + y * ART_CUBE + 2, ART_CUBE, ART_CUBE,
+                      shade(cell[y * PK_GRID + x], 40));
     for (int y = 0; y < PK_GRID; y++)
         for (int x = 0; x < PK_GRID; x++) {
             const uint32_t c = cell[y * PK_GRID + x];
@@ -84,8 +87,8 @@ static void build(int kind, int view, int frame, uint32_t *px) {
             block(px, u + ART_CUBE - 1, v + 1, 1, ART_CUBE - 1, shade(c, 82));
         }
     if (kind != SPECTRE) return;
-    for (int i = 0; i < ART_ALIEN * ART_ALIEN; i++)
-        if (px[i]) px[i] = (px[i] & 0x00FFFFFFu) | 0x6E000000u;         /* half seen through */
+    for (int i = 0; i < ART_SIDE * ART_SIDE; i++)
+        if (px[i]) px[i] = (px[i] & 0x00FFFFFFu) | 0x6E000000u; /* half seen through */
 }
 
 static unsigned builds, worst;
@@ -97,29 +100,30 @@ unsigned art_worst_us(void) {
     return w;
 }
 
-static uint64_t clock_us(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
-}
-
 surface art_view(int kind, int view, int frame) {
-    static struct { int key; unsigned used; uint32_t *px; } slot[ART_CACHE];
+    static struct {
+        int key;
+        unsigned used;
+        uint32_t *px;
+    } slot[ART_CACHE];
     static unsigned turn;
     const int key = (kind * PK_VIEWS + view) * PK_FRAMES + frame + 1;
     int old = 0;
     turn++;
     for (int i = 0; i < ART_CACHE; i++) {
-        if (slot[i].key == key) { slot[i].used = turn; return (surface){ slot[i].px, ART_ALIEN, ART_ALIEN, NULL }; }
+        if (slot[i].key == key) {
+            slot[i].used = turn;
+            return (surface){ slot[i].px, ART_SIDE, ART_SIDE, NULL };
+        }
         if (slot[i].used < slot[old].used) old = i;
     }
-    if (!slot[old].px && !(slot[old].px = malloc((size_t)ART_ALIEN * ART_ALIEN * 4))) return (surface){ NULL, 0, 0, NULL };
+    if (!slot[old].px && !(slot[old].px = malloc((size_t)ART_SIDE * ART_SIDE * 4)))
+        return (surface){ NULL, 0, 0, NULL };
     const uint64_t from = clock_us();
     build(kind, view, frame, slot[old].px);
     if (clock_us() - from > worst) worst = (unsigned)(clock_us() - from);
     builds++;
-    slot[old].key = key, slot[old].used = turn;
-    return (surface){ slot[old].px, ART_ALIEN, ART_ALIEN, NULL };
+    slot[old].key = key;
+    slot[old].used = turn;
+    return (surface){ slot[old].px, ART_SIDE, ART_SIDE, NULL };
 }
-
-surface art_alien(int kind, int frame) { return art_view(kind, ART_FRONT, frame); }

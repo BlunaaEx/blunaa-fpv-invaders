@@ -15,15 +15,16 @@
 #define SCREEN_H 1080
 
 typedef struct {
-    const char *path;                    /* the card file */
-    int lock;                            /* descriptor of the lock file, -1 none */
-    tg_popup_hdr *hdr;                   /* the mapped card, NULL none */
-    size_t len;                          /* its mapped length */
-    uint32_t *px;                        /* canvas to draw into, w x h */
-    int w;                               /* width of the card, 0 none */
+    const char *path;  /* the card file */
+    int lock;          /* descriptor of the lock file, -1 none */
+    tg_popup_hdr *hdr; /* the mapped card, NULL none */
+    size_t len;        /* its mapped length */
+    uint32_t *px;      /* canvas to draw into, w x h */
+    int w;             /* width of the card, 0 none */
 } overlay;
 
-#define OVERLAY_NONE { .lock = -1 }
+#define OVERLAY_NONE \
+    { .lock = -1 }
 
 /* Takes the lock and removes a previous writer's card. false: the reason is in why. */
 bool overlay_claim(overlay *o, const char *path, const char *lock_path, char *why, size_t n);

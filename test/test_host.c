@@ -24,13 +24,15 @@ static pid_t holder(int old) {
             const int fd = open(LOCK, O_RDWR | O_CREAT, 0644);
             assert(fd >= 0 && flock(fd, LOCK_EX) == 0 && ftruncate(fd, 0) == 0);
             dprintf(fd, "%ld\n", (long)getpid());
-        } else assert(take_or_stop(LOCK));
+        } else
+            assert(take_or_stop(LOCK));
         assert(write(ready[1], "r", 1) == 1);
         for (;;) pause();
     }
     char c;
     assert(read(ready[0], &c, 1) == 1);
-    close(ready[0]), close(ready[1]);
+    close(ready[0]);
+    close(ready[1]);
     return pid;
 }
 
@@ -42,22 +44,23 @@ static void ended_by_switch_off(pid_t pid) {
 int main(void) {
     remove(LOCK);
     const pid_t bystander = fork();
-    if (!bystander) for (;;) pause();
+    if (!bystander)
+        for (;;) pause();
 
     pid_t run = holder(0);
-    FILE *f = fopen(LOCK, "r+");                 /* the number of an earlier run, not yet replaced */
+    FILE *f = fopen(LOCK, "r+"); /* the number of an earlier run, not yet replaced */
     assert(f);
     fprintf(f, "%ld\n", (long)bystander);
     fclose(f);
     assert(take_or_stop(LOCK) == 0);
     ended_by_switch_off(run);
-    assert(waitpid(bystander, NULL, WNOHANG) == 0);          /* left alone */
+    assert(waitpid(bystander, NULL, WNOHANG) == 0); /* left alone */
 
-    run = holder(1);                             /* a running older version is still switched off */
+    run = holder(1); /* a running older version is still switched off */
     assert(take_or_stop(LOCK) == 0);
     ended_by_switch_off(run);
 
-    assert(take_or_stop(LOCK) == 1);             /* nobody there: we are the one */
+    assert(take_or_stop(LOCK) == 1); /* nobody there: we are the one */
     kill(bystander, SIGKILL);
     waitpid(bystander, NULL, 0);
     remove(LOCK);

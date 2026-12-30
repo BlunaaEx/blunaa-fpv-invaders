@@ -23,7 +23,8 @@ static void scene(uint8_t *img, int w, int h, float dx, float dy, float turn, fl
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
             const float u = (float)x - (float)w / 2 - dx, v = (float)y - (float)h / 2 - dy;
-            const float qx = (cosf(turn) * u + sinf(turn) * v) / zoom, qy = (-sinf(turn) * u + cosf(turn) * v) / zoom;
+            const float qx = (cosf(turn) * u + sinf(turn) * v) / zoom,
+                        qy = (-sinf(turn) * u + cosf(turn) * v) / zoom;
             img[y * w + x] = (uint8_t)scene_at(qx + 4000, qy + 4000, cell);
         }
 }

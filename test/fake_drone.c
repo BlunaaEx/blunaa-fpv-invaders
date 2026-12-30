@@ -13,10 +13,14 @@
 #define W 720
 #define H 540
 
-static const char *mode(void) { const char *m = getenv("FAKE_DRONE"); return m ? m : ""; }
+static const char *mode(void) {
+    const char *m = getenv("FAKE_DRONE");
+    return m ? m : "";
+}
 
 int drone_open(int s, int fps, char *why, size_t n) {
-    (void)s, (void)fps;
+    (void)s;
+    (void)fps;
     if (strcmp(mode(), "novideo")) return 0;
     snprintf(why, n, "drone: no video (test)");
     return -1;
@@ -25,7 +29,10 @@ int drone_next(dframe_t *f, int ms) {
     static int frames;
     const int late = frames >= 10;
     if (late && !strcmp(mode(), "dies")) return -1;
-    if (late && !strcmp(mode(), "silent")) { usleep((unsigned)ms * 1000u); return 0; }
+    if (late && !strcmp(mode(), "silent")) {
+        usleep((unsigned)ms * 1000u);
+        return 0;
+    }
     usleep(33000);
     frames++;
     const int w = late && !strcmp(mode(), "resize") ? 960 : W;

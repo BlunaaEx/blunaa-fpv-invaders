@@ -36,14 +36,16 @@ static inline void kern_sample_c(const uint8_t *p, int stride, int fx, int fy, i
 }
 
 /* ---- sums of gx*e and gy*e with e = got - want ------------------------------------------------ */
-static inline void kern_mismatch_c(const int16_t *got, const int16_t *want, const int16_t *gx, const int16_t *gy, int n,
-                                   int32_t *bx, int32_t *by) {
+static inline void kern_mismatch_c(const int16_t *got, const int16_t *want, const int16_t *gx,
+                                   const int16_t *gy, int n, int32_t *bx, int32_t *by) {
     int32_t x = 0, y = 0;
     for (int i = 0; i < n; i++) {
         const int32_t e = got[i] - want[i];
-        x += e * gx[i], y += e * gy[i];
+        x += e * gx[i];
+        y += e * gy[i];
     }
-    *bx = x, *by = y;
+    *bx = x;
+    *by = y;
 }
 
 /* ---- straight alpha -> premultiplied, stored only where different; 1 if anything differed ----- */
@@ -57,7 +59,10 @@ static inline int kern_premul_c(uint32_t *dst, const uint32_t *src, int n) {
     int changed = 0;
     for (int i = 0; i < n; i++) {
         const uint32_t p = kern_premul_px(src[i]);
-        if (dst[i] != p) dst[i] = p, changed = 1;
+        if (dst[i] != p) {
+            dst[i] = p;
+            changed = 1;
+        }
     }
     return changed;
 }
@@ -70,7 +75,8 @@ static inline void kern_shrink3(const uint8_t *a, const uint8_t *b, const uint8_
         uint16x8_t s = vaddq_u16(vaddl_u8(x.val[0], x.val[1]), vaddl_u8(x.val[2], y.val[0]));
         s = vaddq_u16(s, vaddq_u16(vaddl_u8(y.val[1], y.val[2]), vaddl_u8(z.val[0], z.val[1])));
         s = vaddq_u16(vaddw_u8(s, z.val[2]), vdupq_n_u16(4));
-        const uint32x4_t lo = vmull_n_u16(vget_low_u16(s), 7282), hi = vmull_n_u16(vget_high_u16(s), 7282);   /* /9 */
+        const uint32x4_t lo = vmull_n_u16(vget_low_u16(s), 7282),
+                         hi = vmull_n_u16(vget_high_u16(s), 7282); /* /9 */
         vst1_u8(out + i, vmovn_u16(vcombine_u16(vshrn_n_u32(lo, 16), vshrn_n_u32(hi, 16))));
     }
     kern_shrink3_c(a, b, c, out + i, n - i);
@@ -108,8 +114,8 @@ static inline int32_t kern_sum4(int32x4_t v) {
     return vget_lane_s32(vpadd_s32(two, two), 0);
 }
 
-static inline void kern_mismatch(const int16_t *got, const int16_t *want, const int16_t *gx, const int16_t *gy, int n,
-                                 int32_t *bx, int32_t *by) {
+static inline void kern_mismatch(const int16_t *got, const int16_t *want, const int16_t *gx,
+                                 const int16_t *gy, int n, int32_t *bx, int32_t *by) {
     int32x4_t x = vdupq_n_s32(0), y = vdupq_n_s32(0);
     int i = 0;
     for (; i + 4 <= n; i += 4) {
@@ -130,7 +136,7 @@ static inline int kern_premul(uint32_t *dst, const uint32_t *src, int n) {
         uint8x8x4_t p = vld4_u8((const uint8_t *)(src + i));
         for (int k = 0; k < 3; k++) {
             const uint16x8_t t = vaddq_u16(vmull_u8(p.val[k], p.val[3]), half);
-            p.val[k] = vshrn_n_u16(vaddq_u16(vaddq_u16(t, one), vshrq_n_u16(t, 8)), 8);   /* /255 */
+            p.val[k] = vshrn_n_u16(vaddq_u16(vaddq_u16(t, one), vshrq_n_u16(t, 8)), 8); /* /255 */
         }
         const uint8x8x4_t o = vld4_u8((const uint8_t *)(dst + i));
         for (int k = 0; k < 4; k++) diff = vorr_u8(diff, veor_u8(o.val[k], p.val[k]));
@@ -140,10 +146,10 @@ static inline int kern_premul(uint32_t *dst, const uint32_t *src, int n) {
     return tail || vget_lane_u64(vreinterpret_u64_u8(diff), 0) != 0;
 }
 #else
-#define kern_shrink3 kern_shrink3_c
-#define kern_sad kern_sad_c
-#define kern_sample kern_sample_c
+#define kern_shrink3  kern_shrink3_c
+#define kern_sad      kern_sad_c
+#define kern_sample   kern_sample_c
 #define kern_mismatch kern_mismatch_c
-#define kern_premul kern_premul_c
+#define kern_premul   kern_premul_c
 #endif
 #endif
