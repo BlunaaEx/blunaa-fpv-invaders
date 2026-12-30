@@ -9,7 +9,10 @@
 
 int stopping(void) { return 0; }
 
-static long size_of(const char *p) { struct stat s; return stat(p, &s) ? -1 : (long)s.st_size; }
+static long size_of(const char *p) {
+    struct stat s;
+    return stat(p, &s) ? -1 : (long)s.st_size;
+}
 
 static tg_popup_hdr head_of(const char *p) {
     tg_popup_hdr h;
@@ -22,10 +25,11 @@ static tg_popup_hdr head_of(const char *p) {
 int main(void) {
     char why[100] = "";
     overlay o = OVERLAY_NONE;
-    assert(!overlay_claim(&o, "none/card", "none/lock", why, sizeof why) && !strcmp(why, "no overlay directory"));
+    assert(!overlay_claim(&o, "none/card", "none/lock", why, sizeof why) &&
+           !strcmp(why, "no overlay directory"));
     overlay_close(&o);
 
-    FILE *f = fopen("card", "w");                     /* a previous writer's */
+    FILE *f = fopen("card", "w"); /* a previous writer's */
     assert(f);
     fclose(f);
     o = (overlay)OVERLAY_NONE;
@@ -42,7 +46,7 @@ int main(void) {
 
     overlay_take_down(&o);
     assert(!o.hdr && o.w == 0 && access("card", F_OK) != 0);
-    overlay_take_down(&o);                            /* twice is harmless */
+    overlay_take_down(&o); /* twice is harmless */
     assert(overlay_resize(&o, 1440, 1080) && access("card", F_OK) == 0);
 
     /* a second program finds the card in use and must leave it alone (takes about 2 s) */

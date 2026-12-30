@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/* Host test: what is written to the log. */
+#include <assert.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "anchor.h"
+#include "bridge.h"
+#include "host.h"
+#include "report.h"
+
+static char logged[8000];
+void vlog(const char *fmt, ...) {
+    va_list a;
+    va_start(a, fmt);
+    const size_t n = strlen(logged);
+    vsnprintf(logged + n, sizeof logged - n, fmt, a);
+    va_end(a);
+    strncat(logged, "\n", sizeof logged - strlen(logged) - 1);
+}
+void anchor_report(void) { vlog("anchor: here"); }
+const char *env_or(const char *name, const char *fallback) { return getenv(name) ? getenv(name) : fallback; }
+void probe_audio(const char *cards, const char *dir) { vlog("audio: %s %s", cards, dir); }
+
+static void file(const char *path, const char *text) {
+    FILE *f = fopen(path, "w");
+    assert(f);
+    fputs(text, f);
+    fclose(f);
+}
+
+static void test_battery(void) {
+    int t = -1;
+    assert(!report_battery("nothing.log", &t));
+    file("box.log", "no battery here, temperature:999\n");
+    assert(!report_battery("box.log", &t) && t == -1);
+    file("box.log", "x: 1,10,real_soc:97,bat_on_charge:1,cur:3,temperature:250,\n"
+                    "x: 1,10,real_soc:96,bat_on_charge:0,cur:3,temperature:312,\nother temperature:7\n");
+    assert(report_battery("box.log", &t) && t == 312); /* the last entry */
+    file("box.log", "real_soc:97,temperature:none\n");
+    assert(!report_battery("box.log", &t));
+    /* only the end of a long log is looked at */
+    FILE *f = fopen("box.log", "w");
+    fputs("real_soc:97,temperature:111,\n", f);
+    for (int i = 0; i < 100000; i++) fputc('.', f);
+    fclose(f);
+    assert(!report_battery("box.log", &t));
+    f = fopen("box.log", "a");
+    fputs("real_soc:97,temperature:-55,\n", f);
+    fclose(f);
+    assert(report_battery("box.log", &t) && t == -55);
+}
+
+static void test_events(void) {
+    game g;
+    game_init(&g, 1);
+    snapshot was = report_look(&g);
+    report_events(&was, &g, 1440, 1080);
+    assert(!*logged); /* nothing happened */
+    g.stepped = 5000000;
+    g.a[0] = (g_monster){ .size = 200, .born = 5000000, .hp = 3, .kind = 1, .used = true };
+    g.spawned = 1;
+    g.health = 80;
+    report_events(&was, &g, 1440, 1080);
+    assert(strstr(logged, "spawn: SERGEANT (1), size 200 px on a 1440x1080 card, hp 3, weapon SHOTGUN"));
+    assert(strstr(logged, "hurt: health 100 -> 80") && !strstr(logged, "kill:"));
+    *logged = 0;
+    was = report_look(&g);
+    g.stepped = g.a[0].died = 7000000;
+    g.a[0].blown = true;
+    g.kills = 1;
+    g.weapon = 1;
+    g.ammo = 2;
+    g.over_at = 7000000;
+    g.score = 100;
+    g.took_at = 7000000;
+    report_events(&was, &g, 1440, 1080);
+    assert(strstr(logged, "kill: SERGEANT, burst, size 200 px, 2000 ms after it appeared"));
+    assert(strstr(logged, "weapon: SHOTGUN -> SUPER SHOTGUN (2 of 13), magazine 2"));
+    assert(strstr(logged, "pick-up: ammunition") && strstr(logged, "game over: kills 1, score 100"));
+}
+
+/* the block holds the means and starts the counters afresh; no word in it looks like trouble */
+static void test_block(void) {
+    game g;
+    game_init(&g, 1);
+    settings set;
+    settings_read(&set, NULL);
+    const sighting v = { .fw = 720, .fh = 540, .light = 60, .places = 2 };
+    tally t = { .first = 1000000,
+                .beat = 1000000,
+                .frames = 300,
+                .tracked = 280,
+                .since = 100,
+                .follow_us = 500000,
+                .draw_us = 900000,
+                .send_us = 400000,
+                .worst_us = 31000,
+                .biggest = 222 };
+    file("box.log", "real_soc:97,temperature:253,\n");
+    setenv("FPV_BLACKBOX", "box.log", 1);
+    *logged = 0;
+    report_block(&t, 4400000, &g, &v, 42000, &set);
+    assert(strstr(logged, "Frames 300, tracked 280") && strstr(logged, "34 ms per frame"));
+    assert(strstr(logged, "track 5 ms, draw 9 ms, send 4 ms; delay 42 ms; views 2"));
+    assert(strstr(logged, "worst frame: draw and send 31 ms; largest monster 222 px"));
+    assert(strstr(logged, "anchor: here") && strstr(logged, "battery 25.3 C"));
+    static const char *const MARKED[] = {
+        "error", "fail", "refus", "cannot", "warn", "weak", "stale", "retry"
+    };
+    for (size_t i = 0; i < sizeof MARKED / sizeof *MARKED; i++) assert(!strstr(logged, MARKED[i]));
+    assert(t.frames == 300 && t.first == 1000000 && t.beat == 4400000 && !t.since && !t.draw_us &&
+           !t.worst_us);
+    setenv("FPV_BLACKBOX", "nothing.log", 1);
+    *logged = 0;
+    report_block(&t, 9400000, &g, &v, 42000, &set); /* no picture since: nothing is divided by 0 */
+    assert(strstr(logged, "0 ms per frame") && strstr(logged, "battery temperature unknown"));
+}
+
+int main(void) {
+    test_battery();
+    test_events();
+    test_block();
+    puts("report: battery, events and the regular lines ok");
+    return 0;
+}

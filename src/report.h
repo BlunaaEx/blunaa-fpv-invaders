@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/*
+ * What the game writes to its log (game.log) for later analysis: one line per event as it happens
+ * and a block of lines every five seconds.
+ *
+ * tinkerglass shows a line red when it holds "error", "fail", "refus" or "cannot", and yellow for
+ * "warn", "weak", "stale" or "retry". So the regular lines use these words only when something is
+ * wrong; test/run.sh checks it.
+ */
+#ifndef FPV_INVADERS_REPORT_H
+#define FPV_INVADERS_REPORT_H
+#include <stdbool.h>
+#include <stdint.h>
+#include "camera.h"
+#include "game.h"
+#include "settings.h"
+
+#define REPORT_US 5000000u /* time between two blocks */
+
+/* counters of the main loop */
+typedef struct {
+    uint64_t first, beat;                   /* time of the first picture and of the last block */
+    unsigned long frames, tracked, returns; /* since the start: pictures, followed, views recognised */
+    /* since the last block */
+    unsigned long since;                  /* pictures */
+    unsigned long folded;                 /* pictures folded into a newer one */
+    uint64_t follow_us, draw_us, send_us; /* time spent */
+    uint64_t worst_us;                    /* the longest drawing plus sending */
+    float biggest;                        /* the largest monster shown, px */
+} tally;
+
+/* The game before a step, to see afterwards what happened in it. */
+typedef struct {
+    unsigned spawned, kills;
+    int weapon, health;
+    uint64_t took_at, over_at;
+} snapshot;
+snapshot report_look(const game *g);
+/* One line for each thing that happened since: monster, kill, weapon, pick-up, hit, game over. */
+void report_events(const snapshot *was, const game *g, int card_w, int card_h);
+
+/* The block of lines; starts the counters "since the last block" afresh. */
+void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint64_t latency_us,
+                  const settings *set);
+
+/* The goggles' battery temperature from the last such entry of a DJI system log, in tenths of a
+ * degree. false: no log or no entry. */
+bool report_battery(const char *path, int *tenths);
+#endif

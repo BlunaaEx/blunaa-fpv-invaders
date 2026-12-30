@@ -4,9 +4,12 @@
 
 static int arhome_on = 1;
 int __system_property_get(const char *name, char *value) {
-    if (!strcmp(name, "dji.arhome_service")) strcpy(value, arhome_on ? "1" : "0");
-    else if (!strcmp(name, "init.svc.dji_arhome")) strcpy(value, arhome_on ? "running" : "stopped");
-    else return 0;
+    if (!strcmp(name, "dji.arhome_service"))
+        strcpy(value, arhome_on ? "1" : "0");
+    else if (!strcmp(name, "init.svc.dji_arhome"))
+        strcpy(value, arhome_on ? "running" : "stopped");
+    else
+        return 0;
     return (int)strlen(value);
 }
 int __system_property_set(const char *name, const char *value) {

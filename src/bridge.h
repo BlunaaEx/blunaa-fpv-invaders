@@ -13,8 +13,17 @@ uint64_t now_us(void);
 void vlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 int stopping(void);
 
-typedef struct { unsigned long callbacks, dropped; unsigned queue; uint64_t t; } lv_counters_t;
-typedef struct { uint8_t *data; size_t len; int w, h; uint64_t pts_us; } dframe_t;
+typedef struct {
+    unsigned long callbacks, dropped;
+    unsigned queue;
+    uint64_t t;
+} lv_counters_t;
+typedef struct {
+    uint8_t *data;
+    size_t len;
+    int w, h;
+    uint64_t pts_us;
+} dframe_t;
 
 int drone_open(int scale, int fps, char *why, size_t n);
 int drone_next(dframe_t *out, int ms);

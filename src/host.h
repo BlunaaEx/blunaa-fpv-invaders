@@ -12,7 +12,8 @@ void host_catch_signals(void);
 /* The environment variable, or fallback when it is unset or empty. */
 const char *env_or(const char *name, const char *fallback);
 
-/* Writes the status file the menu and Home show. tone: "green", "amber" or "red". */
+/* Writes the status file the menu and Home show, if it differs from what was last written.
+ * tone: "green", "amber" or "red". */
 void write_status(const char *path, const char *tone, const char *value, const char *detail);
 
 /* The menu starts the program again to switch the mod off. 1: we are the only one and hold the

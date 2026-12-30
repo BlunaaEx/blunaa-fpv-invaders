@@ -10,16 +10,22 @@
 #define H 1080
 
 static int played[32], plays;
-void sound_play(int which) { assert(plays < 32); played[plays++] = which; }
+void sound_play(int which) {
+    assert(plays < 32);
+    played[plays++] = which;
+}
 
 static sighting still(void) {
-    return (sighting){ .kind = 1, .step = motion_still(), .from = motion_still(), .known = true, .serial = 1 };
+    return (
+        sighting){ .kind = 1, .step = motion_still(), .from = motion_still(), .known = true, .serial = 1 };
 }
 
 static void one(game *g, float x, float y) {
     game_init(g, 1);
     g->next_spawn = G_NEVER;
-    g->a[0] = (g_alien){ .x = x, .y = y, .size = 150, .hp = 99, .max_hp = 99, .used = true, .next_attack = G_NEVER };
+    g->a[0] = (g_monster){
+        .x = x, .y = y, .size = 150, .hp = 99, .max_hp = 99, .used = true, .next_attack = G_NEVER
+    };
 }
 
 static void test_motion_and_places(void) {
@@ -27,15 +33,29 @@ static void test_motion_and_places(void) {
     one(&g, 300, 300);
     follower f = { 0 };
     sighting v = still();
-    v.step.tx = 5, v.step.ty = -2;
+    v.step.tx = 5;
+    v.step.ty = -2;
     frame_update(&g, &f, &v, 1000000, 0, 0, 6, W, H);
     assert(g.tracking && g.a[0].x == 330 && g.a[0].y == 288);
     assert(g.a[0].home[0].serial == 1 && f.last_serial == 1);
     /* lost: the monster stays put and the HUD is told; no new place is noted for the same view */
-    v = still(), v.known = false;
+    v = still();
+    v.known = false;
     g.a[0].home[0].x = 111;
     frame_update(&g, &f, &v, 1033000, 33000, 0, 6, W, H);
-    assert(!g.tracking && g.a[0].x == 330 && g.a[0].home[0].x == 111);
+    assert(g.tracking && g.a[0].x == 330 && g.a[0].home[0].x == 111);
+    /* LOST is shown only after half a second without tracking */
+    frame_update(&g, &f, &v, 1532999, 33000, 0, 6, W, H);
+    assert(g.tracking);
+    frame_update(&g, &f, &v, 1533000, 33000, 0, 6, W, H);
+    assert(!g.tracking);
+    /* one tracked picture shows TRACK again, and the half second starts anew */
+    sighting back = still();
+    frame_update(&g, &f, &back, 1566000, 33000, 0, 6, W, H);
+    assert(g.tracking);
+    frame_update(&g, &f, &v, 1600000, 33000, 0, 6, W, H);
+    frame_update(&g, &f, &v, 2099999, 33000, 0, 6, W, H);
+    assert(g.tracking);
 }
 
 static void test_lead(void) {
@@ -46,7 +66,7 @@ static void test_lead(void) {
     sighting v = still();
     v.step.tx = 2;
     for (int i = 0; i < 3; i++) frame_update(&g, &f, &v, 1000000 + 33000u * i, 33000, 66000, 6, W, H);
-    assert(g.lead.tx > 0 && fabsf(g.lead.ty) < .001f);     /* it will have moved on */
+    assert(g.lead.tx > 0 && fabsf(g.lead.ty) < .001f); /* it will have moved on */
 }
 
 /* A longer delay looks further ahead; soft correction steadies the look-ahead. */
@@ -55,11 +75,12 @@ static void test_delay_and_steady(void) {
     for (int n = 0; n < 3; n++) {
         game g;
         one(&g, 300, 300);
-        g.led = true, g.soft = n == 2;
+        g.led = true;
+        g.soft = n == 2;
         follower f = { 0 };
         sighting v = still();
         for (int i = 0; i < 4; i++) {
-            v.step.tx = i == 3 ? 3 : 2;                     /* a small twitch in the last picture */
+            v.step.tx = i == 3 ? 3 : 2; /* a small twitch in the last picture */
             frame_update(&g, &f, &v, 1000000 + 33000u * i, 33000, n ? 76000 : 66000, 6, W, H);
         }
         ahead[n] = g.lead.tx;
@@ -78,9 +99,14 @@ static void test_sounds(void) {
     for (int i = 0; i < 400; i++, now += 33000) {
         frame_update(&g, &f, &v, now, 33000, 0, 6, W, H);
         for (int k = 0; k < plays; k++)
-            if (played[k] == PK_S_PUMP) pump++;
-            else if (played[k] == PK_S_BREAK_SHUT) shut++;
-            else assert(played[k] == PK_S_SHOTGUN), shots++;
+            if (played[k] == PK_S_PUMP)
+                pump++;
+            else if (played[k] == PK_S_BREAK_SHUT)
+                shut++;
+            else {
+                assert(played[k] == PK_S_SHOTGUN);
+                shots++;
+            }
         plays = 0;
     }
     assert((unsigned)shots == g.shots && shots > G_ARMS[0].mag && pump >= 1 && shut >= 1);

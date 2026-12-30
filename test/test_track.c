@@ -14,24 +14,27 @@ static uint8_t img[W * H];
 static tracker t;
 
 /* Follow one wall point through `frames` pictures; returns how far the estimate ends off, px. */
-static float follow(const char *name, int frames, float vx, float vy, float vturn, float vzoom, int noise, float wobble) {
+static float follow(const char *name, int frames, float vx, float vy, float vturn, float vzoom, int noise,
+                    float wobble) {
     track_reset(&t);
-    float x = 30, y = -20, worst = 0;                       /* from the centre */
+    float x = 30, y = -20, worst = 0; /* from the centre */
     int lost = 0;
     for (int i = 0; i <= frames; i++) {
         const float dx = vx * (float)i + wobble * sinf((float)i), dy = vy * (float)i;
         const float turn = vturn * (float)i, zoom = powf(1 + vzoom, (float)i);
         scene(img, W, H, dx, dy, turn, zoom);
         for (int k = 0; noise && k < W * H; k++) {
-            const int v = img[k] + rand() % (2 * noise + 1) - noise + (i & 1) * 12;   /* and exposure flicker */
+            const int v = img[k] + rand() % (2 * noise + 1) - noise + (i & 1) * 12; /* and exposure flicker */
             img[k] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
         }
         motion m;
         const bool known = track_step(&t, img, W, H, &m);
         assert(known || i == 0 || ++lost);
         const float nx = m.a * x - m.b * y + m.tx, ny = m.b * x + m.a * y + m.ty;
-        x = nx, y = ny;
-        const float tx = zoom * (cosf(turn) * 30 - sinf(turn) * -20) + dx, ty = zoom * (sinf(turn) * 30 + cosf(turn) * -20) + dy;
+        x = nx;
+        y = ny;
+        const float tx = zoom * (cosf(turn) * 30 - sinf(turn) * -20) + dx,
+                    ty = zoom * (sinf(turn) * 30 + cosf(turn) * -20) + dy;
         if (hypotf(x - tx, y - ty) > worst) worst = hypotf(x - tx, y - ty);
     }
     printf("track: %-22s worst error %.2f px over %d pictures, %d lost\n", name, worst, frames, lost);
@@ -54,7 +57,8 @@ static float there_and_back(const char *name, float factor, int half) {
         if (err > worst) worst = err;
     }
     const float end = hypotf(x - 30, y + 20);
-    printf("track: %-22s worst error %.2f px, back at the start %.2f px, %d places\n", name, worst, end, track_places(&t));
+    printf("track: %-22s worst error %.2f px, back at the start %.2f px, %d places\n", name, worst, end,
+           track_places(&t));
     assert(end < 1.5f);
     return worst;
 }
@@ -63,15 +67,18 @@ static float there_and_back(const char *name, float factor, int half) {
  * unseen way until a view from before is recognised. Like the game, the test notes where its point
  * was in each view and puts it back there. Returns the error at the end, px. */
 static float come_back(bool memory) {
-    static struct { unsigned serial; float x, y; } home[T_PLACES];
+    static struct {
+        unsigned serial;
+        float x, y;
+    } home[T_PLACES];
     memset(home, 0, sizeof home);
     t.no_memory = !memory;
     track_reset(&t);
-    float cam = 0, x = 0, y = 0;                              /* camera position, estimate of a point */
+    float cam = 0, x = 0, y = 0; /* camera position, estimate of a point */
     for (int i = 0; i < 140; i++) {
         const bool dark = i >= 45 && i < 55;
-        if (i >= 5 && i < 65) cam -= 5;                       /* away: 300 px, 10 steps of it unseen */
-        if (i >= 70 && i < 130) cam += 5;                     /* and back */
+        if (i >= 5 && i < 65) cam -= 5;   /* away: 300 px, 10 steps of it unseen */
+        if (i >= 70 && i < 130) cam += 5; /* and back */
         scene(img, W, H, cam, 0, 0, 1);
         if (dark) memset(img, 20, sizeof img);
         motion m;
@@ -80,11 +87,14 @@ static float come_back(bool memory) {
         if (t.returned && home[t.place].serial == t.serial) {
             float px = home[t.place].x, py = home[t.place].y;
             motion_point(t.key_to_prev, 0, 1, &px, &py);
-            x = px, y = py;
+            x = px;
+            y = py;
         } else if (known && home[t.place].serial != t.serial) {
             float px = x, py = y;
             motion_point(motion_inverse(t.key_to_prev), 0, 1, &px, &py);
-            home[t.place].serial = t.serial, home[t.place].x = px, home[t.place].y = py;
+            home[t.place].serial = t.serial;
+            home[t.place].x = px;
+            home[t.place].y = py;
         }
     }
     t.no_memory = false;
@@ -110,8 +120,8 @@ static float two_depths(float far_end, float near_end) {
         const float err = hypotf(x - zn * 40, y - zn * 35);
         if (err > worst) worst = err;
     }
-    printf("track: two depths %.2f/%.2f: near point worst %.1f px, back at the start %.1f px\n", far_end, near_end, worst,
-           hypotf(x - 40, y - 35));
+    printf("track: two depths %.2f/%.2f: near point worst %.1f px, back at the start %.1f px\n", far_end,
+           near_end, worst, hypotf(x - 40, y - 35));
     return worst;
 }
 
@@ -131,7 +141,7 @@ int main(void) {
     assert(there_and_back("farther and back", 0.6f, 40) < 3.0f);
     assert(there_and_back("fast closer and back", 1.8f, 10) < 5.0f);
 
-    assert(two_depths(1.2f, 1.8f) < 45);      /* measured about 30 px: see the research paper */
+    assert(two_depths(1.2f, 1.8f) < 45); /* measured about 30 px: see the research paper */
     assert(two_depths(0.85f, 0.6f) < 20);
 
     const float without = come_back(false), with = come_back(true);
@@ -142,14 +152,16 @@ int main(void) {
     motion m;
     memset(flat, 90, sizeof flat);
     track_reset(&t);
-    for (int i = 0; i < 8; i++) assert(!track_step(&t, flat, W, H, &m) && m.a == 1 && m.b == 0 && m.tx == 0 && m.ty == 0);
-    assert(track_places(&t) == 1);                             /* nothing to hold on to is not remembered */
+    for (int i = 0; i < 8; i++)
+        assert(!track_step(&t, flat, W, H, &m) && m.a == 1 && m.b == 0 && m.tx == 0 && m.ty == 0);
+    assert(track_places(&t) == 1); /* nothing to hold on to is not remembered */
     assert(!track_step(&t, flat, 20, 20, &m) && !track_step(&t, flat, T_MAX_W + 1, 100, &m));
 
     /* lens: redo undoes undo, and with k1 0 a point moves exactly as without */
     for (float k1 = -0.2f; k1 <= 0.25f; k1 += 0.05f) {
         float x = 700, y = -500;
-        lens_undo(k1, 900, &x, &y), lens_redo(k1, 900, &x, &y);
+        lens_undo(k1, 900, &x, &y);
+        lens_redo(k1, 900, &x, &y);
         assert(fabsf(x - 700) < 0.5f && fabsf(y + 500) < 0.5f);
     }
     t.k1 = 0.05f;

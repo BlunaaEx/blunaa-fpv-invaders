@@ -7,18 +7,18 @@
 #include <string.h>
 #include "card_write.h"
 #include "art.h"
+#include "draw.h"
 #include "game.h"
 #include "render.h"
 
-#define W 1440
-#define H 1080
+#define W    1440
+#define H    1080
 #define STEP 33000u
-#define HP 3                             /* of the first monster */
-
+#define HP   3 /* of the first monster */
 
 static int count(const game *g) {
     int n = 0;
-    for (int i = 0; i < G_ALIENS; i++) n += g->a[i].used && !g->a[i].died;
+    for (int i = 0; i < G_MONSTERS; i++) n += g->a[i].used && !g->a[i].died;
     return n;
 }
 
@@ -29,29 +29,34 @@ static void test_spawn(void) {
     game_init(&g, 7);
     uint64_t now = 1000000;
     game_step(&g, now, W, H);
-    assert(count(&g) == 0);                                  /* a moment of peace first */
+    assert(count(&g) == 0); /* a moment of peace first */
     for (int i = 0; i < 400; i++, now += STEP) {
         game_step(&g, now, W, H);
         assert(count(&g) <= G_LIVE);
     }
     assert(count(&g) == 1 && G_LIVE == 1 && g.spawned == 1 && g.shots == 0);
-    for (int i = 0; i < G_ALIENS; i++) {
-        const g_alien *a = &g.a[i];
+    for (int i = 0; i < G_MONSTERS; i++) {
+        const g_monster *a = &g.a[i];
         if (!a->used) continue;
         assert(a->x > 0 && a->x < W && a->y > 0 && a->y < H && a->size >= 0.14f * H && a->size <= 0.24f * H);
         assert(fabsf(a->x - W / 2) >= a->size || fabsf(a->y - H / 2) >= a->size);
     }
     /* the same seed gives the same game, another seed another one */
     game a, b;
-    game_init(&a, 3), game_init(&b, 4);
-    game_step(&a, 1, W, H), game_step(&b, 1, W, H);
-    game_step(&a, G_SPAWN_US, W, H), game_step(&b, G_SPAWN_US, W, H);
+    game_init(&a, 3);
+    game_init(&b, 4);
+    game_step(&a, 1, W, H);
+    game_step(&b, 1, W, H);
+    game_step(&a, G_SPAWN_US, W, H);
+    game_step(&b, G_SPAWN_US, W, H);
     assert(a.a[0].used && b.a[0].used && (a.a[0].x != b.a[0].x || a.a[0].y != b.a[0].y));
 }
 
 /* a monster that never attacks */
-static g_alien peaceful(float x, float y, float size, int hp) {
-    return (g_alien){ .x = x, .y = y, .size = size, .hp = hp, .max_hp = hp, .used = true, .next_attack = G_NEVER };
+static g_monster peaceful(float x, float y, float size, int hp) {
+    return (g_monster){
+        .x = x, .y = y, .size = size, .hp = hp, .max_hp = hp, .used = true, .next_attack = G_NEVER
+    };
 }
 
 static void one(game *g, float x, float y, float size) {
@@ -63,12 +68,12 @@ static void one(game *g, float x, float y, float size) {
 static void test_move(void) {
     game g;
     one(&g, 720 + 100, 540, 120);
-    game_move(&g, (motion){ 1, 0, 3, -2 }, 4, W, H);        /* shift, in tracker px */
+    game_move(&g, (motion){ 1, 0, 3, -2 }, 4, W, H); /* shift, in tracker px */
     assert(g.a[0].x == 832 && g.a[0].y == 532 && g.a[0].size == 120);
     one(&g, 720 + 100, 540, 120);
-    game_move(&g, (motion){ 0, 1, 0, 0 }, 4, W, H);         /* a quarter turn about the centre */
+    game_move(&g, (motion){ 0, 1, 0, 0 }, 4, W, H); /* a quarter turn about the centre */
     assert(fabsf(g.a[0].x - 720) < .01f && fabsf(g.a[0].y - 640) < .01f);
-    game_move(&g, (motion){ 2, 0, 0, 0 }, 4, W, H);         /* closer: farther out and bigger */
+    game_move(&g, (motion){ 2, 0, 0, 0 }, 4, W, H); /* closer: farther out and bigger */
     assert(fabsf(g.a[0].y - 740) < .01f && fabsf(g.a[0].size - 240) < .01f);
     for (int i = 0; i < 9; i++) game_move(&g, (motion){ 2, 0, 0, 0 }, 4, W, H);
     assert(g.a[0].size == H);
@@ -82,25 +87,25 @@ static void test_away(void) {
     uint64_t now = 1000;
     game_step(&g, now, W, H);
     game_step(&g, now + G_FORGET_US - 1, W, H);
-    assert(g.a[0].used);                                     /* it waits outside the picture */
+    assert(g.a[0].used); /* it waits outside the picture */
     g.a[0].x = 300;
     game_step(&g, now + G_FORGET_US, W, H);
     g.a[0].x = -100;
     game_step(&g, now + G_FORGET_US + 1, W, H);
     game_step(&g, now + 2 * G_FORGET_US, W, H);
-    assert(g.a[0].used);                                     /* coming back restarted the clock */
+    assert(g.a[0].used); /* coming back restarted the clock */
     game_step(&g, now + 2 * G_FORGET_US + 1, W, H);
     assert(!g.a[0].used);
     one(&g, 9000, 500, 100);
     game_step(&g, now, W, H);
-    assert(!g.a[0].used);                                    /* far too far */
+    assert(!g.a[0].used); /* far too far */
 
     /* out of sight for a while: after a pause a new one takes its place */
     game_init(&g, 3);
     now = 1000000;
     for (int i = 0; i < 100; i++, now += STEP) game_step(&g, now, W, H);
     assert(count(&g) == 1 && g.spawned == 1);
-    for (int i = 0; i < G_ALIENS; i++)
+    for (int i = 0; i < G_MONSTERS; i++)
         if (g.a[i].used) g.a[i].x = -500;
     const uint64_t left = now;
     while (g.spawned == 1) {
@@ -118,31 +123,37 @@ static void test_pause(void) {
         game_init(&g, seed);
         uint64_t now = 1000000, gone = 0;
         while (g.kills < 1) {
-            for (int i = 0; i < G_ALIENS; i++)          /* hold it under the crosshair */
-                if (g.a[i].used && !g.a[i].died) g.a[i].x = W / 2, g.a[i].y = H / 2;
+            for (int i = 0; i < G_MONSTERS; i++) /* hold it under the crosshair */
+                if (g.a[i].used && !g.a[i].died) {
+                    g.a[i].x = W / 2;
+                    g.a[i].y = H / 2;
+                }
             now += STEP;
             game_step(&g, now, W, H);
             assert(now < 60000000u);
         }
         gone = now;
-        while (g.spawned == 1) now += STEP, game_step(&g, now, W, H);
+        while (g.spawned == 1) {
+            now += STEP;
+            game_step(&g, now, W, H);
+        }
         assert(now - gone >= G_PAUSE_MIN_US && now - gone <= G_PAUSE_MAX_US + 2 * STEP);
     }
 }
 
-/* aliens are noted per remembered view and put back when it is recognised again */
+/* monsters are noted per remembered view and put back when it is recognised again */
 static void test_places(void) {
     game g;
     one(&g, 820, 540, 120);
-    const motion from = { 1, 0, 5, 0 };                      /* the view was taken 5 tracker px ago */
+    const motion from = { 1, 0, 5, 0 }; /* the view was taken 5 tracker px ago */
     game_place(&g, 2, 7, from, false, 4, W, H);
     assert(g.a[0].home[2].serial == 7 && fabsf(g.a[0].home[2].x - 800) < .01f && g.a[0].x == 820);
-    game_move(&g, (motion){ 1, 0, 40, 3 }, 4, W, H);         /* drifted */
-    game_place(&g, 2, 7, motion_still(), false, 4, W, H);    /* same view, not recognised again: nothing moves */
+    game_move(&g, (motion){ 1, 0, 40, 3 }, 4, W, H);      /* drifted */
+    game_place(&g, 2, 7, motion_still(), false, 4, W, H); /* same view, not recognised again: nothing moves */
     assert(g.a[0].x == 980);
     game_place(&g, 2, 7, (motion){ 1, 0, -2, 1 }, true, 4, W, H);
     assert(fabsf(g.a[0].x - 792) < .01f && fabsf(g.a[0].y - 544) < .01f && fabsf(g.a[0].size - 120) < .01f);
-    game_place(&g, 2, 8, motion_still(), true, 4, W, H);     /* the slot holds another view now */
+    game_place(&g, 2, 8, motion_still(), true, 4, W, H); /* the slot holds another view now */
     assert(g.a[0].home[2].serial == 8 && fabsf(g.a[0].x - 792) < .01f);
     game_place(&g, -1, 9, motion_still(), true, 4, W, H);
     game_place(&g, T_PLACES, 9, motion_still(), true, 4, W, H);
@@ -154,11 +165,12 @@ static void test_places(void) {
     assert(fabsf(g.a[0].x - 1200) < .5f && fabsf(g.a[0].y - 800) < .5f);
 }
 
-/* the lead shifts what is shown and aimed at, not where the alien is */
+/* the lead shifts what is shown and aimed at, not where the monster is */
 static void test_lead(void) {
     game g;
     one(&g, 920, 540, 150);
-    g.lead = (motion){ 1, 0, -200, 0 }, g.led = true;
+    g.lead = (motion){ 1, 0, -200, 0 };
+    g.led = true;
     float x, y;
     game_shown(&g, &g.a[0], W, H, &x, &y);
     assert(fabsf(x - 720) < .01f && fabsf(y - 540) < .01f);
@@ -199,20 +211,51 @@ static void test_shoot(void) {
     assert(g.ammo == 0 && g.shots == 8);
     game_step(&g, empty + G_ARMS[0].reload_us, W, H);
     assert(!g.reload_at && g.shots == 9 && g.ammo == 7 && g.pool[G_SHELLS] == G_POOL_FULL[G_SHELLS] - 16);
-    /* an empty pool: the gun stays empty */
-    g.ammo = 0, g.pool[G_SHELLS] = 0;
-    game_step(&g, empty + 10000000u, W, H);
-    assert(!g.reload_at && g.ammo == 0 && g.shots == 9);
+    /* an empty pool too: the next weapon comes up, with a full magazine */
+    g.weapon = 0;
+    g.ammo = 0;
+    g.pool[G_SHELLS] = 0;
+    now = empty + 10000000u;
+    game_step(&g, now, W, H);
+    assert(g.weapon == 1 && g.ammo == G_ARMS[1].mag && g.unlocked_at == now && g.kills == 0);
 
     /* a growing monster cannot be hit; of two under the crosshair the larger one is aimed at */
     one(&g, 720, 540, 100);
     g.a[1] = peaceful(720, 540, 200, HP);
-    g.a[2] = peaceful(720, 540, 400, HP), g.a[2].born = 5000000;
+    g.a[2] = peaceful(720, 540, 400, HP);
+    g.a[2].born = 5000000;
     game_step(&g, 5000000, W, H);
     assert(g.target == 1);
     g.a[1].x = 100;
     game_step(&g, 5000000 + STEP, W, H);
     assert(g.target == 0 && g.shots == 0);
+}
+
+/* without ever taking a pick-up a game goes on: nobody is left with an empty gun and a monster */
+static void test_never_stuck(void) {
+    for (uint32_t seed = 1; seed < 5; seed++) {
+        game g;
+        game_init(&g, seed);
+        uint64_t now = 1000000, last_shot = now;
+        unsigned shots = 0;
+        while (g.kills < 3 * G_KINDS) {
+            now += STEP;
+            g.health = G_HEALTH;
+            memset(g.drop, 0, sizeof g.drop);
+            for (int i = 0; i < G_MONSTERS; i++)
+                if (g.a[i].used && !g.a[i].died) {
+                    g.a[i].x = W / 2;
+                    g.a[i].y = H / 2;
+                    g.a[i].size = 300;
+                }
+            game_step(&g, now, W, H);
+            if (g.shots != shots) {
+                shots = g.shots;
+                last_shot = now;
+            }
+            assert(now - last_shot < 20000000u);
+        }
+    }
 }
 
 /* every kill brings the next weapon, round and round; every monster comes, easy to hard */
@@ -239,14 +282,15 @@ static void test_weapons(void) {
     game_step(&g, now, W, H);
     for (int i = 0; i < G_KINDS + 1; i++) {
         g.health = G_HEALTH;
-        game_step(&g, now += STEP, W, H);                   /* notes that the last one has gone */
+        game_step(&g, now += STEP, W, H); /* notes that the last one has gone */
         game_step(&g, now += G_PAUSE_MAX_US, W, H);
         int found = 0;
-        for (int k = 0; k < G_ALIENS; k++) {
-            g_alien *a = &g.a[k];
+        for (int k = 0; k < G_MONSTERS; k++) {
+            g_monster *a = &g.a[k];
             if (!a->used) continue;
             assert(a->kind == i % G_KINDS && a->hp == G_KIND[a->kind].hp && a->max_hp == a->hp);
-            kinds |= 1u << a->kind, found++;
+            kinds |= 1u << a->kind;
+            found++;
             a->used = false;
         }
         assert(found == 1);
@@ -258,14 +302,17 @@ static void test_weapons(void) {
     g.weapon = 8;
     g.a[0].hp = g.a[0].max_hp = 50;
     for (now = 1000000; now < 1400000; now += STEP) game_step(&g, now, W, H);
-    assert(g.shots == 0 && g.a[0].size > 200);               /* it comes closer meanwhile */
+    assert(g.shots == 0 && g.a[0].size > 200); /* it comes closer meanwhile */
     g.a[0].size = 300;
     for (; now < 2400000; now += STEP) game_step(&g, now, W, H);
     assert(g.shots >= 5 && g.a[0].hp == 50 - (int)g.shots);
 }
 
 static void run_for(game *g, uint64_t *now, uint64_t us) {
-    for (const uint64_t end = *now + us; *now < end;) *now += STEP, game_step(g, *now, W, H);
+    for (const uint64_t end = *now + us; *now < end;) {
+        *now += STEP;
+        game_step(g, *now, W, H);
+    }
 }
 
 static void test_attacks(void) {
@@ -279,22 +326,34 @@ static void test_attacks(void) {
     assert(g.health == G_HEALTH - 8 && g.hurt_at && g.a[0].next_attack > now);
     /* a biter only bites when it is close, and comes closer by itself */
     one(&g, 100, 100, 150);
-    g.a[0].kind = 6, g.a[0].next_attack = 0;
+    g.a[0].kind = 6;
+    g.a[0].next_attack = 0;
     game_step(&g, now, W, H);
     run_for(&g, &now, G_ATTACK_US);
     assert(g.health == G_HEALTH && g.a[0].size > 150);
     g.a[0].size = 400;
     run_for(&g, &now, G_ATTACK_US);
     assert(g.health == G_HEALTH - 15);
+    /* what has come closer stays close when an earlier view is recognised */
+    one(&g, 100, 100, 150);
+    g.a[0].kind = 6;
+    game_place(&g, 1, 5, motion_still(), false, 4, W, H);
+    game_step(&g, now += STEP, W, H);
+    run_for(&g, &now, 3000000u);
+    const float close = g.a[0].size;
+    assert(close > 170);
+    game_place(&g, 1, 5, motion_still(), true, 4, W, H);
+    assert(fabsf(g.a[0].size - close) < .1f);
     /* a fireball flies to where you looked; stay and it hits, turn away and it misses */
     for (int away = 0; away < 2; away++) {
         one(&g, 100, 100, 150);
-        g.a[0].kind = 4, g.a[0].next_attack = 0;
+        g.a[0].kind = 4;
+        g.a[0].next_attack = 0;
         game_step(&g, now, W, H);
         run_for(&g, &now, G_ATTACK_US);
         assert(g.ball[0].used && g.health == G_HEALTH);
         float x, y, s;
-        assert(game_ball(&g.ball[0], now, H, &x, &y, &s) && s > 0 && x < W / 2);
+        assert(game_ball(&g, &g.ball[0], now, W, H, &x, &y, &s) && s > 0 && x < W / 2);
         g.a[0].next_attack = G_NEVER;
         if (away) game_move(&g, (motion){ 1, 0, 100, 0 }, 4, W, H);
         run_for(&g, &now, G_BALL_US);
@@ -308,7 +367,11 @@ static void test_attacks(void) {
 
     /* no health left: game over, nothing happens, then everything starts again */
     one(&g, 720, 540, 200);
-    g.health = 5, g.score = 900, g.kills = 9, g.a[0].next_attack = 0, g.a[0].hp = g.a[0].max_hp = 1000;
+    g.health = 5;
+    g.score = 900;
+    g.kills = 9;
+    g.a[0].next_attack = 0;
+    g.a[0].hp = g.a[0].max_hp = 1000;
     game_step(&g, now += STEP, W, H);
     run_for(&g, &now, G_ATTACK_US);
     assert(g.over_at && g.health == 0 && g.score == 900);
@@ -332,10 +395,23 @@ static void test_pickups(void) {
     g.pool[G_SHELLS] = 0;
     run_for(&g, &now, 500000u + G_COLLECT_US + 3 * STEP);
     assert(!g.drop[0].used && g.pool[G_SHELLS] == G_POOL_FULL[G_SHELLS] / 4 && g.took_at && before >= 0);
+    /* with look-ahead, things are aimed at where they are shown, like the monsters */
+    one(&g, 100, 100, 100);
+    g.led = true;
+    g.lead = (motion){ 1, 0, 100, 0 };
+    g.drop[0] = (g_drop){
+        .x = 620, .y = 540, .size = 100, .first = 100, .born = now, .used = true, .pool = G_SHELLS
+    };
+    run_for(&g, &now, 500000u + G_COLLECT_US + 3 * STEP);
+    assert(!g.drop[0].used && g.took_at);
+    g.ball[0] = (g_ball){ 620, 540, 620, 540, now, true, false };
+    float bx, by, bs;
+    assert(game_ball(&g, &g.ball[0], now, W, H, &bx, &by, &bs) && fabsf(bx - 720) < .01f && by == 540);
     /* health is taken by flying up to it */
     one(&g, 100, 100, 100);
     g.health = 40;
-    g.drop[0] = (g_drop){ .x = 720, .y = 540, .size = 110, .first = 100, .born = now, .used = true, .health = true };
+    g.drop[0] =
+        (g_drop){ .x = 720, .y = 540, .size = 110, .first = 100, .born = now, .used = true, .health = true };
     game_step(&g, now += STEP, W, H);
     assert(g.drop[0].used);
     game_move(&g, (motion){ 1.7f, 0, 0, 0 }, 4, W, H);
@@ -354,25 +430,38 @@ static void test_pictures(void) {
     uint32_t *a = malloc((size_t)W * H * 4), *b = malloc((size_t)W * H * 4);
     for (int weapon = 0; weapon < G_WEAPONS; weapon++) {
         one(&g, 720, 540, 300);
-        g.a[0].kind = weapon, g.a[0].hit_at = 2990000;
-        g.weapon = weapon, g.ammo = G_ARMS[weapon].mag, g.shots = 1, g.shot_at = 3000000, g.unlocked_at = 2000000;
+        g.a[0].kind = weapon;
+        g.a[0].hit_at = 2990000;
+        g.weapon = weapon;
+        g.ammo = G_ARMS[weapon].mag;
+        g.shots = 1;
+        g.shot_at = 3000000;
+        g.unlocked_at = 2000000;
         game_canvas_reset();
         game_draw(&g, 3020000, a, W, H);
         assert(!weapon || memcmp(a, b, (size_t)W * H * 4));
         memcpy(b, a, (size_t)W * H * 4);
-        for (uint64_t t = 3000000; t <= 4600000; t += 100000) game_draw(&g, t, a, W, H);    /* pump, saw idle */
+        for (uint64_t t = 3000000; t <= 4600000; t += 100000) game_draw(&g, t, a, W, H); /* pump, saw idle */
         g.reload_at = 5000000;
         for (uint64_t t = 5000000; t <= 7500000; t += 250000) game_draw(&g, t, a, W, H);
-        g.reload_at = 0, g.unlocked_at = 8000000, g.shot_at = 8000000;
-        for (uint64_t t = 8000000; t <= 8500000; t += 50000) game_draw(&g, t, a, W, H);     /* the next one rises */
+        g.reload_at = 0;
+        g.unlocked_at = 8000000;
+        g.shot_at = 8000000;
+        for (uint64_t t = 8000000; t <= 8500000; t += 50000)
+            game_draw(&g, t, a, W, H); /* the next one rises */
     }
     for (int kind = 0; kind < G_KINDS; kind++) {
         one(&g, 40, 1060, 700);
-        g.a[0].kind = kind, g.a[0].born = 1000000, g.a[0].attack_at = 1500000;
-        for (uint64_t t = 1000000; t <= 2200000; t += 150000) game_draw(&g, t, a, W, H);    /* fog, attack */
-        g.a[0].x = 720, g.a[0].y = 540, g.a[0].attack_at = 0;
+        g.a[0].kind = kind;
+        g.a[0].born = 1000000;
+        g.a[0].attack_at = 1500000;
+        for (uint64_t t = 1000000; t <= 2200000; t += 150000) game_draw(&g, t, a, W, H); /* fog, attack */
+        g.a[0].x = 720;
+        g.a[0].y = 540;
+        g.a[0].attack_at = 0;
         for (int blown = 0; blown < 2; blown++) {
-            g.a[0].died = 3000000, g.a[0].blown = blown;
+            g.a[0].died = 3000000;
+            g.a[0].blown = blown;
             for (uint64_t t = 3000000; t <= 4000000; t += 100000) game_draw(&g, t, a, W, H);
         }
     }
@@ -381,20 +470,28 @@ static void test_pictures(void) {
     g.ball[0] = (g_ball){ 100, 100, 720, 540, 1000000, true, false };
     g.ball[1] = (g_ball){ 1430, 10, 720, 540, 1000000, true, true };
     for (int i = 0; i < G_DROPS; i++)
-        g.drop[i] = (g_drop){ .x = 1400 - i * 700, .y = 1070, .size = 150, .born = 1000000, .aimed = 1100000, .used = true,
-                              .health = i == 0, .pool = i };
+        g.drop[i] = (g_drop){ .x = 1400 - i * 700,
+                              .y = 1070,
+                              .size = 150,
+                              .born = 1000000,
+                              .aimed = 1100000,
+                              .used = true,
+                              .health = i == 0,
+                              .pool = i };
     g.hurt_at = 2000000;
     game_canvas_reset();
     game_draw(&g, 2000000, a, W, H);
-    assert(a[10 * W + 700] >> 24 && a[(H / 2) * W + 10] >> 24);                  /* red at the edges */
+    assert(a[10 * W + 700] >> 24 && a[(H / 2) * W + 10] >> 24); /* red at the edges */
     memcpy(b, a, (size_t)W * H * 4);
-    g.over_at = 2000000, g.health = 0;
+    g.over_at = 2000000;
+    g.health = 0;
     game_draw(&g, 2500000, a, W, H);
     assert(memcmp(a, b, (size_t)W * H * 4));
     uint64_t us[3];
     game_draw_times(us);
     assert(us[0] > 0 && us[2] > 0);
-    free(a), free(b);
+    free(a);
+    free(b);
 }
 
 static void save(const uint32_t *px) {
@@ -415,26 +512,36 @@ static void test_draw(void) {
     game g;
     one(&g, 400, 400, 200);
     g.tracking = true;
-    g.score = 1200, g.ammo = 5, g.shots = 1, g.shot_at = 2000000, g.health = 60;
+    g.score = 1200;
+    g.ammo = 5;
+    g.shots = 1;
+    g.shot_at = 2000000;
+    g.health = 60;
     g.a[1] = peaceful(1000, 450, 150, 3);
     g.a[2] = peaceful(-200, 600, 150, 3);
     game_canvas_reset();
     game_draw(&g, 2000000, px, W, H);
     save(px);
-    assert(px[58 * W + 60] == 0xFF3DFFA2u);                                   /* tracking light */
-    assert(px[600 * W + 14] == 0xFFFF3B5Cu);                                   /* arrow to the monster outside */
-    assert(px[bar + 70] == 0xFF3DFFA2u && px[bar + 360] == 0xFF2A3440u);      /* health, 60 of 100 */
-    assert(px[bar + ammo + 10] == G_ARMS[0].colour && px[bar + ammo + 300] == 0xFF2A3440u);   /* 5 of 8 */
-    g.tracking = false, g.reload_at = 2000000, g.ammo = 0, g.health = 20;
+    assert(px[58 * W + 60] == 0xFF3DFFA2u);                              /* tracking light */
+    assert(px[600 * W + 14] == 0xFFFF3B5Cu);                             /* arrow to the monster outside */
+    assert(px[bar + 70] == 0xFF3DFFA2u && px[bar + 360] == 0xFF2A3440u); /* health, 60 of 100 */
+    assert(px[bar + ammo + 10] == G_ARMS[0].colour && px[bar + ammo + 300] == 0xFF2A3440u); /* 5 of 8 */
+    g.tracking = false;
+    g.reload_at = 2000000;
+    g.ammo = 0;
+    g.health = 20;
     game_draw(&g, 2000000 + G_ARMS[0].reload_us / 2, px, W, H);
-    assert(px[58 * W + 60] == 0xFFFF3B5Cu && px[bar + 70] == 0xFFFF3B5Cu);    /* lost, and nearly dead */
-    assert(px[bar + ammo + 6] == 0xFFFFC043u);                                 /* reload bar, half full */
+    assert(px[58 * W + 60] == 0xFFFF3B5Cu && px[bar + 70] == 0xFFFF3B5Cu); /* lost, and nearly dead */
+    assert(px[bar + ammo + 6] == 0xFFFFC043u);                             /* reload bar, half full */
     assert(px[bar + ammo + 290] == 0xFF2A3440u);
-    game_draw(&g, 2000000 + 9 * G_ARMS[0].reload_us, px, W, H);               /* late: bar stays inside */
+    game_draw(&g, 2000000 + 9 * G_ARMS[0].reload_us, px, W, H); /* late: bar stays inside */
     /* growing, dying, partly or wholly outside: nothing is written beyond the card */
     g.a[0] = peaceful(-50, 1100, 900, 3);
-    g.a[1] = peaceful(1460, -20, 900, 3), g.a[1].died = 2000000, g.a[1].blown = true;
-    g.a[2] = peaceful(700, 5000, 10, 3), g.a[2].born = 2000000;
+    g.a[1] = peaceful(1460, -20, 900, 3);
+    g.a[1].died = 2000000;
+    g.a[1].blown = true;
+    g.a[2] = peaceful(700, 5000, 10, 3);
+    g.a[2].born = 2000000;
     g.score = 4294967295u;
     game_draw(&g, 2000000 + 100000, px, W, H);
     free(px);
@@ -445,7 +552,8 @@ static void test_partial(void) {
     uint32_t *a = malloc((size_t)W * H * 4), *b = malloc((size_t)W * H * 4);
     const size_t len = sizeof(tg_popup_hdr) + (size_t)W * H * 4;
     tg_popup_hdr *part = calloc(1, len), *full = calloc(1, len);
-    part->w = full->w = W, part->h = full->h = H;
+    part->w = full->w = W;
+    part->h = full->h = H;
     game g;
     game_init(&g, 9);
     g.tracking = true;
@@ -463,14 +571,17 @@ static void test_partial(void) {
         memcpy(b, a, (size_t)W * H * 4);
         game_canvas_reset();
         game_draw(&g, now, a, W, H);
-        assert(!memcmp(a, b, (size_t)W * H * 4));            /* no leftovers of earlier pictures */
+        assert(!memcmp(a, b, (size_t)W * H * 4)); /* no leftovers of earlier pictures */
     }
     assert(g.shots > 0);
     const uint32_t seq = part->seq;
     static uint8_t none[GFX_TILES];
     card_write_tiles(part, a, none);
     assert(part->seq == seq);
-    free(a), free(b), free(part), free(full);
+    free(a);
+    free(b);
+    free(part);
+    free(full);
 }
 
 static void test_layers(void) {
@@ -483,11 +594,12 @@ static void test_layers(void) {
     int tiles = 0;
     for (int i = 0; i < GFX_TILES; i++) tiles += game_changed()[i];
     const int cols = (W + GFX_TILE - 1) / GFX_TILE;
-    assert(!game_changed()[(H - 40) / GFX_TILE * cols + W / 2 / GFX_TILE]);   /* the resting gun */
+    assert(!game_changed()[(H - 40) / GFX_TILE * cols + W / 2 / GFX_TILE]); /* the resting gun */
     assert(tiles > 0 && tiles < cols * ((H + GFX_TILE - 1) / GFX_TILE) / 2);
-    g.score = 700;                                                            /* the HUD changes */
+    g.score = 700; /* the score, and nothing else */
     game_draw(&g, 1000000, a, W, H);
-    assert(game_changed()[(H - 100) / GFX_TILE * cols + 60 / GFX_TILE]);
+    assert(game_changed()[60 / GFX_TILE * cols + W / 2 / GFX_TILE]);
+    assert(!game_changed()[(H - 100) / GFX_TILE * cols + 60 / GFX_TILE]); /* health */
     uint32_t *b = malloc((size_t)W * H * 4);
     memcpy(b, a, (size_t)W * H * 4);
     game_canvas_reset();
@@ -498,9 +610,87 @@ static void test_layers(void) {
     game_draw(&g, 1000000, b, W, H);
     long big = 0, small = 0;
     for (size_t y = H - 400; y < H - 210; y++)
-        for (size_t x = 420; x < 1020; x++) big += a[y * W + x] >> 24 != 0, small += b[y * W + x] >> 24 != 0;
+        for (size_t x = 420; x < 1020; x++) {
+            big += a[y * W + x] >> 24 != 0;
+            small += b[y * W + x] >> 24 != 0;
+        }
     assert(big > small);
-    free(a), free(b);
+    free(a);
+    free(b);
+}
+
+/* each readout is drawn again on its own, and the picture stays that of drawing everything */
+static void test_hud_fields(void) {
+    enum { CROSS = 2 }; /* game_redrawn: 1 is the gun */
+#define FIELD(f) (1u << (2 + (f)))
+    enum { STEPS = 14 };
+    uint32_t *a = malloc((size_t)W * H * 4), *seen[STEPS], *b = malloc((size_t)W * H * 4);
+    game g, at[STEPS];
+    unsigned redone[STEPS];
+    one(&g, 400, 400, 200);
+    g.tracking = true;
+    g.health = 80;
+    g.ammo = 8;
+    const uint64_t now = 5000000;
+    game_canvas_reset();
+    game_draw(&g, now, a, W, H);
+    for (int i = 0; i < STEPS; i++) {
+        switch (i) {
+        case 0: break; /* nothing changes */
+        case 1: g.tracking = false; break;
+        case 2: g.score = 1234; break;
+        case 3: g.health = 7; break;
+        case 4: g.ammo = 1; break;
+        case 5:
+            g.target = 0;
+            g.aim_since = now;
+            break;
+        case 6: g.unlocked_at = now - 500000; break; /* banner: NEW WEAPON */
+        case 7:
+            g.took_at = now - 1000;
+            g.took_health = true;
+            break;
+        case 8: g.unlocked_at = 0; break;
+        case 9:
+            g.took_at = 0;
+            g.target = -1;
+            break;
+        case 10: g.over_at = now; break; /* game over: no gun */
+        case 11: g.over_at = 0; break;
+        case 12: g.small_gun = true; break;
+        case 13:
+            g.weapon = 12;
+            g.ammo = 0;
+            break; /* the big saw: no ammunition */
+        }
+        static uint32_t before[1440 * 1080];
+        memcpy(before, a, sizeof before);
+        game_draw(&g, now, a, W, H);
+        redone[i] = game_redrawn();
+        const int cols = (W + GFX_TILE - 1) / GFX_TILE;
+        for (int y = 0; y < H; y++) /* every pixel that differs is reported */
+            for (int x = 0; x < W; x++)
+                if (before[y * W + x] != a[y * W + x])
+                    assert(game_changed()[y / GFX_TILE * cols + x / GFX_TILE]);
+        at[i] = g;
+        seen[i] = malloc((size_t)W * H * 4);
+        memcpy(seen[i], a, (size_t)W * H * 4);
+    }
+    assert(redone[0] == 0);
+    assert(redone[1] == FIELD(HUD_TRACK));
+    assert(redone[2] == FIELD(HUD_SCORE));
+    assert(redone[3] == FIELD(HUD_HEALTH));
+    assert(redone[4] == FIELD(HUD_WEAPON));
+    assert(redone[5] == CROSS);
+    for (int i = 0; i < STEPS; i++) {
+        game_canvas_reset();
+        game_draw(&at[i], now, b, W, H);
+        assert(!memcmp(seen[i], b, (size_t)W * H * 4)); /* the same as drawing everything */
+        free(seen[i]);
+    }
+    free(a);
+    free(b);
+#undef FIELD
 }
 
 static void test_testcard(void) {
@@ -514,15 +704,16 @@ static void test_testcard(void) {
 static void fly(game *g, uint64_t *now, float px, int n, uint64_t us) {
     for (int i = 0; i < n; i++) {
         game_move(g, (motion){ 1, 0, px / 4, 0 }, 4, W, H);
-        *now += us, game_step(g, *now, W, H);
+        *now += us;
+        game_step(g, *now, W, H);
     }
 }
 
 static void test_turn(void) {
-    static const uint64_t RATE[] = { 33000, 130000 };       /* fast and slow picture rates */
+    static const uint64_t RATE[] = { 33000, 130000 }; /* fast and slow picture rates */
     for (int r = 0; r < 2; r++) {
         const uint64_t us = RATE[r];
-        const float per = (float)us / 1e6f * W;             /* px per picture at 1 width/s */
+        const float per = (float)us / 1e6f * W; /* px per picture at 1 width/s */
         const int sec = (int)(1000000 / us) + 1;
         game g;
         game_init(&g, 1);
@@ -531,16 +722,16 @@ static void test_turn(void) {
         game_step(&g, now, W, H);
         fly(&g, &now, 0, sec, us);
         assert(g.view == ART_FRONT);
-        fly(&g, &now, .4f * per, sec, us);                  /* scene goes right: the drone flies left */
+        fly(&g, &now, .4f * per, sec, us); /* scene goes right: the drone flies left */
         assert(g.view == ART_LEFT);
         fly(&g, &now, 0, 2 * sec, us);
         assert(g.view == ART_FRONT);
         fly(&g, &now, -.4f * per, sec, us);
         assert(g.view == ART_RIGHT);
-        fly(&g, &now, .4f * per, sec, us);                  /* straight over to the other side */
+        fly(&g, &now, .4f * per, sec, us); /* straight over to the other side */
         assert(g.view == ART_LEFT);
         fly(&g, &now, 0, 2 * sec, us);
-        for (int i = 0; i < 4 * sec; i++) {                 /* jitter and slow drift do not turn them */
+        for (int i = 0; i < 4 * sec; i++) { /* jitter and slow drift do not turn them */
             fly(&g, &now, (i & 1 ? .3f : -.3f) * per, 1, us);
             assert(us > 50000 || g.view == ART_FRONT);
         }
@@ -560,16 +751,18 @@ static void test_turn(void) {
 static void test_size_limit(void) {
     game g;
     game_init(&g, 7);
-    g.a[0] = (g_alien){ .x = W / 2, .y = H / 2, .size = 400, .born = 1, .hp = 3, .max_hp = 3, .used = true };
-    assert(game_seen(&g, &g.a[0], W, H).size == 400);              /* 0: no limit */
+    g.a[0] =
+        (g_monster){ .x = W / 2, .y = H / 2, .size = 400, .born = 1, .hp = 3, .max_hp = 3, .used = true };
+    assert(game_seen(&g, &g.a[0], W, H).size == 400); /* 0: no limit */
     g.max_share = 0.5f;
     assert(game_seen(&g, &g.a[0], W, H).size == 400);
-    for (int i = 0; i < 20; i++) game_move(&g, (motion){ 1.1f, 0, 0, 0 }, 1, W, H);     /* fly towards it */
+    for (int i = 0; i < 20; i++) game_move(&g, (motion){ 1.1f, 0, 0, 0 }, 1, W, H); /* fly towards it */
     assert(g.a[0].size == H && game_seen(&g, &g.a[0], W, H).size == H / 2);
-    g.led = true, g.lead = (motion){ 1.2f, 0, 0, 0 };
+    g.led = true;
+    g.lead = (motion){ 1.2f, 0, 0, 0 };
     assert(game_seen(&g, &g.a[0], W, H).size == H / 2);
     g.led = false;
-    for (int i = 0; i < 6; i++) game_move(&g, (motion){ 1 / 1.1f, 0, 0, 0 }, 1, W, H);  /* and back */
+    for (int i = 0; i < 6; i++) game_move(&g, (motion){ 1 / 1.1f, 0, 0, 0 }, 1, W, H); /* and back */
     assert(g.a[0].size > H / 2 && game_seen(&g, &g.a[0], W, H).size == H / 2);
 }
 
@@ -579,26 +772,32 @@ static void test_soft(void) {
     for (int soft = 0; soft < 2; soft++) {
         game g;
         game_init(&g, 7);
-        g.soft = soft, g.next_spawn = G_NEVER;
-        g.a[0] = (g_alien){ .x = 700, .y = 500, .size = 200, .born = 1, .hp = 99, .max_hp = 99, .used = true };
-        game_place(&g, 0, 5, still, false, 1, W, H);                  /* noted */
+        g.soft = soft;
+        g.next_spawn = G_NEVER;
+        g.a[0] =
+            (g_monster){ .x = 700, .y = 500, .size = 200, .born = 1, .hp = 99, .max_hp = 99, .used = true };
+        game_place(&g, 0, 5, still, false, 1, W, H); /* noted */
         uint64_t now = 1000000;
         game_step(&g, now, W, H);
-        g.a[0].x = 800, g.a[0].size = 240;                            /* drifted */
-        game_place(&g, 0, 5, still, true, 1, W, H);                   /* recognised */
-        assert(g.a[0].x == 700 && g.a[0].size == 200);                /* the world is right at once */
-        if (!soft) { assert(g.a[0].ox == 0 && game_seen(&g, &g.a[0], W, H).x == 700); continue; }
-        g_alien s = game_seen(&g, &g.a[0], W, H);
-        assert(s.x == 800 && s.size == 240 && s.ox == 0);             /* but shown where it was */
-        game_step(&g, now += 80000, W, H);                            /* half of it after 80 ms */
+        g.a[0].x = 800;
+        g.a[0].size = 240;                             /* drifted */
+        game_place(&g, 0, 5, still, true, 1, W, H);    /* recognised */
+        assert(g.a[0].x == 700 && g.a[0].size == 200); /* the world is right at once */
+        if (!soft) {
+            assert(g.a[0].ox == 0 && game_seen(&g, &g.a[0], W, H).x == 700);
+            continue;
+        }
+        g_monster s = game_seen(&g, &g.a[0], W, H);
+        assert(s.x == 800 && s.size == 240 && s.ox == 0); /* but shown where it was */
+        game_step(&g, now += 80000, W, H);                /* half of it after 80 ms */
         s = game_seen(&g, &g.a[0], W, H);
         assert(fabsf(s.x - 750) < .1f && fabsf(s.size - 220) < .1f);
         for (int i = 0; i < 20; i++) game_step(&g, now += 33000, W, H);
         assert(g.a[0].ox == 0 && g.a[0].os == 0 && game_seen(&g, &g.a[0], W, H).x == 700);
-        g.a[0].x = 1200;                                              /* too far to glide */
+        g.a[0].x = 1200; /* too far to glide */
         game_place(&g, 0, 5, still, true, 1, W, H);
         assert(g.a[0].ox == 0 && game_seen(&g, &g.a[0], W, H).x == 700);
-        g.a[0].x = 800;                                               /* switched off on the way */
+        g.a[0].x = 800; /* switched off on the way */
         game_place(&g, 0, 5, still, true, 1, W, H);
         g.soft = false;
         game_step(&g, now += 33000, W, H);
@@ -610,13 +809,14 @@ static void test_soft(void) {
 static void test_late(void) {
     game g;
     game_init(&g, 3);
-    g.a[0] = (g_alien){ .x = 700, .y = 500, .size = 200, .used = true };
+    g.a[0] = (g_monster){ .x = 700, .y = 500, .size = 200, .used = true };
     float dx, dy;
     const motion right = { 1, 0, 30, 0 };
-    game_late(&g, &g.a[0], right, 1, W, H, &dx, &dy);         /* no look-ahead: just the movement */
+    game_late(&g, &g.a[0], right, 1, W, H, &dx, &dy); /* no look-ahead: just the movement */
     assert(dx == 30 && dy == 0);
-    g.led = true, g.lead = (motion){ 1, 0, 40, 0 };
-    game_late(&g, &g.a[0], right, .25f, W, H, &dx, &dy);      /* 30 known now instead of 30 of the 40 guessed */
+    g.led = true;
+    g.lead = (motion){ 1, 0, 40, 0 };
+    game_late(&g, &g.a[0], right, .25f, W, H, &dx, &dy); /* 30 known now instead of 30 of the 40 guessed */
     assert(fabsf(dx - 0) < 1e-3f);
     game_late(&g, &g.a[0], (motion){ 1, 0, 900, -900 }, 0, W, H, &dx, &dy);
     assert(dx == W / 10 && dy == -W / 10);
@@ -629,6 +829,7 @@ int main(void) {
     test_testcard();
     test_partial();
     test_layers();
+    test_hud_fields();
     test_size_limit();
     test_spawn();
     test_move();
@@ -637,11 +838,13 @@ int main(void) {
     test_places();
     test_lead();
     test_shoot();
+    test_never_stuck();
     test_weapons();
     test_draw();
     test_attacks();
     test_pickups();
     test_pictures();
-    puts("game: spawn, camera motion, aim, shot, reload, weapons, monsters, attacks, pick-ups, HUD and clipping ok");
+    puts("game: spawn, camera motion, aim, shot, reload, weapons, monsters, attacks, pick-ups, HUD and "
+         "clipping ok");
     return 0;
 }

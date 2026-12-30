@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/* See report.h. */
+#include "report.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "anchor.h"
+#include "art.h"
+#include "bridge.h"
+#include "host.h"
+#include "render.h"
+#include "sound.h"
+#include "tg_contract.h"
+
+snapshot report_look(const game *g) {
+    return (snapshot){ g->spawned, g->kills, g->weapon, g->health, g->took_at, g->over_at };
+}
+
+void report_events(const snapshot *was, const game *g, int card_w, int card_h) {
+    for (int i = 0; i < G_MONSTERS; i++) {
+        const g_monster *a = &g->a[i];
+        if (!a->used) continue;
+        if (g->spawned > was->spawned && !a->died && a->born == g->stepped)
+            vlog("spawn: %s (%d), size %d px on a %dx%d card, hp %d, weapon %s", G_KIND[a->kind].name,
+                 a->kind, (int)a->size, card_w, card_h, a->hp, G_ARMS[g->weapon].name);
+        if (g->kills > was->kills && a->died == g->stepped)
+            vlog("kill: %s, %s, size %d px, %u ms after it appeared, shots so far %u", G_KIND[a->kind].name,
+                 a->blown ? "burst" : "burnt", (int)a->size, (unsigned)((a->died - a->born) / 1000u),
+                 g->shots);
+    }
+    if (g->weapon != was->weapon)
+        vlog("weapon: %s -> %s (%d of %d), magazine %d", G_ARMS[was->weapon].name, G_ARMS[g->weapon].name,
+             g->weapon + 1, G_WEAPONS, g->ammo);
+    if (g->took_at != was->took_at && g->took_at)
+        vlog("pick-up: %s, health %d", g->took_health ? "health" : "ammunition", g->health);
+    if (g->health < was->health) vlog("hurt: health %d -> %d", was->health, g->health);
+    if (g->over_at != was->over_at)
+        vlog("%s: kills %u, score %u", g->over_at ? "game over" : "new game", g->kills, g->score);
+}
+
+/* memory held by this program, kB */
+static unsigned long memory_kb(void) {
+    char line[128];
+    unsigned long kb = 0;
+    FILE *f = fopen("/proc/self/status", "r");
+    while (f && fgets(line, sizeof line, f))
+        if (!strncmp(line, "VmRSS:", 6)) kb = strtoul(line + 6, NULL, 10);
+    if (f) fclose(f);
+    return kb;
+}
+
+/* The pack's controller reports about every two seconds: "...,real_soc:97,...,temperature:250,...".
+ * tinkerglass reads its battery display from the same place (device/runtime/tgd/tgd.c). */
+bool report_battery(const char *path, int *tenths) {
+    static char tail[65536 + 1];
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return false;
+    }
+    const long size = ftell(f), from = size > (long)sizeof tail - 1 ? size - ((long)sizeof tail - 1) : 0;
+    const size_t got = fseek(f, from, SEEK_SET) == 0 ? fread(tail, 1, sizeof tail - 1, f) : 0;
+    fclose(f);
+    tail[got] = 0;
+    static const char WORD[] = "temperature:";
+    const char *entry = NULL;
+    for (const char *p = strstr(tail, "real_soc:"); p; p = strstr(p + 1, "real_soc:")) entry = p;
+    const char *value = entry ? strstr(entry, WORD) : NULL;
+    if (!value) return false;
+    char *end;
+    const long t = strtol(value + sizeof WORD - 1, &end, 10);
+    if (end == value + sizeof WORD - 1) return false;
+    *tenths = (int)t;
+    return true;
+}
+
+static void report_machine(void) {
+    int tenths;
+    if (report_battery(env_or("FPV_BLACKBOX", TG_PATH_BLACKBOX_LOG), &tenths))
+        vlog("machine: memory %lu kB, battery %.1f C", memory_kb(), tenths / 10.0);
+    else
+        vlog("machine: memory %lu kB, battery temperature unknown", memory_kb());
+}
+
+static void report_world(const game *g) {
+    int balls = 0, drops = 0;
+    for (int i = 0; i < G_BALLS; i++) balls += g->ball[i].used;
+    for (int i = 0; i < G_DROPS; i++) drops += g->drop[i].used;
+    vlog("game: weapon %s, health %d, score %u, fireballs %d, pick-ups %d", G_ARMS[g->weapon].name, g->health,
+         g->score, balls, drops);
+}
+
+static void report_sound(void) {
+    const sound_stats s = sound_report();
+    vlog("sound: card %d, %d Hz, %d channels; effects %u (%u cut off), opened %u, gaps %u, %s %u; music %d, "
+         "loops %u",
+         s.card, s.rate, s.channels, s.played, s.stolen, s.opens, s.underruns, s.errors ? "errors" : "faults",
+         s.errors, s.music, s.loops);
+}
+
+/* per picture, in units of `unit` us */
+static unsigned long mean(uint64_t us, unsigned long pictures, unsigned long unit) {
+    return pictures ? (unsigned long)(us / (pictures * unit)) : 0;
+}
+
+void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint64_t latency_us,
+                  const settings *set) {
+    const unsigned long n = t->since;
+    vlog("Frames %lu, tracked %lu, monsters %u, shots %u, kills %u, picture %dx%d, brightness %u, %lu ms per "
+         "frame",
+         t->frames, t->tracked, g->spawned, g->shots, g->kills, v->fw, v->fh, v->light,
+         mean(now - t->beat, n, 1000));
+    vlog("time per frame: track %lu ms, draw %lu ms, send %lu ms; delay %lu ms; views %d, recognised %lu",
+         mean(t->follow_us, n, 1000), mean(t->draw_us, n, 1000), mean(t->send_us, n, 1000),
+         (unsigned long)(latency_us / 1000u), v->places, t->returns);
+    vlog("worst frame: draw and send %lu ms; largest monster %d px; pictures folded %lu",
+         (unsigned long)(t->worst_us / 1000u), (int)t->biggest, t->folded);
+    vlog("settings: predict %d, display delay %d ms, soft correction %d, coarse large monsters %d",
+         set->predict, set->display_delay, set->soft, set->coarse);
+    uint64_t part[3];
+    game_draw_times(part);
+    vlog("drawing per frame: monsters %lu us, gun %lu us, readouts %lu us; monster pictures built %u, worst "
+         "%u us",
+         mean(part[0], n, 1), mean(part[1], n, 1), mean(part[2], n, 1), art_builds(), art_worst_us());
+    anchor_report();
+    report_world(g);
+    report_sound();
+    report_machine();
+    probe_audio(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"));
+    *t = (tally){
+        .first = t->first, .beat = now, .frames = t->frames, .tracked = t->tracked, .returns = t->returns
+    };
+}

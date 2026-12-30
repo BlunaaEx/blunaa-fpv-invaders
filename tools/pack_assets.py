@@ -8,7 +8,13 @@ Sources and licences: see THIRD_PARTY.md. Freedoom 78d68a1 (BSD-3-Clause), fr0gz
 branch fr0g-ar (MIT; its gun pictures come from Freedoom, Xonotic (GPL-2.0-or-later) and CC0 art).
 The other checkout is only read, never executed. Needs Python 3 with Pillow.
 """
-import pathlib, re, struct, sys, wave
+
+import pathlib
+import re
+import struct
+import sys
+import wave
+
 from PIL import Image
 
 if len(sys.argv) != 4:
@@ -68,7 +74,7 @@ def add(w, h, px, ox=0, oy=0):
         im = Image.new("RGB", (w, h))
         im.putdata([(c >> 16 & 255, c >> 8 & 255, c & 255) for c in px])
         q = im.quantize(255, dither=Image.Dither.NONE).convert("RGB")
-        px = [0xFF000000 | r << 16 | g << 8 | b if c else 0 for c, (r, g, b) in zip(px, q.getdata())]
+        px = [0xFF000000 | r << 16 | g << 8 | b if c else 0 for c, (r, g, b) in zip(px, q.getdata(), strict=True)]
         colours = sorted({c for c in px if c})
     index = {0: 0, **{c: i + 1 for i, c in enumerate(colours)}}
     start, pal = len(RLE), len(PALETTE)
@@ -96,23 +102,37 @@ def mark(name, value):
 
 # ---- monsters: easy to hard; frames: walk 0-3, hurt 4, attack 5-7 (fr0g's ar_doom.inc) -----------
 MONSTERS = [  # name, sprite, frames, opacity
-    ("ZOMBIE", "POSS", "ABCDGEFE"), ("SERGEANT", "SPOS", "ABCDGEFE"), ("TROOPER", "SSWV", "ABCDHEFG"),
-    ("GUNNER", "CPOS", "ABCDGEFE"), ("IMP", "TROO", "ABCDHEFG"), ("LOST SOUL", "SKUL", "ABABECDC"),
-    ("PINKY", "SARG", "ABCDHEFG"), ("SPECTRE", "SARG", "ABCDHEFG"), ("CACODEMON", "HEAD", "AAAAEBCD"),
-    ("KNIGHT", "BOS2", "ABCDHEFG"), ("PAIN ELEMENTAL", "PAIN", "ABCAGDEF"), ("REVENANT", "SKEL", "ABCDLGHI"),
-    ("ARACHNOTRON", "BSPI", "ABCDIAGH"), ("BARON", "BOSS", "ABCDHEFG"), ("MANCUBUS", "FATT", "ABCDJGHI"),
-    ("ARCHVILE", "VILE", "ABCDQGHO"), ("CYBERDEMON", "CYBR", "ABCDGEFE"), ("SPIDER", "SPID", "ABCDIAGH"),
+    ("ZOMBIE", "POSS", "ABCDGEFE"),
+    ("SERGEANT", "SPOS", "ABCDGEFE"),
+    ("TROOPER", "SSWV", "ABCDHEFG"),
+    ("GUNNER", "CPOS", "ABCDGEFE"),
+    ("IMP", "TROO", "ABCDHEFG"),
+    ("LOST SOUL", "SKUL", "ABABECDC"),
+    ("PINKY", "SARG", "ABCDHEFG"),
+    ("SPECTRE", "SARG", "ABCDHEFG"),
+    ("CACODEMON", "HEAD", "AAAAEBCD"),
+    ("KNIGHT", "BOS2", "ABCDHEFG"),
+    ("PAIN ELEMENTAL", "PAIN", "ABCAGDEF"),
+    ("REVENANT", "SKEL", "ABCDLGHI"),
+    ("ARACHNOTRON", "BSPI", "ABCDIAGH"),
+    ("BARON", "BOSS", "ABCDHEFG"),
+    ("MANCUBUS", "FATT", "ABCDJGHI"),
+    ("ARCHVILE", "VILE", "ABCDQGHO"),
+    ("CYBERDEMON", "CYBR", "ABCDGEFE"),
+    ("SPIDER", "SPID", "ABCDIAGH"),
 ]
 ROTATIONS = (1, 2, 8)  # front, and the two views 45 degrees to the side
-GRID = 48              # a monster is at most this many cubes wide and tall
+GRID = 48  # a monster is at most this many cubes wide and tall
 
 
 def monsters():
     mark("PK_MONSTER", len(IMAGES))
-    for name, who, frames in MONSTERS:
+    for _name, who, frames in MONSTERS:
         pics = [rotation(who, f, r) for r in ROTATIONS for f in frames]
         # one scale and one anchor for all pictures of a monster, so that it does not jump
-        boxes = [(b[0] - o[0], b[1] - o[1], b[2] - o[0], b[3] - o[1]) for w, h, px, o in pics for b in [bounds(w, h, px)]]
+        boxes = [
+            (b[0] - o[0], b[1] - o[1], b[2] - o[0], b[3] - o[1]) for w, h, px, o in pics for b in [bounds(w, h, px)]
+        ]
         x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
         x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
         half = max(-x0, x1)
@@ -135,12 +155,18 @@ def fr0g_guns():
     blob = (FR0G / "misc/fr0g/ar/art.bin").read_bytes()
     assert blob[:4] == b"FRA1"
     size = struct.unpack_from("<I", blob, 4)[0]
-    art = blob[12:12 + size]
+    art = blob[12 : 12 + size]
     rest = 12 + size
-    rest_data = blob[rest + 8:rest + 8 + struct.unpack_from("<I", blob, rest)[0]]
+    rest_data = blob[rest + 8 : rest + 8 + struct.unpack_from("<I", blob, rest)[0]]
     # the arrays that pack_rest.py put at the end of art.bin, in the order of art_rest.inc
     sizes = {}
-    for src in (art3, (AR / "art4.inc").read_text(), art5, (AR / "art6.inc").read_text(), (AR / "art_med.inc").read_text()):
+    for src in (
+        art3,
+        (AR / "art4.inc").read_text(),
+        art5,
+        (AR / "art6.inc").read_text(),
+        (AR / "art_med.inc").read_text(),
+    ):
         for kind, name, n in re.findall(r"(uint8_t|uint16_t|uint32_t)\s+(AR_\w+)\s*\[(\d+)\]\s*;", src):
             sizes[name] = (kind, int(n))
     where, at = {}, 0
@@ -153,9 +179,11 @@ def fr0g_guns():
 
     def loose(name):
         o, n, step = where[name]
-        return [int.from_bytes(rest_data[o + i * step:o + (i + 1) * step], "little") for i in range(n)]
+        return [int.from_bytes(rest_data[o + i * step : o + (i + 1) * step], "little") for i in range(n)]
 
-    solid = lambda pal, i: 0xFF000000 | pal[i] & 0xFFFFFF if i else 0
+    def solid(pal, i):
+        return 0xFF000000 | pal[i] & 0xFFFFFF if i else 0
+
     out = {}
     spal = c_array(art3, "AR_SPAL")
     table = re.search(r"AR_SHOTGUN\[19\] = \{(.*?)\};", art3, re.S)[1]
@@ -169,14 +197,14 @@ def fr0g_guns():
     table = re.search(r"AR_RL\[RL_N\] = \{(.*?)\};", art5, re.S)[1]
     for k, (a, w, h, x, y) in enumerate(re.findall(r"\{(\d+), (\d+), (\d+), (-?\d+), (-?\d+)\}", table)[:6]):
         a, w, h = int(a), int(w), int(h)
-        out[f"rl{k}"] = (w, h, [solid(rpal, i) for i in art[a:a + w * h]], int(x), int(y))
+        out[f"rl{k}"] = (w, h, [solid(rpal, i) for i in art[a : a + w * h]], int(x), int(y))
     # "FRG2": the newer guns, see misc/fr0g/art/guns.py
     at = blob.rfind(b"FRG2")
     count = struct.unpack_from("<I", blob, at + 4)[0]
     heads = [struct.unpack_from("<4h", blob, at + 8 + 8 * i) for i in range(count)]
     at += 8 + 8 * count
     total, check = struct.unpack_from("<II", blob, at)
-    data = blob[at + 8:at + 8 + total * 4]
+    data = blob[at + 8 : at + 8 + total * 4]
     assert sum(data) & 0xFFFFFFFF == check, "art.bin: FRG2 damaged"
     at = 0
     for i, (w, h, x, y) in enumerate(heads[:20]):
@@ -187,7 +215,7 @@ def fr0g_guns():
     frames = re.search(r"sawframe\[4\]=\{(.*?)\};", saw, re.S)[1]
     for k, (w, h, x, y, n) in enumerate(re.findall(r"\{(\d+),(\d+),(-?\d+),(-?\d+),(\w+)\}", frames)):
         w, h = int(w), int(h)
-        px = [c | 0xFF000000 if c >> 24 else 0 for c in c_array(saw, n)[:w * h]]
+        px = [c | 0xFF000000 if c >> 24 else 0 for c in c_array(saw, n)[: w * h]]
         out[f"saw{k}"] = (w, h, px, int(x), int(y))
     return out
 
@@ -210,7 +238,14 @@ GUNS = [
     ("RAILGUN", "fr0g", ["new19"], ["new19"], [], []),
     ("BFG 9000", "fr0g", ["new14"], ["new15"], ["new16", "new17"], []),
     ("CHAINSAW", "fr0g", ["saw0", "saw1"], ["saw2", "saw3"], [], []),
-    ("FD SHOTGUN", "free", ["shtga0"], ["shtga0"], ["shtfa0", "shtfb0"], ["shtgb0", "shtgc0", "shtgd0", "shtgc0", "shtgb0"]),
+    (
+        "FD SHOTGUN",
+        "free",
+        ["shtga0"],
+        ["shtga0"],
+        ["shtfa0", "shtfb0"],
+        ["shtgb0", "shtgc0", "shtgd0", "shtgc0", "shtgb0"],
+    ),
     ("FD CHAINGUN", "free", ["chgga0"], ["chgga0", "chggb0"], ["chgfa0", "chgfb0"], []),
     ("FD ROCKET", "free", ["misga0"], ["misgb0"], ["misfa0", "misfb0", "misfc0", "misfd0"], []),
     ("FD CHAINSAW", "free", ["sawgc0", "sawgd0"], ["sawga0", "sawgb0"], [], []),
@@ -238,10 +273,16 @@ def guns():
 
 # ---- effects, pick-ups ---------------------------------------------------------------------------
 STRIPS = {
-    "TFOG": [f"tfog{c}0" for c in "abcdefgh"], "FIREBALL": ["bal1a0", "bal1b0"], "PLASMABALL": ["bal2a0", "bal2b0"],
-    "BOOM": ["mislb0", "mislc0", "misld0"], "PUFF": ["puffa0", "puffb0", "puffc0", "puffd0"],
+    "TFOG": [f"tfog{c}0" for c in "abcdefgh"],
+    "FIREBALL": ["bal1a0", "bal1b0"],
+    "PLASMABALL": ["bal2a0", "bal2b0"],
+    "BOOM": ["mislb0", "mislc0", "misld0"],
+    "PUFF": ["puffa0", "puffb0", "puffc0", "puffd0"],
     "BFGBURST": [f"bfe1{c}0" for c in "abcdef"],
-    "AMMO_SHELL": ["sboxa0"], "AMMO_BULLET": ["ammoa0"], "AMMO_ROCKET": ["broka0"], "AMMO_CELL": ["celpa0"],
+    "AMMO_SHELL": ["sboxa0"],
+    "AMMO_BULLET": ["ammoa0"],
+    "AMMO_ROCKET": ["broka0"],
+    "AMMO_CELL": ["celpa0"],
     "HEALTH": ["media0"],
 }
 
@@ -257,16 +298,46 @@ def strips():
 
 # ---- sounds: 8 bit mono, at most 1.6 s -----------------------------------------------------------
 SOUNDS = [
-    ("SHOTGUN", "dsshotgn"), ("SUPER", "dsdshtgn"), ("GUN", "dspistol"), ("ROCKET", "dsrlaunc"),
-    ("PLASMA", "dsplasma"), ("LIGHTNING", "dsfirsht"), ("RAIL", "dsbfg"), ("BFG", "dsbfg"),
-    ("SAW_IDLE", "dssawidl"), ("SAW_CUT", "dssawhit"), ("PUMP", "dssgcock"), ("BREAK_OPEN", "dsdbopn"),
-    ("BREAK_LOAD", "dsdbload"), ("BREAK_SHUT", "dsdbcls"), ("WEAPON_UP", "dswpnup"), ("BOOM", "dsrxplod"),
-    ("FIREBALL", "dsfirsht"), ("FIREBALL_HIT", "dsfirxpl"), ("TELEPORT", "dstelept"), ("ITEM", "dsitemup"),
-    ("HURT", "dsplpain"), ("DEAD", "dspldeth"), ("EMPTY", "dsnoway"), ("BITE", "dsclaw"),
-    ("SEE_HUMAN", "dsposit1"), ("SEE_IMP", "dsbgsit1"), ("SEE_DEMON", "dssgtsit"), ("SEE_CACO", "dscacsit"),
-    ("SEE_BARON", "dsbrssit"), ("SEE_SKEL", "dsskesit"), ("SEE_BOSS", "dscybsit"), ("SEE_SPIDER", "dsspisit"),
-    ("DIE_HUMAN", "dspodth1"), ("DIE_IMP", "dsbgdth1"), ("DIE_DEMON", "dssgtdth"), ("DIE_CACO", "dscacdth"),
-    ("DIE_BARON", "dsbrsdth"), ("DIE_SKEL", "dsskedth"), ("DIE_BOSS", "dscybdth"), ("DIE_SPIDER", "dsspidth"),
+    ("SHOTGUN", "dsshotgn"),
+    ("SUPER", "dsdshtgn"),
+    ("GUN", "dspistol"),
+    ("ROCKET", "dsrlaunc"),
+    ("PLASMA", "dsplasma"),
+    ("LIGHTNING", "dsfirsht"),
+    ("RAIL", "dsbfg"),
+    ("BFG", "dsbfg"),
+    ("SAW_IDLE", "dssawidl"),
+    ("SAW_CUT", "dssawhit"),
+    ("PUMP", "dssgcock"),
+    ("BREAK_OPEN", "dsdbopn"),
+    ("BREAK_LOAD", "dsdbload"),
+    ("BREAK_SHUT", "dsdbcls"),
+    ("WEAPON_UP", "dswpnup"),
+    ("BOOM", "dsrxplod"),
+    ("FIREBALL", "dsfirsht"),
+    ("FIREBALL_HIT", "dsfirxpl"),
+    ("TELEPORT", "dstelept"),
+    ("ITEM", "dsitemup"),
+    ("HURT", "dsplpain"),
+    ("DEAD", "dspldeth"),
+    ("EMPTY", "dsnoway"),
+    ("BITE", "dsclaw"),
+    ("SEE_HUMAN", "dsposit1"),
+    ("SEE_IMP", "dsbgsit1"),
+    ("SEE_DEMON", "dssgtsit"),
+    ("SEE_CACO", "dscacsit"),
+    ("SEE_BARON", "dsbrssit"),
+    ("SEE_SKEL", "dsskesit"),
+    ("SEE_BOSS", "dscybsit"),
+    ("SEE_SPIDER", "dsspisit"),
+    ("DIE_HUMAN", "dspodth1"),
+    ("DIE_IMP", "dsbgdth1"),
+    ("DIE_DEMON", "dssgtdth"),
+    ("DIE_CACO", "dscacdth"),
+    ("DIE_BARON", "dsbrsdth"),
+    ("DIE_SKEL", "dsskedth"),
+    ("DIE_BOSS", "dscybdth"),
+    ("DIE_SPIDER", "dsspidth"),
 ]
 PCM, CLIPS = bytearray(), []
 
@@ -284,7 +355,7 @@ def sounds():
 
 # ---- writing -------------------------------------------------------------------------------------
 def rows(values, per, fmt):
-    return "".join("    " + "".join(fmt % v for v in values[i:i + per]) + "\n" for i in range(0, len(values), per))
+    return "".join("    " + "".join(fmt % v for v in values[i : i + per]) + "\n" for i in range(0, len(values), per))
 
 
 monsters(), guns(), strips(), sounds()
@@ -294,7 +365,9 @@ HEAD = """// SPDX-License-Identifier: GPL-2.0-or-later AND BSD-3-Clause AND MIT 
  * (full text in THIRD_PARTY.md). fr0gzero-Goggle: Copyright (c) 2022 The HDZero Goggle Project, MIT (THIRD_PARTY.md).
  * Xonotic material: Copyright (c) the Xonotic contributors, GPL-2.0-or-later. */
 """
-h = HEAD + """#ifndef FPV_INVADERS_PACK_H
+h = (
+    HEAD
+    + """#ifndef FPV_INVADERS_PACK_H
 #define FPV_INVADERS_PACK_H
 #include <stdint.h>
 
@@ -311,7 +384,9 @@ extern const pk_clip PK_CLIPS[];
 #define PK_VIEWS %d
 #define PK_FRAMES 8             /* walk 0-3, hurt 4, attack 5-7 */
 #define PK_GUNS %d
-""" % (GRID, len(MONSTERS), len(ROTATIONS), len(GUNS))
+"""
+    % (GRID, len(MONSTERS), len(ROTATIONS), len(GUNS))
+)
 for k, v in NAMES.items():
     h += f"#define {k} {v}\n"
 h += f"#define PK_IMAGE_N {len(IMAGES)}\n"

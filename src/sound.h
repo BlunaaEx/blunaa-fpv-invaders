@@ -8,19 +8,19 @@
 #include <stdbool.h>
 #include "pack.h"
 
-#define SOUND_VOICES 8                 /* effects at once; one more takes the oldest one's place */
+#define SOUND_VOICES 8 /* effects at once; one more takes the oldest one's place */
 
 /* what happened so far, for the log */
 typedef struct {
     unsigned played, stolen, opens, underruns, errors;
-    int card, rate, channels;          /* card -1: none opened yet */
-    int music;                         /* 0 no file, 1 playing or ready, -1 a file that cannot be used */
-    unsigned loops;                    /* times the music started again */
+    int card, rate, channels; /* card -1: none opened yet */
+    int music;                /* 0 no file, 1 playing or ready, -1 a file that cannot be used */
+    unsigned loops;           /* times the music started again */
 } sound_stats;
 
 /* starts the player thread; cards: /proc/asound/cards, dir: /dev/snd,
- * music: a WAV file (16 bit PCM, mono or stereo), may be missing */
-void sound_open(const char *cards, const char *dir, const char *music);
+ * music_file: WAV (16 bit PCM, mono or stereo), may be missing */
+void sound_open(const char *cards, const char *dir, const char *music_file);
 /* never blocks; which: PK_S_* */
 void sound_play(int which);
 /* 0 off, 1 low, 2 medium (the start value), 3 high */

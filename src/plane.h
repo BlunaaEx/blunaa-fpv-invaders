@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * Lab only. A display plane of its own for the living monster: GFX1, above the video and below
+ * A display plane of its own for the living monster: GFX1, above the video and below
  * the goggles' UI (which shows the overlay card). The picture on it is moved by the display
  * itself, without drawing or copying anything again.
  *
@@ -14,9 +14,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PLANE_MAX_SIDE 1024              /* the picture is square, a multiple of 64 wide */
+#define PLANE_MAX_SIDE 1024 /* the picture is square, a multiple of 64 wide */
 
-typedef struct { unsigned long pushed, moves, errors, dropped; } plane_counts_t;
+typedef struct {
+    unsigned long pushed, moves, errors, dropped;
+} plane_counts_t;
 
 /* Stops dji_arhome and takes the plane. false: the reason is in why, everything is as before. */
 bool plane_open(const char *marker, char *why, size_t n);
@@ -28,7 +30,7 @@ bool plane_move(int x, int y);
 void plane_hide(void);
 /* Gives the plane back and starts dji_arhome again. */
 void plane_close(void);
-/* If the marker says that dji_arhome was left stopped: start it again. */
+/* If the marker says that dji_arhome was left stopped: start it again. Does not wait for it. */
 void plane_restore(const char *marker);
 plane_counts_t plane_counts(void);
 #endif

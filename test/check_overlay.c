@@ -23,13 +23,14 @@ int main(int argc, char **argv) {
         return 0;
     }
     const int w = atoi(argv[2]);
-    assert(h.magic == TG_POPUP_MAGIC && h.w == w && h.h == 1080 && h.x == (1920 - w) / 2 && h.y == 0 && h.seq != 0);
+    assert(h.magic == TG_POPUP_MAGIC && h.w == w && h.h == 1080 && h.x == (1920 - w) / 2 && h.y == 0 &&
+           h.seq != 0);
     uint32_t *px = malloc((size_t)w * 1080 * 4);
     assert(px && fread(px, 4, (size_t)w * 1080, f) == (size_t)w * 1080);
-    assert(px[540 * w + w / 2 - 24] >> 24);                             /* crosshair */
-    assert(px[0] == 0);                                                 /* the rest is see-through */
-    assert(px[58 * w + 60] == (argc > 3 ? 0xFF3DFFA2u : 0xFFFF3B5Cu));  /* tracking light */
-    assert(px[(size_t)1008 * w + w - 396 + 24 + 10] == 0xFFFFC043u);     /* shells in the magazine */
+    assert(px[540 * w + w / 2 - 24] >> 24);                            /* crosshair */
+    assert(px[0] == 0);                                                /* the rest is see-through */
+    assert(px[58 * w + 60] == (argc > 3 ? 0xFF3DFFA2u : 0xFFFF3B5Cu)); /* tracking light */
+    assert(px[(size_t)1008 * w + w - 396 + 24 + 10] == 0xFFFFC043u);   /* shells in the magazine */
     free(px);
     fclose(f);
     return 0;

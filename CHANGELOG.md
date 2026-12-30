@@ -1,0 +1,81 @@
+# Changelog
+
+All notable changes of the mod. The layout follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+the numbers [Semantic Versioning](https://semver.org/): a new first number when something works
+differently for the player, the second for new functions, the third for corrections.
+Mod and documents carry the same version.
+
+## 3.1.0 - 2026-12-30
+
+One version instead of two: what was tried in the Lab is now part of the mod.
+Not tested on goggles yet.
+
+### Added
+- Late correction: just before a picture goes out it is moved by what the camera has seen meanwhile (setting "Late correction", on).
+- Own display plane: the living monster is shown on a hardware layer and only moved, not drawn again (setting "Own display plane", on). Stops DJI's `dji_arhome` service while the game runs.
+- The log names the goggles' battery temperature (from DJI's system log).
+- `test/lint.sh`, code rules in `CONTRIBUTING.md`, this changelog.
+
+### Changed
+- Each readout is drawn again on its own and only when it changes.
+- "LOST" is shown only after half a second without tracking.
+- The status on the Home page shows kills and score and is written only when it changes (it is kept on flash).
+- Internal: `lab.c` is now `anchor.c`, the log has its own module `report.c`, settings are one table in `settings.c`, `main.c` consists of short functions.
+
+### Fixed
+- A game could get stuck with an empty weapon: no ammunition, so no kill, so no pick-up. Now the next weapon comes up.
+- Switching off could take more than 3 s with the display plane in use; tinkerglass then kills the program before everything is given back.
+- When the media service died, the last picture stayed on the screen while the display plane was given back, and the cause was logged last.
+- A display plane that was refused again and again was taken and given back every second.
+- After a loss of video the monster could be missing on the display plane until its picture changed.
+- With the display plane in use, target lock, fireballs and pick-ups did not follow the late correction.
+- Fireballs and pick-ups were shown and hit without the look-ahead that monsters have, so they trailed in fast movement.
+- A monster that had come closer jumped back to its old size when an earlier view was recognised.
+- Sound: two threads used the counters without a lock, and the game could wait for the music file to be read.
+- Regular log lines no longer look like errors in tinkerglass.
+- Tests: one that did not compile could be skipped without a message; `tools/compare_golden.sh` did not build since 3.0.0.
+
+### Removed
+- The Lab variant and its test tag on the screen; the display planes are no longer listed in the log.
+- The search for temperature sensors, which found none on the goggles.
+
+## 3.0.0 - 2026-12-29
+- 18 Freedoom monsters built of little cubes, 13 weapons, one after each kill.
+- Health, attacking monsters, fireballs, pick-ups, game over and a new game.
+- Recorded sounds and music from a file of your own.
+
+## 2.5.1, 2.5.0 - 2026-12-28
+- Lab variant with late correction and own display plane, both off by default.
+
+## 2.4.4 - 2026-12-28
+- Settings "Display delay", "Soft correction" and "Coarse large monsters"; built for the goggles' processor.
+
+## 2.4.3 - 2026-12-27
+- Fixed two timing errors; the log of the previous run is kept.
+
+## 2.4.2 - 2026-12-27
+- A newer picture replaces one that waits; the size of monsters is limited; the log names outliers.
+
+## 2.4.1 - 2026-12-27
+- Another program's overlay is left alone; the picture is removed at once after a fatal error.
+
+## 2.4.0 - 2026-12-26
+- The code is split into modules and documented; behaviour unchanged.
+
+## 2.3.0 - 2026-12-26
+- Monsters turn while the drone flies sideways.
+
+## 2.2.0 - 2026-12-26
+- Layered sounds with a volume setting; one monster at a time.
+
+## 2.1.0 - 2026-12-26
+- Corner tracking, remembered views, look-ahead, a thread for the camera.
+
+## 2.0.0 - 2026-12-25
+- Several weapons and stronger monsters, sound on USB audio; one version number for mod and documents.
+
+## 0.2.1, 0.2.0 - 2026-12-25
+- Game without markers: the movement is estimated from the camera picture.
+
+## 0.1.0 to 0.1.3 - 2026-12-24 and 2026-12-25
+- First versions with printed markers.

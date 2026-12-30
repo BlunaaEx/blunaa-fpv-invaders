@@ -1,44 +1,61 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * fpv_invaders: started from the goggles' menu, and stopped by choosing it again.
- * Camera picture -> how it moved -> game -> overlay card over the live picture.
+ * Camera picture -> how it moved -> game -> overlay card and display plane over the live picture.
  *
- * This file only puts the parts together: start-up, the loop over the pictures, the report every
- * five seconds and the shut-down. Map of the parts: docs/ARCHITECTURE.md.
+ * This file only puts the parts together: start-up, the loop over the pictures and the shut-down.
+ * Map of the parts: docs/ARCHITECTURE.md.
  *
  * Environment: TG_RUN_DIR (own files), TG_RUN_ROOT (tinkerglass run directory), TG_CONFIG_FILE
  * (settings), TG_DATA_DIR (music.wav; TG_RUN_DIR without it). For tests: FPV_TESTCARD_MS,
- * FPV_SND_CARDS, FPV_SND_DIR, FPV_MUSIC (another music file).
+ * FPV_SND_CARDS, FPV_SND_DIR, FPV_MUSIC (another music file), FPV_BLACKBOX (DJI's system log).
  */
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "art.h"
+#include "anchor.h"
 #include "bridge.h"
 #include "camera.h"
 #include "card_write.h"
 #include "frame.h"
 #include "game.h"
 #include "host.h"
-#ifdef FPV_LAB                           /* the Lab variant, lab/mod.json */
-#include "lab.h"
-#endif
 #include "overlay.h"
 #include "render.h"
+#include "report.h"
 #include "settings.h"
 #include "sound.h"
 #include "tg_contract.h"
 #include "tg_popup.h"
 
-#define TEST_W 640                       /* size of the test card shown first */
-#define TEST_H 360
-#define REPORT_US 5000000u
+#define TEST_W       640 /* size of the test card shown first */
+#define TEST_H       360
+#define SETTINGS_US  1000000u /* how often the settings file is looked at */
+#define SILENT_LIMIT 10       /* waits of 200 ms without a picture: the video is lost */
 
-/* hands the settings to the parts that use them */
-static void apply_settings(const settings *set, game *g) {
+/* everything the loop keeps between two pictures */
+typedef struct {
+    overlay card;
+    settings set;
+    const char *settings_file;
+    game g;
+    follower follow;
+    tally t;
+    uint64_t test_us;    /* how long the test card is shown */
+    uint64_t read_at;    /* when the settings were last read */
+    uint64_t last_at;    /* when the last picture was taken */
+    uint64_t latency_us; /* camera picture to what shows the monster, averaged */
+    char status[300];    /* the file for the menu and the Home page */
+} program;
+
+/* reads the settings and hands them to the parts that use them */
+static void apply_settings(program *p, uint64_t now) {
+    p->read_at = now;
+    settings_read(&p->set, p->settings_file);
+    const settings *set = &p->set;
+    game *g = &p->g;
     camera_configure(set->lens, set->memory);
     g->k1 = (float)set->lens / 100.0f;
     g->small_gun = set->small_gun;
@@ -49,240 +66,183 @@ static void apply_settings(const settings *set, game *g) {
     g->coarse = set->coarse;
     sound_volume(set->volume);
     sound_music(set->music);
-#ifdef FPV_LAB
-    lab_apply(set, g);
-#endif
+    anchor_apply(set);
 }
 
-/* what the game had before a step, to tell the log what happened in it */
-typedef struct { unsigned spawned, kills, shots; int weapon, health; uint64_t took_at, over_at; } before;
-
-static before look(const game *g) {
-    return (before){ g->spawned, g->kills, g->shots, g->weapon, g->health, g->took_at, g->over_at };
-}
-
-/* one line per event: everything needed to judge the pictures and the rules afterwards */
-static void tell(const before *b, const game *g, int w, int h) {
-    if (g->spawned > b->spawned)
-        for (int i = 0; i < G_ALIENS; i++)
-            if (g->a[i].used && !g->a[i].died && g->a[i].born == g->stepped) {
-                const g_kind *k = &G_KIND[g->a[i].kind];
-                vlog("spawn: %s (%d), size %d px on a %dx%d card, hp %d, weapon %s", k->name, g->a[i].kind,
-                     (int)g->a[i].size, w, h, g->a[i].hp, G_ARMS[g->weapon].name);
-            }
-    if (g->kills > b->kills)
-        for (int i = 0; i < G_ALIENS; i++)
-            if (g->a[i].used && g->a[i].died == g->stepped)
-                vlog("kill: %s, %s, size %d px, %u ms after it appeared, shots so far %u", G_KIND[g->a[i].kind].name,
-                     g->a[i].blown ? "burst" : "burnt", (int)g->a[i].size,
-                     (unsigned)((g->a[i].died - g->a[i].born) / 1000u), g->shots);
-    if (g->weapon != b->weapon)
-        vlog("weapon: %s -> %s (%d of %d), magazine %d", G_ARMS[b->weapon].name, G_ARMS[g->weapon].name, g->weapon + 1,
-             G_WEAPONS, g->ammo);
-    if (g->took_at != b->took_at && g->took_at)
-        vlog("pick-up: %s, health %d", g->took_health ? "health" : "ammunition", g->health);
-    if (g->health < b->health) vlog("hurt: health %d -> %d", b->health, g->health);
-    if (g->over_at != b->over_at) vlog("%s: kills %u, score %u", g->over_at ? "game over" : "new game", g->kills, g->score);
-}
-
-/* memory held and the warmest sensor, as far as the system tells */
-static void report_machine(void) {
-    unsigned long rss = 0;
-    char line[128];
-    FILE *f = fopen("/proc/self/status", "r");
-    while (f && fgets(line, sizeof line, f))
-        if (sscanf(line, "VmRSS: %lu", &rss) == 1) break;
-    if (f) fclose(f);
-    long warmest = 0;
-    int sensors = 0;
-    for (int i = 0; i < 24; i++) {
-        char path[80];
-        long t = 0;
-        snprintf(path, sizeof path, "/sys/class/thermal/thermal_zone%d/temp", i);
-        if (!(f = fopen(path, "r"))) continue;
-        if (fscanf(f, "%ld", &t) == 1) sensors++, warmest = t > warmest ? t : warmest;
-        fclose(f);
+/* The card has the camera picture's shape at the screen's height; the test card is small.
+ * false: no memory or no card file. */
+static bool fit_card(program *p, const sighting *v, bool testing, int *w, int *h) {
+    *w = TEST_W;
+    *h = TEST_H;
+    if (!testing) {
+        *w = (int)((int64_t)v->fw * SCREEN_H / v->fh);
+        *h = SCREEN_H;
+        if (*w > SCREEN_W) *w = SCREEN_W;
     }
-    vlog("machine: memory %lu kB, warmest sensor %ld (of %d, as the kernel counts)", rss, warmest, sensors);
+    if (*w == p->card.w) return true;
+    if (!overlay_resize(&p->card, *w, *h)) return false;
+    game_canvas_reset();
+    vlog("frame %dx%d, %s %dx%d", v->fw, v->fh, testing ? "test card" : "card", *w, *h);
+    return true;
 }
 
-/* counters for the report */
-typedef struct {
-    uint64_t first, beat;                /* time of the first picture and of the last report */
-    uint64_t spent[3];                   /* since then: following, drawing, sending, us */
-    unsigned long frames, tracked, returns, beat_frames;
-    unsigned long folded;                /* since the last report: pictures folded into a newer one */
-    uint64_t worst;                      /* since then: the longest drawing plus sending, us */
-    float biggest;                       /* since then: the largest monster shown, px */
-} tally;
+/* The game for one picture: rules, drawing, output. Notes the times in the counters. */
+static void play(program *p, const sighting *v, uint64_t now, int w, int h) {
+    game *g = &p->g;
+    const float k = (float)SCREEN_H / (float)v->fh * (float)v->shrink; /* card px per tracker px */
+    const uint64_t ahead = p->latency_us + (uint64_t)p->set.display_delay * 1000u;
+    const snapshot was = report_look(g);
+    frame_update(g, &p->follow, v, now, p->last_at ? v->at - p->last_at : 0, ahead, k, w, h);
+    report_events(&was, g, w, h);
 
-/* Every five seconds: what the game does, to the log and the Home page. */
-static void report(tally *t, uint64_t now, const game *g, const sighting *v, uint64_t latency, const settings *set,
-                   const char *status) {
-    char d[160];
-    snprintf(d, sizeof d, "Frames %lu, tracked %lu, aliens %u, shots %u, kills %u", t->frames, t->tracked, g->spawned,
-             g->shots, g->kills);
-    const unsigned long n = t->frames - t->beat_frames;
-    vlog("%s, picture %dx%d, brightness %u, %lu ms per frame", d, v->fw, v->fh, v->light,
-         (unsigned long)((now - t->beat) / 1000u / n));
-    vlog("time per frame: track %lu ms, draw %lu ms, send %lu ms; delay %lu ms; views %d, recognised %lu",
-         (unsigned long)(t->spent[0] / (n * 1000u)), (unsigned long)(t->spent[1] / (n * 1000u)),
-         (unsigned long)(t->spent[2] / (n * 1000u)), (unsigned long)(latency / 1000u), v->places, t->returns);
-    vlog("worst frame: draw and send %lu ms; largest monster %d px; pictures folded %lu",
-         (unsigned long)(t->worst / 1000u), (int)t->biggest, t->folded);
-    vlog("settings: predict %d, display delay %d ms, soft correction %d, coarse large monsters %d",
-         set->predict, set->display_delay, set->soft, set->coarse);
-    uint64_t part[3];
-    game_draw_times(part);
-    vlog("drawing per frame: monsters %lu us, gun %lu us, readouts %lu us; monster pictures built %u, worst %u us",
-         (unsigned long)(part[0] / n), (unsigned long)(part[1] / n), (unsigned long)(part[2] / n), art_builds(),
-         art_worst_us());
-    int balls = 0, drops = 0;
-    for (int i = 0; i < G_BALLS; i++) balls += g->ball[i].used;
-    for (int i = 0; i < G_DROPS; i++) drops += g->drop[i].used;
-    vlog("game: weapon %s, health %d, score %u, fireballs %d, pick-ups %d", G_ARMS[g->weapon].name, g->health, g->score,
-         balls, drops);
-    const sound_stats s = sound_report();
-    vlog("sound: card %d, %d Hz, %d channels; effects %u (%u cut off), opened %u, gaps %u, errors %u; music %d, loops %u",
-         s.card, s.rate, s.channels, s.played, s.stolen, s.opens, s.underruns, s.errors, s.music, s.loops);
-    report_machine();
-    memset(t->spent, 0, sizeof t->spent);
-    t->worst = 0, t->biggest = 0, t->folded = 0;
-    write_status(status, "green", "Running", d);
-    probe_audio(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"));
-    t->beat = now, t->beat_frames = t->frames;
+    anchor_before_draw(g, now, v->at, ahead, k, w, h);
+    game_draw(g, now, p->card.px, w, h);
+    const uint64_t drawn = now_us();
+    const bool on_plane = anchor_after_draw(g, now);
+    uint64_t shown = now_us();
+    card_write_tiles(p->card.hdr, p->card.px, game_changed());
+    const uint64_t done = now_us();
+    if (!on_plane) shown = done; /* the monster went out with the card */
+
+    const uint64_t late = shown - v->at;
+    p->latency_us = p->latency_us ? (p->latency_us * 7 + late) / 8 : late;
+    p->t.draw_us += drawn - now;
+    p->t.send_us += done - drawn;
+    if (done - now > p->t.worst_us) p->t.worst_us = done - now;
+    for (int i = 0; i < G_MONSTERS; i++) {
+        if (!g->a[i].used || g->a[i].died) continue;
+        const float size = game_seen(g, &g->a[i], w, h).size;
+        if (size > p->t.biggest) p->t.biggest = size;
+    }
 }
 
-int main(void) {
-    const char *run = env_or("TG_RUN_DIR", "."), *root = env_or("TG_RUN_ROOT", TG_PATH_RUN);
-    char log[300], lock[300], status[300], card_path[300], card_lock[300];
-    snprintf(log, sizeof log, "%s/game.log", run);
-    snprintf(lock, sizeof lock, "%s/game.lock", run);
-    snprintf(status, sizeof status, "%s/status", run);
-    snprintf(card_path, sizeof card_path, "%s/%s", root, TG_FILE_OVERLAY);
-    snprintf(card_lock, sizeof card_lock, "%s/%s", root, TG_FILE_OVERLAY_LOCK);
-    mkdir(run, 0755);
-    if (!take_or_stop(lock)) return 0;                      /* the menu's switch-off */
-    char previous[300];
-    snprintf(previous, sizeof previous, "%s/game.prev.log", run);
-    rename(log, previous);                                  /* keeps the last run's log for the report */
-    if (!freopen(log, "w", stderr)) return 1;
-    setvbuf(stderr, NULL, _IOLBF, 0);
-    host_catch_signals();
-#ifdef FPV_LAB
-    lab_start(run);
-#endif
+/* One picture from the camera. false: there is no card to draw on. */
+static bool one_picture(program *p, const sighting *v) {
+    const uint64_t now = now_us();
+    if (!p->t.first) p->t.first = p->t.beat = now;
+    if (now - p->read_at >= SETTINGS_US) apply_settings(p, now);
+    p->t.frames++;
+    p->t.since++;
+    p->t.follow_us += v->track_us;
+    p->t.tracked += v->known;
+    p->t.returns += v->returned;
+    p->t.folded += v->folded;
 
-    int rc = 1;
-    overlay card = OVERLAY_NONE;
-    settings set;
-    const char *fail = "Start failed";
-    char why[200] = "see game.log";
+    int w, h;
+    const bool testing = now - p->t.first < p->test_us;
+    if (!fit_card(p, v, testing, &w, &h)) return false;
+    if (testing) {
+        game_draw_testcard(p->card.px, w, h);
+        tg_popup_write_card(p->card.hdr, p->card.px, w, 0);
+    } else
+        play(p, v, now, w, h);
+    p->last_at = v->at;
 
-    write_status(status, "amber", "Starting", "Waiting for the camera");
-    if (drone_open(2, 30, why, sizeof why) != 0) { fail = "No video"; goto out; }   /* half size, 30 per second */
-    if (!overlay_claim(&card, card_path, card_lock, why, sizeof why)) goto out;
+    if (now - p->t.beat >= REPORT_US) {
+        report_block(&p->t, now, &p->g, v, p->latency_us, &p->set);
+        char detail[80];
+        snprintf(detail, sizeof detail, "Kills %u, score %u", p->g.kills, p->g.score);
+        write_status(p->status, "green", "Running", detail);
+    }
+    return true;
+}
 
-    game g;
-    game_init(&g, (uint32_t)now_us() ^ (uint32_t)getpid());
-    const char *conf = getenv("TG_CONFIG_FILE");
-    settings_read(&set, conf);
-    apply_settings(&set, &g);
-    follower follow = { .pre = { .have = false } };
-    uint64_t last_at = 0, latency = 0, read_at = 0;
+/* Takes picture after picture until the mod is switched off. NULL: it was; otherwise what went
+ * wrong, with the details in why. */
+static const char *loop(program *p, char *why, size_t n) {
     int silent = 0;
-    const uint64_t test_us = strtoull(env_or("FPV_TESTCARD_MS", "3000"), NULL, 10) * 1000u;
-    tally t = { 0 };
-    write_status(status, "green", "Running", "Aim at an alien to shoot");
-    char music[300];                   /* uploaded in the web app (mod.json "data"), else beside the log */
-    snprintf(music, sizeof music, "%s/music.wav", env_or("TG_DATA_DIR", run));
-    vlog("assets: %d monsters, %d weapons, %d pictures, %d sounds", G_KINDS, G_WEAPONS, PK_IMAGE_N, PK_SOUNDS);
-    sound_open(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"), env_or("FPV_MUSIC", music));
-    const bool threaded = set.threads && camera_start_thread();
-    vlog("switches: predict %d, memory %d, threads %d, small gun %d, lens %d %%", set.predict, set.memory, threaded, set.small_gun,
-         set.lens);
     while (!stopping()) {
         sighting v;
         if (!camera_next(&v)) break;
-        if (v.kind < 0) { fail = "Stopped"; snprintf(why, sizeof why, "media service died"); goto out; }
+        if (v.kind < 0) {
+            snprintf(why, n, "media service died");
+            return "Stopped";
+        }
         if (v.kind == 0) {
-            if (++silent == 10 && card.hdr) {              /* 2 s without video: take the picture down */
-                overlay_take_down(&card);
+            if (++silent == SILENT_LIMIT && p->card.hdr) { /* take the picture down */
+                overlay_take_down(&p->card);
                 camera_forget();
-#ifdef FPV_LAB
-                lab_hide();
-#endif
+                anchor_hide();
             }
             continue;
         }
         silent = 0;
-        const uint64_t now = now_us();
-        if (!t.first) t.first = t.beat = read_at = now;
-        if (now - read_at >= 1000000u) settings_read(&set, conf), apply_settings(&set, &g), read_at = now;
-        t.frames++;
-
-        /* the card has the picture's shape at the screen's height; the test card comes first */
-        const bool testing = now - t.first < test_us;
-        int w = (int)((int64_t)v.fw * SCREEN_H / v.fh), h = SCREEN_H;
-        if (w > SCREEN_W) w = SCREEN_W;
-        if (testing) w = TEST_W, h = TEST_H;
-        if (w != card.w) {
-            if (!overlay_resize(&card, w, h)) { snprintf(why, sizeof why, "no overlay memory"); goto out; }
-            game_canvas_reset();
-            vlog("frame %dx%d, %s %dx%d", v.fw, v.fh, testing ? "test card" : "card", w, h);
-        }
-
-        t.tracked += v.known, t.returns += v.returned, t.folded += v.folded;
-        uint64_t drawn_at = now, plane_at = 0;      /* plane_at: Lab, the monster went out then */
-        if (testing) game_draw_testcard(card.px, w, h), tg_popup_write_card(card.hdr, card.px, w, 0);
-        else {
-            const float k = (float)SCREEN_H / (float)v.fh * (float)v.shrink;     /* card px per tracker px */
-            const uint64_t ahead = latency + (uint64_t)set.display_delay * 1000u;
-            const before was = look(&g);
-            frame_update(&g, &follow, &v, now, last_at ? v.at - last_at : 0, ahead, k, w, h);
-            tell(&was, &g, w, h);
-#ifdef FPV_LAB
-            lab_before_draw(&g, v.at, ahead, k, w, h);
-#endif
-            game_draw(&g, now, card.px, w, h);
-            drawn_at = now_us();
-#ifdef FPV_LAB
-            if (lab_after_draw(&g, now)) plane_at = now_us();
-#endif
-            card_write_tiles(card.hdr, card.px, game_changed());
-        }
-        last_at = v.at;
-        const uint64_t done = now_us(), late = (plane_at ? plane_at : done) - v.at;   /* camera picture to what shows the monster */
-        latency = latency ? (latency * 7 + late) / 8 : late;
-        t.spent[0] += v.track_us, t.spent[1] += drawn_at - now, t.spent[2] += done - drawn_at;
-        if (done - now > t.worst) t.worst = done - now;
-        for (int i = 0; !testing && i < G_ALIENS; i++)
-            if (g.a[i].used && !g.a[i].died) {
-                const float size = game_seen(&g, &g.a[i], w, h).size;
-                if (size > t.biggest) t.biggest = size;
-            }
-        if (now - t.beat >= REPORT_US) {
-            report(&t, now, &g, &v, latency, &set, status);
-#ifdef FPV_LAB
-            lab_report();
-#endif
+        if (!one_picture(p, &v)) {
+            snprintf(why, n, "no overlay memory");
+            return "Start failed";
         }
     }
-    rc = 0;
-out:
+    return NULL;
+}
+
+/* Everything the game needs besides the camera and the card. */
+static void begin(program *p, const char *run) {
+    game_init(&p->g, (uint32_t)now_us() ^ (uint32_t)getpid());
+    p->settings_file = getenv("TG_CONFIG_FILE");
+    p->test_us = strtoull(env_or("FPV_TESTCARD_MS", "3000"), NULL, 10) * 1000u;
+    apply_settings(p, now_us());
+    write_status(p->status, "green", "Running", "Aim at an monster to shoot");
+    vlog("assets: %d monsters, %d weapons, %d pictures, %d sounds", G_KINDS, G_WEAPONS, PK_IMAGE_N,
+         PK_SOUNDS);
+    char music[300]; /* uploaded in the web app (mod.json "data"), else beside the log */
+    snprintf(music, sizeof music, "%s/music.wav", env_or("TG_DATA_DIR", run));
+    sound_open(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"),
+               env_or("FPV_MUSIC", music));
+    const bool threaded = p->set.threads && camera_start_thread();
+    vlog("switches: predict %d, memory %d, threads %d, late %d, plane %d, small gun %d, lens %d %%",
+         p->set.predict, p->set.memory, threaded, p->set.late, p->set.plane, p->set.small_gun, p->set.lens);
+}
+
+/* The log of this run; the one before is kept beside it for the report. false: it cannot be written. */
+static bool open_log(const char *run) {
+    char log[300], previous[300];
+    snprintf(log, sizeof log, "%s/game.log", run);
+    snprintf(previous, sizeof previous, "%s/game.prev.log", run);
+    rename(log, previous);
+    if (!freopen(log, "w", stderr)) return false;
+    setvbuf(stderr, NULL, _IOLBF, 0);
+    return true;
+}
+
+int main(void) {
+    static program p = { .card = OVERLAY_NONE };
+    const char *run = env_or("TG_RUN_DIR", "."), *root = env_or("TG_RUN_ROOT", TG_PATH_RUN);
+    char lock[300], card_path[300], card_lock[300], why[200] = "see game.log";
+    snprintf(lock, sizeof lock, "%s/game.lock", run);
+    snprintf(p.status, sizeof p.status, "%s/status", run);
+    snprintf(card_path, sizeof card_path, "%s/%s", root, TG_FILE_OVERLAY);
+    snprintf(card_lock, sizeof card_lock, "%s/%s", root, TG_FILE_OVERLAY_LOCK);
+    mkdir(run, 0755);
+    if (!take_or_stop(lock)) return 0; /* the menu's switch-off */
+    if (!open_log(run)) return 1;
+    host_catch_signals();
+    anchor_start(run);
+
+    const char *trouble = NULL; /* what went wrong, for the status */
+    write_status(p.status, "amber", "Starting", "Waiting for the camera");
+    if (drone_open(2, 30, why, sizeof why) != 0)
+        trouble = "No video"; /* half size, 30 per second */
+    else if (!overlay_claim(&p.card, card_path, card_lock, why, sizeof why))
+        trouble = "Start failed";
+    else {
+        begin(&p, run);
+        trouble = loop(&p, why, sizeof why);
+    }
+
+    /* what is on the screen goes first: giving the rest back takes a moment */
+    const bool failed = trouble && !stopping();
     camera_stop();
-#ifdef FPV_LAB
-    lab_stop();
-#endif
-    sound_close();
-    if (rc && !stopping()) {
-        overlay_take_down(&card);                          /* no frozen picture over the video */
-        vlog("%s: %s", fail, why);
-        write_status(status, "red", fail, why);
-        sleep(8);                                          /* long enough to read it on Home */
+    anchor_hide();
+    if (failed) {
+        overlay_take_down(&p.card);
+        vlog("%s: %s", trouble, why);
+        write_status(p.status, "red", trouble, why);
     }
-    overlay_close(&card);
+    anchor_stop();
+    sound_close();
+    if (failed) sleep(8); /* long enough to read it on Home */
+    overlay_close(&p.card);
     drone_close();
-    unlink(status);
-    return stopping() ? 0 : rc;
+    unlink(p.status);
+    return failed && !stopping() ? 1 : 0;
 }

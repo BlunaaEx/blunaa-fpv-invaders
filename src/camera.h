@@ -17,14 +17,14 @@
 #include "track.h"
 
 typedef struct {
-    int kind;                            /* 1 a picture, 0 none within 200 ms, -1 the service died */
-    int fw, fh, shrink;                  /* size of the camera picture; factor to tracker px */
-    int place, places;                   /* current reference view; how many are remembered */
-    motion step, from;                   /* since the last picture; since the reference view; tracker px */
-    bool known, returned;                /* step is known; an earlier view was recognised */
-    unsigned serial, light;              /* of the reference view; light: mean grey, 0 black .. 255 white */
-    uint64_t at, track_us;               /* when the picture was taken over; how long looking took */
-    unsigned folded;                     /* earlier pictures whose movement is included in step */
+    int kind;               /* 1 a picture, 0 none within 200 ms, -1 the service died */
+    int fw, fh, shrink;     /* size of the camera picture; factor to tracker px */
+    int place, places;      /* current reference view; how many are remembered */
+    motion step, from;      /* since the last picture; since the reference view; tracker px */
+    bool known, returned;   /* step is known; an earlier view was recognised */
+    unsigned serial, light; /* of the reference view; light: mean grey, 0 black .. 255 white */
+    uint64_t at, track_us;  /* when the picture was taken over; how long looking took */
+    unsigned folded;        /* earlier pictures whose movement is included in step */
 } sighting;
 
 /* A sighting nobody has taken yet, and a newer one: makes `waiting` stand for both, so that the game
@@ -39,7 +39,9 @@ static inline bool sighting_fold(sighting *waiting, const sighting *next) {
     const bool known = waiting->known && next->known;
     const unsigned folded = waiting->folded + 1;
     *waiting = *next;
-    waiting->step = step, waiting->known = known, waiting->folded = folded;
+    waiting->step = step;
+    waiting->known = known;
+    waiting->folded = folded;
     return true;
 }
 

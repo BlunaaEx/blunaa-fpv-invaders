@@ -7,6 +7,27 @@ on:
 permissions:
   contents: read
 jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: mod
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: tinkerglass-org/tinkerglass
+          ref: b461e9a6ed587f899e88f810715de9ff340b8ae5 # v0.4.0
+          path: platform
+          persist-credentials: false
+      - name: Tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang-format-18 clang-tidy-18
+          mkdir "$HOME/lint" && ln -s /usr/bin/clang-format-18 "$HOME/lint/clang-format" && ln -s /usr/bin/clang-tidy-18 "$HOME/lint/clang-tidy"
+          python3 -m venv "$HOME/venv" && "$HOME/venv/bin/pip" install ruff==0.16.9 codespell==2.4.3 cppcheck==1.5.3 shellcheck-py==0.12.0.1
+          printf '%s\n' "$HOME/venv/bin" "$HOME/lint" >> "$GITHUB_PATH"
+      - name: Layout, static analysis, spelling
+        run: TG="$PWD/platform" mod/test/lint.sh
   build:
     runs-on: ubuntu-latest
     steps:
@@ -43,9 +64,6 @@ jobs:
         run: |
           mkdir mods/blunaa_fpv_invaders
           cp -r ../mod/mod.json ../mod/src mods/blunaa_fpv_invaders/
-          mkdir mods/blunaa_fpv_invaders_lab
-          cp ../mod/lab/mod.json mods/blunaa_fpv_invaders_lab/
-          cp -r ../mod/src mods/blunaa_fpv_invaders_lab/
           ids=$(cd mods && ls | grep -vE '^(template|crashtest)$' | paste -sd,)
           python3 ../mod/tools/patch_report.py host/core/src/report.ts
           ./tg dev build --no-cache --only="$ids"
@@ -60,7 +78,7 @@ jobs:
           path: platform/host/web/build
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: [lint, build]
     runs-on: ubuntu-latest
     permissions:
       pages: write

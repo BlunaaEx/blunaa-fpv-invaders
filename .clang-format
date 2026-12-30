@@ -1,0 +1,30 @@
+# Layout of the C sources. Applied with clang-format 18: test/lint.sh --fix
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 110
+ContinuationIndentWidth: 4
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Empty
+AllowShortCaseLabelsOnASingleLine: true
+AlignAfterOpenBracket: Align
+AlignConsecutiveMacros: Consecutive
+AlignEscapedNewlines: Left
+AlignOperands: Align
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 0
+BinPackArguments: true
+BinPackParameters: true
+Cpp11BracedListStyle: false
+IndentCaseLabels: false
+IndentPPDirectives: None
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1
+PenaltyBreakComment: 1000
+PointerAlignment: Right
+ReflowComments: false
+SortIncludes: Never
+SpacesBeforeTrailingComments: 1
+StatementMacros: []

@@ -7,10 +7,13 @@
 #include "art.h"
 
 #define N 64
-static uint32_t buf[N * N + 2];                 /* one guard word on each side */
+static uint32_t buf[N * N + 2]; /* one guard word on each side */
 static const surface S = { buf + 1, N, N, NULL };
 static uint32_t at(int x, int y) { return S.px[y * N + x]; }
-static void clear(void) { memset(buf, 0, sizeof buf); buf[0] = buf[N * N + 1] = 0x12345678u; }
+static void clear(void) {
+    memset(buf, 0, sizeof buf);
+    buf[0] = buf[N * N + 1] = 0x12345678u;
+}
 static void guards(void) { assert(buf[0] == 0x12345678u && buf[N * N + 1] == 0x12345678u); }
 static int painted(surface s) {
     int n = 0;
@@ -24,18 +27,19 @@ static void test_coarse(void) {
     const surface src = { art_px, 2, 2, NULL };
     clear();
     gfx_sprite_coarse(S, src, 0, 0, N, N, 0);
-    assert(at(0, 0) == art_px[0] && at(31, 31) == art_px[0] && at(32, 0) == art_px[1] && at(63, 31) == art_px[1]);
+    assert(at(0, 0) == art_px[0] && at(31, 31) == art_px[0] && at(32, 0) == art_px[1] &&
+           at(63, 31) == art_px[1]);
     assert(at(0, 32) == art_px[2] && !at(40, 40));
     clear();
-    gfx_sprite_coarse(S, src, -200, -200, 400, 400, 0);      /* hangs over every edge */
+    gfx_sprite_coarse(S, src, -200, -200, 400, 400, 0); /* hangs over every edge */
     guards();
-    assert(at(0, 0) == 0 && painted(S) == 0);                /* the clear quarter covers the view */
+    assert(at(0, 0) == 0 && painted(S) == 0); /* the clear quarter covers the view */
     clear();
-    gfx_sprite_coarse(S, src, -20, -20, 100, 100, 255);      /* flash: white, alpha kept */
+    gfx_sprite_coarse(S, src, -20, -20, 100, 100, 255); /* flash: white, alpha kept */
     guards();
     assert(at(0, 0) == 0xFFFFFFFFu);
     clear();
-    gfx_sprite_coarse(S, src, 0, 0, .5f, 4, 0);              /* too small: nothing */
+    gfx_sprite_coarse(S, src, 0, 0, .5f, 4, 0); /* too small: nothing */
     assert(painted(S) == 0);
 }
 
@@ -43,9 +47,9 @@ int main(void) {
     test_coarse();
     uint32_t d = 0;
     gfx_blend(&d, 0x80FF0000u, 255);
-    assert(d == 0x80FF0000u);                   /* onto nothing: unchanged */
+    assert(d == 0x80FF0000u); /* onto nothing: unchanged */
     gfx_blend(&d, 0xFF00FF00u, 255);
-    assert(d == 0xFF00FF00u);                   /* opaque replaces */
+    assert(d == 0xFF00FF00u); /* opaque replaces */
     gfx_blend(&d, 0x80000000u, 255);
     assert(d >> 24 == 255 && (d >> 8 & 255) > 120 && (d >> 8 & 255) < 135);
     d = 5;
@@ -54,7 +58,7 @@ int main(void) {
 
     clear();
     gfx_ellipse(S, 32, 32, 10, 10, 0xFFFF0000u, 0xFF0000FFu);
-    assert((at(32, 24) >> 16 & 255) > 200 && (at(32, 40) & 255) > 200 && !at(32, 50));   /* gradient */
+    assert((at(32, 24) >> 16 & 255) > 200 && (at(32, 40) & 255) > 200 && !at(32, 50)); /* gradient */
     gfx_ellipse(S, 32, 32, 0, 10, 0xFFFFFFFFu, 0xFFFFFFFFu);
     const pt tri[] = { { 4, 4 }, { 60, 4 }, { 4, 60 } };
     clear();
@@ -62,11 +66,11 @@ int main(void) {
     assert(at(10, 10) == 0xFF00FF00u && !at(60, 60) && at(32, 31) >> 24 > 0 && at(32, 31) >> 24 < 255);
     clear();
     gfx_line(S, (pt){ 10, 32 }, (pt){ 54, 32 }, 6, 1, 0xFFFFFFFFu);
-    assert(at(12, 27) && !at(52, 27) && at(52, 31));                                     /* tapered */
+    assert(at(12, 27) && !at(52, 27) && at(52, 31)); /* tapered */
     gfx_line(S, (pt){ 5, 5 }, (pt){ 5, 5 }, 2, 2, 0xFFFFFFFFu);
     assert(at(5, 5));
     clear();
-    gfx_arc(S, 32, 32, 20, 4, 0, .25f, 0xFFFFFFFFu);                                     /* right to bottom */
+    gfx_arc(S, 32, 32, 20, 4, 0, .25f, 0xFFFFFFFFu); /* right to bottom */
     assert(at(46, 46) && !at(18, 18) && !at(32, 32));
     clear();
     gfx_glow(S, 32, 32, 20, 0xFFFFFFFFu);
@@ -77,11 +81,11 @@ int main(void) {
     const surface F = { four, 2, 2, NULL };
     clear();
     gfx_sprite(S, F, 0, 0, 64, 64, 0);
-    assert((at(10, 10) & 0xFFFFFFu) == 0xFF0000u && !at(50, 50));                        /* no dark fringe */
+    assert((at(10, 10) & 0xFFFFFFu) == 0xFF0000u && !at(50, 50)); /* no dark fringe */
     assert(at(31, 8) >> 24 > 0 && at(31, 8) >> 24 < 255 && (at(31, 8) & 0xFFFFFFu) == 0xFF0000u);
     clear();
     gfx_sprite(S, F, 0, 0, 64, 64, 255);
-    assert((at(10, 10) & 0xFFFFFFu) == 0xFFFFFFu);                                       /* hit flash */
+    assert((at(10, 10) & 0xFFFFFFu) == 0xFFFFFFu); /* hit flash */
     gfx_sprite(S, F, 0, 0, .5f, 64, 0);
 
     /* unscaled copy, and the tiles that were painted are recorded */
@@ -131,26 +135,27 @@ int main(void) {
     }
     assert(!art_picture(-1, NULL, NULL).px && !art_picture(PK_IMAGE_N, NULL, NULL).px);
     /* monsters: every frame of every view is drawn, the corners stay clear, they walk and turn */
-    const size_t len = (size_t)ART_ALIEN * ART_ALIEN * 4;
-    static uint32_t keep[ART_ALIEN * ART_ALIEN], cells[PK_GRID * PK_GRID];
+    const size_t len = (size_t)ART_SIDE * ART_SIDE * 4;
+    static uint32_t keep[ART_SIDE * ART_SIDE], cells[PK_GRID * PK_GRID];
     for (int k = 0; k < ART_KINDS; k++) {
         for (int v = ART_FRONT; v <= ART_RIGHT; v++)
             for (int f = 0; f < ART_FRAMES; f++) {
                 const surface a = art_view(k, v, f);
-                assert(painted(a) > 3000 && !a.px[0] && !a.px[ART_ALIEN * ART_ALIEN - 1]);
+                assert(painted(a) > 3000 && !a.px[0] && !a.px[ART_SIDE * ART_SIDE - 1]);
                 art_cells(k, v, f, cells);
                 int n = 0;
                 for (int i = 0; i < PK_GRID * PK_GRID; i++) n += cells[i] != 0;
                 assert(n > 100);
             }
-        memcpy(keep, art_alien(k, 0).px, len);
-        assert(memcmp(keep, art_view(k, ART_LEFT, 0).px, len) && memcmp(keep, art_view(k, ART_RIGHT, 0).px, len));
+        memcpy(keep, art_view(k, ART_FRONT, 0).px, len);
+        assert(memcmp(keep, art_view(k, ART_LEFT, 0).px, len) &&
+               memcmp(keep, art_view(k, ART_RIGHT, 0).px, len));
         assert(memcmp(art_view(k, ART_LEFT, 0).px, art_view(k, ART_RIGHT, 0).px, len));
-        assert(memcmp(keep, art_alien(k, 6).px, len));     /* attacking looks different */
+        assert(memcmp(keep, art_view(k, ART_FRONT, 6).px, len)); /* attacking looks different */
     }
     /* cubes: a lit upper edge, a shadow to the right; the spectre is half seen through */
-    const surface ghost = art_alien(7, 0);
-    for (int i = 0; i < ART_ALIEN * ART_ALIEN; i++) assert(!(ghost.px[i] >> 24) || ghost.px[i] >> 24 == 0x6E);
+    const surface ghost = art_view(7, ART_FRONT, 0);
+    for (int i = 0; i < ART_SIDE * ART_SIDE; i++) assert(!(ghost.px[i] >> 24) || ghost.px[i] >> 24 == 0x6E);
     /* kept pictures are not built twice; when the room is full the oldest makes way */
     const surface first = art_view(0, ART_FRONT, 0);
     const unsigned built = art_builds();
