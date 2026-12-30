@@ -64,7 +64,11 @@ int main(void) {
     for (int k = 0; k < ART_KINDS; k++)
         for (int f = 0; f < ART_FRAMES; f++)
             for (int v = 0; v < 3; v++) art = hash(art, art_view(k, v, f).px, (size_t)ART_ALIEN * ART_ALIEN * 4);
-    for (int i = 0; i < ART_GUNS; i++) art = hash(art, art_gun(i).px, (size_t)ART_GUN_W * ART_GUN_H * 4);
+    for (int i = 0; i < PK_GUNS; i++) {
+        int x, y;
+        const surface g = art_gun(i, ART_IDLE, 0, &x, &y);
+        art = hash(art, g.px, (size_t)g.w * (size_t)g.h * 4);
+    }
 
     game g;
     game_init(&g, 99);

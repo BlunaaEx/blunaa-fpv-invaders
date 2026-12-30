@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* The readouts: tracking state, monsters present, weapon and score, energy or reload, banner. */
+/* The readouts: tracking state, score, health, weapon and ammunition, banners, game over. */
 #include "draw.h"
 #include <string.h>
 
@@ -38,56 +38,82 @@ static void panel(surface s, float x, float y, int w, int h) {
     gfx_sprite(s, p, x - 2, y - 2, (float)p.w, (float)p.h, 0);
 }
 
+static void box(surface s, float x, float y, float w, float h, uint32_t c) {
+    const pt v[] = { { x, y }, { x + w, y }, { x + w, y + h }, { x, y + h } };
+    gfx_poly(s, v, 4, c, c);
+}
+
+static void middle(surface s, float cx, float y, float size, const char *t, uint32_t c) {
+    gfx_text(s, cx - gfx_text_width(t, size) / 2, y, size, t, c);
+}
+
+/* the sign of an ammunition pool: shells, bullets, a rocket, a cell */
+static void ammo_sign(surface s, float x, float y, int pool) {
+    if (pool == G_SHELLS)
+        for (int i = 0; i < 3; i++) box(s, x + (float)i * 18, y, 13, 32, COL_RED), box(s, x + (float)i * 18, y + 32, 13, 12, COL_AMBER);
+    else if (pool == G_BULLETS)
+        for (int i = 0; i < 3; i++) {
+            const float u = x + (float)i * 18;
+            const pt tip[] = { { u, y + 14 }, { u + 6, y }, { u + 12, y + 14 } };
+            gfx_poly(s, tip, 3, 0xFFC08050u, 0xFFC08050u);
+            box(s, u, y + 14, 12, 30, COL_AMBER);
+        }
+    else if (pool == G_ROCKETS) {
+        const pt tip[] = { { x + 14, y + 16 }, { x + 26, y - 2 }, { x + 38, y + 16 } };
+        gfx_poly(s, tip, 3, COL_RED, COL_RED);
+        box(s, x + 14, y + 16, 24, 22, 0xFFB8C2CCu);
+        box(s, x + 6, y + 30, 8, 14, COL_RED), box(s, x + 38, y + 30, 8, 14, COL_RED);
+    } else {
+        box(s, x + 18, y - 2, 16, 6, 0xFFB8C2CCu);
+        box(s, x + 6, y + 4, 40, 40, 0xFF2E6FD0u);
+        box(s, x + 14, y + 14, 24, 8, 0xFF9CD4FFu), box(s, x + 14, y + 28, 24, 8, 0xFF9CD4FFu);
+    }
+}
+
 /* Everything shown here must be part of hud_key in render.c, or it will not be redrawn. */
-void draw_hud(surface s, const game *g, uint64_t now, unsigned live, int bar, bool banner) {
-    const int w = s.w, h = s.h;
+void draw_hud(surface s, const game *g, int bar, bool banner, bool took) {
+    const float fw = (float)s.w, fh = (float)s.h;
     const g_weapon *arm = &G_ARMS[g->weapon];
     char n[12];
-    const float fw = (float)w, fh = (float)h;
     /* top left: is the picture being followed */
     panel(s, 36, 36, 250, 58);
     gfx_glow(s, 64, 64, 24, g->tracking ? 0x903DFFA2u : 0x90FF3B5Cu);
     gfx_ellipse(s, 64, 64, 11, 11, g->tracking ? COL_GREEN : COL_RED, g->tracking ? COL_GREEN : COL_RED);
     gfx_text(s, 92, 53, 24, g->tracking ? "TRACK" : "LOST", COL_WHITE);
-    /* top middle: aliens alive */
+    /* top middle: score */
     panel(s, fw / 2 - 150, 36, 300, 58);
-    gfx_text(s, fw / 2 - 126, 54, 22, "HOSTILES", COL_WHITE);
-    number(n, live);
-    gfx_text(s, fw / 2 + 100, 48, 34, n, COL_AMBER);
-    /* bottom left: weapon and score */
-    panel(s, 36, fh - 200, 320, 164);
-    gfx_text(s, 60, fh - 178, 28, arm->name, arm->colour);
-    if (g->weapon + 1 < G_WEAPONS) {                 /* kills until the next weapon */
-        const unsigned want = G_ARMS[g->weapon + 1].from_kills;
-        number(n, want > g->kills ? want - g->kills : 0);
-        gfx_text(s, 232, fh - 138, 16, "NEXT", COL_DIM | 0xFF000000u);
-        gfx_text(s, 306, fh - 142, 22, n, COL_WHITE);
-    }
-    gfx_text(s, 60, fh - 138, 16, "SCORE", COL_DIM | 0xFF000000u);
+    gfx_text(s, fw / 2 - 126, 54, 22, "SCORE", COL_WHITE);
     number(n, g->score);
-    gfx_text(s, 60, fh - 108, 48, n, COL_AMBER);
-    /* bottom right: energy cells or reload */
-    const float right = fw - 360;
-    panel(s, right, fh - 200, 320, 164);
-    if (g->reload_at) {
-        gfx_text(s, right + 160 - gfx_text_width("RELOAD", 36) / 2, fh - 164, 36, "RELOAD", COL_AMBER);
-        const float end = right + 24 + (float)bar;
-        const pt back[] = { { right + 24, fh - 100 }, { right + 296, fh - 100 }, { right + 296, fh - 72 }, { right + 24, fh - 72 } };
-        const pt part[] = { back[0], { end, fh - 100 }, { end, fh - 72 }, back[3] };
-        gfx_poly(s, back, 4, COL_EMPTY, COL_EMPTY);
-        if (bar) gfx_poly(s, part, 4, COL_AMBER, COL_AMBER);
+    gfx_text(s, fw / 2 + 126 - gfx_text_width(n, 34), 48, 34, n, COL_AMBER);
+    /* bottom left: health */
+    panel(s, 36, fh - 200, 360, 164);
+    const uint32_t life = g->health > 30 ? COL_GREEN : COL_RED;
+    box(s, 62, fh - 164, 60, 60, 0xFFE8EEF4u);                       /* the first aid sign */
+    box(s, 84, fh - 156, 16, 44, COL_RED), box(s, 70, fh - 142, 44, 16, COL_RED);
+    gfx_text(s, 144, fh - 184, 16, "HEALTH", COL_DIM | 0xFF000000u);
+    number(n, (unsigned)g->health);
+    gfx_text(s, 144, fh - 156, 56, n, life);
+    box(s, 60, fh - 84, 312, 24, COL_EMPTY);
+    if (g->health > 0) box(s, 60, fh - 84, 3.12f * (float)g->health, 24, life);
+    /* bottom right: weapon and ammunition */
+    const float right = fw - 396;
+    panel(s, right, fh - 200, 360, 164);
+    gfx_text(s, right + 24, fh - 186, 22, arm->name, arm->colour);
+    if (!arm->mag) {
+        gfx_text(s, right + 24, fh - 130, 44, "NO AMMO", COL_WHITE);
     } else {
-        const uint32_t col = g->ammo > 2 ? arm->colour : COL_RED;       /* red: nearly empty */
-        gfx_text(s, right + 24, fh - 170, 20, "ENERGY", COL_WHITE);
+        const uint32_t col = g->ammo > arm->mag / 5 ? COL_WHITE : COL_RED;       /* red: nearly empty */
+        ammo_sign(s, right + 24, fh - 150, arm->pool);
         number(n, (unsigned)g->ammo);
-        gfx_text(s, right + 296 - gfx_text_width(n, 54), fh - 180, 54, n, col);
-        const float pitch = 280.0f / (float)arm->mag, wide = pitch * .69f, lean = wide / 4;
-        for (int i = 0; i < arm->mag; i++) {         /* one slanted cell per shot */
-            const float x = right + 24 + (float)i * pitch;
-            const pt cell[] = { { x + lean, fh - 100 }, { x + wide, fh - 100 }, { x + wide - lean, fh - 64 }, { x, fh - 64 } };
-            const uint32_t c = i < g->ammo ? col : COL_EMPTY;
-            gfx_poly(s, cell, 4, c, c);
-        }
+        gfx_text(s, right + 104, fh - 154, 56, n, col);
+        number(n, (unsigned)g->pool[arm->pool]);
+        gfx_text(s, right + 336 - gfx_text_width(n, 32), fh - 134, 32, n, COL_AMBER);
+        box(s, right + 24, fh - 84, 312, 24, COL_EMPTY);
+        if (g->reload_at) {
+            if (bar > 0) box(s, right + 24, fh - 84, (float)bar, 24, COL_AMBER);
+            middle(s, right + 180, fh - 81, 18, "RELOAD", COL_WHITE);
+        } else if (g->ammo > 0)
+            box(s, right + 24, fh - 84, 312.0f * (float)g->ammo / (float)arm->mag, 24, arm->colour);
     }
     if (g->tag & TAG_SHOWN) {                        /* Lab: which variant is running, for recordings */
         const char *t = (g->tag & TAG_LATE) ? ((g->tag & TAG_PLANE) ? "LAB 38 40" : "LAB 38")
@@ -95,9 +121,15 @@ void draw_hud(surface s, const game *g, uint64_t now, unsigned live, int bar, bo
         panel(s, fw - 286, 36, 250, 58);
         gfx_text(s, fw - 260, 53, 24, t, COL_AMBER);
     }
-    if (banner) {
+    if (g->over_at) {
+        panel(s, fw / 2 - 210, fh / 2 - 190, 420, 96);
+        middle(s, fw / 2, fh / 2 - 176, 40, "GAME OVER", COL_RED);
+        number(n, g->score);
+        middle(s, fw / 2, fh / 2 - 122, 22, n, COL_AMBER);
+    } else if (banner) {
         panel(s, fw / 2 - 210, 140, 420, 96);
-        gfx_text(s, fw / 2 - gfx_text_width("NEW WEAPON", 26) / 2, 154, 26, "NEW WEAPON", COL_WHITE);
-        gfx_text(s, fw / 2 - gfx_text_width(arm->name, 34) / 2, 192, 34, arm->name, arm->colour);
+        middle(s, fw / 2, 154, 26, "NEW WEAPON", COL_WHITE);
+        middle(s, fw / 2, 192, 26, arm->name, arm->colour);
     }
+    if (took) middle(s, fw / 2, fh / 2 + 110, 28, g->took_health ? "HEALTH" : "AMMO", COL_GREEN);
 }

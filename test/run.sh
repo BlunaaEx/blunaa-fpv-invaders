@@ -14,7 +14,7 @@ trap '[ -z "$APP_PID" ] || kill "$APP_PID" 2>/dev/null || true' EXIT
 cd "$B"
 mkdir obj
 obj() { $CC $F -c "$1" -o "obj/$2.o"; }
-RENDER="render draw_world draw_hud gfx art"
+RENDER="render draw_world draw_hud gfx art pack_data"
 APP="main host camera frame overlay game $RENDER sound track"
 for s in $APP; do obj "$M/src/$s.c" "$s"; done
 objs() { for s in "$@"; do printf 'obj/%s.o ' "$s"; done; }
@@ -42,11 +42,11 @@ $CC $F obj/test_overlay.o obj/overlay.o -o t_overlay && ./t_overlay
 
 echo "== drawing"
 obj "$M/test/test_gfx.c" test_gfx
-$CC $F obj/test_gfx.o obj/gfx.o obj/art.o -lm -o t_gfx && ./t_gfx
+$CC $F obj/test_gfx.o obj/gfx.o obj/art.o obj/pack_data.o -lm -o t_gfx && ./t_gfx
 
 echo "== sound"
 obj "$M/test/test_sound.c" test_sound
-$CC $F obj/test_sound.o -lm -lpthread -o t_sound && ./t_sound
+$CC $F obj/test_sound.o obj/pack_data.o -lm -lpthread -o t_sound && ./t_sound
 
 echo "== fast loops"
 obj "$M/test/test_kern.c" test_kern
@@ -200,6 +200,15 @@ await 'grep -q "lab: late 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
 LD_LIBRARY_PATH="$B/hal" TSAN_OPTIONS=halt_on_error=1 "$B/app_lab_tsan"; wait "$APP_PID" || fail "Lab: thread sanitizer"; APP_PID=
 ! grep -q "ThreadSanitizer" run/game.log || fail "Lab: thread sanitizer report"
 echo "program: Lab with two threads, no data race reported ok"
+
+# music: a file beside the log is named in it
+fresh; python3 -c 'import wave; w = wave.open("run/music.wav", "wb"); w.setparams((2, 2, 22050, 0, "NONE", "")); w.writeframes(bytes(88200))'
+start ""
+await 'grep -q "sound: music run/music.wav, 22050 Hz, 2 channels, 1 s" run/game.log'
+await 'grep -q "assets: 18 monsters, 13 weapons" run/game.log'
+await 'grep -q "drawing per frame: monsters" run/game.log && grep -q "machine: memory [1-9]" run/game.log'
+grep -q "spawn: ZOMBIE" run/game.log || await 'grep -q "spawn: ZOMBIE" run/game.log'
+stop; echo "program: music found, assets, drawing times and monsters logged ok"
 
 fresh; : > root/display/overlay.lock
 echo "another program's card" > root/display/overlay

@@ -13,6 +13,7 @@
 #define W 1440
 #define H 1080
 #define STEP 33000u
+#define HP 3                             /* of the first monster */
 
 
 static int count(const game *g) {
@@ -24,7 +25,7 @@ static int count(const game *g) {
 static void test_spawn(void) {
     game g;
     game_init(&g, 0);
-    assert(g.ammo == G_MAG && g.target == -1 && g.rng == 1);
+    assert(g.ammo == G_ARMS[0].mag && g.health == G_HEALTH && g.target == -1 && g.rng == 1);
     game_init(&g, 7);
     uint64_t now = 1000000;
     game_step(&g, now, W, H);
@@ -48,10 +49,15 @@ static void test_spawn(void) {
     assert(a.a[0].used && b.a[0].used && (a.a[0].x != b.a[0].x || a.a[0].y != b.a[0].y));
 }
 
+/* a monster that never attacks */
+static g_alien peaceful(float x, float y, float size, int hp) {
+    return (g_alien){ .x = x, .y = y, .size = size, .hp = hp, .max_hp = hp, .used = true, .next_attack = G_NEVER };
+}
+
 static void one(game *g, float x, float y, float size) {
     game_init(g, 1);
     g->next_spawn = G_NEVER;
-    g->a[0] = (g_alien){ .x = x, .y = y, .size = size, .hp = G_HP, .used = true };
+    g->a[0] = peaceful(x, y, size, HP);
 }
 
 static void test_move(void) {
@@ -166,6 +172,7 @@ static void test_lead(void) {
 static void test_shoot(void) {
     game g;
     one(&g, 720, 540, 200);
+    g.a[0].hp = g.a[0].max_hp = 9;
     uint64_t now = 1000000;
     game_step(&g, now, W, H);
     assert(g.target == 0 && g.shots == 0);
@@ -173,29 +180,34 @@ static void test_shoot(void) {
     assert(g.shots == 0);
     now += G_AIM_US;
     game_step(&g, now, W, H);
-    assert(g.shots == 1 && g.ammo == G_MAG - 1 && g.a[0].hp == G_HP - 1);
-    game_step(&g, now + G_SHOT_US - 1, W, H);
+    assert(g.shots == 1 && g.ammo == 7 && g.a[0].hp == 6 && g.nevents == 1 && g.events[0] == PK_S_SHOTGUN);
+    game_step(&g, now + G_ARMS[0].shot_us - 1, W, H);
     assert(g.shots == 1);
-    for (int i = 1; i < G_HP; i++) game_step(&g, now + (uint64_t)i * G_SHOT_US, W, H);
-    assert(g.kills == 1 && g.hits == G_HP && g.a[0].used && g.a[0].died);
-    game_step(&g, g.a[0].died + G_BURST_US, W, H);
+    for (int i = 1; i < 3; i++) game_step(&g, now + (uint64_t)i * G_ARMS[0].shot_us, W, H);
+    assert(g.kills == 1 && g.hits == 3 && g.a[0].used && g.a[0].died);
+    game_step(&g, g.a[0].died + G_DEATH_US, W, H);
     assert(!g.a[0].used && g.target == -1);
 
-    /* the magazine empties, then reloads by itself; no shot meanwhile */
+    /* the magazine empties, then is filled from the pool by itself; no shot meanwhile */
     one(&g, 720, 540, 200);
-    g.a[0].hp = 100;
+    g.a[0].hp = g.a[0].max_hp = 1000;
+    assert(g.pool[G_SHELLS] == G_POOL_FULL[G_SHELLS] - 8);
     for (now = 1000000; !g.reload_at; now += STEP) game_step(&g, now, W, H);
-    assert(g.ammo == 0 && g.shots == G_MAG);
+    assert(g.ammo == 0 && g.shots == 8);
     const uint64_t empty = g.reload_at;
-    game_step(&g, empty + G_RELOAD_US - 1, W, H);
-    assert(g.ammo == 0 && g.shots == G_MAG);
-    game_step(&g, empty + G_RELOAD_US, W, H);
-    assert(!g.reload_at && g.shots == G_MAG + 1 && g.ammo == G_MAG - 1);
+    game_step(&g, empty + G_ARMS[0].reload_us - 1, W, H);
+    assert(g.ammo == 0 && g.shots == 8);
+    game_step(&g, empty + G_ARMS[0].reload_us, W, H);
+    assert(!g.reload_at && g.shots == 9 && g.ammo == 7 && g.pool[G_SHELLS] == G_POOL_FULL[G_SHELLS] - 16);
+    /* an empty pool: the gun stays empty */
+    g.ammo = 0, g.pool[G_SHELLS] = 0;
+    game_step(&g, empty + 10000000u, W, H);
+    assert(!g.reload_at && g.ammo == 0 && g.shots == 9);
 
-    /* a growing alien cannot be hit; of two under the crosshair the larger one is aimed at */
+    /* a growing monster cannot be hit; of two under the crosshair the larger one is aimed at */
     one(&g, 720, 540, 100);
-    g.a[1] = (g_alien){ .x = 720, .y = 540, .size = 200, .hp = G_HP, .used = true };
-    g.a[2] = (g_alien){ .x = 720, .y = 540, .size = 400, .born = 5000000, .hp = G_HP, .used = true };
+    g.a[1] = peaceful(720, 540, 200, HP);
+    g.a[2] = peaceful(720, 540, 400, HP), g.a[2].born = 5000000;
     game_step(&g, 5000000, W, H);
     assert(g.target == 1);
     g.a[1].x = 100;
@@ -203,67 +215,185 @@ static void test_shoot(void) {
     assert(g.target == 0 && g.shots == 0);
 }
 
-/* kills unlock weapons, weapons bring heavier aliens, heavier ones are worth more */
+/* every kill brings the next weapon, round and round; every monster comes, easy to hard */
 static void test_weapons(void) {
     game g;
     game_init(&g, 5);
     g.next_spawn = G_NEVER;
     uint64_t now = 1000000;
     unsigned seen = 0;
-    for (int i = 0; i < 4000 && g.kills < 20; i++, now += STEP) {
-        if (!g.a[0].used)
-            g.a[0] = (g_alien){ .x = 720, .y = 540, .size = 200, .hp = G_HP, .max_hp = G_HP, .used = true };
+    for (int i = 0; i < 40000 && g.kills < 2 * G_WEAPONS; i++, now += STEP) {
+        if (!g.a[0].used) g.a[0] = peaceful(720, 540, 300, HP);
         game_step(&g, now, W, H);
-        assert(g.ammo >= 0 && g.ammo <= G_ARMS[g.weapon].mag);
-        assert(g.weapon == (g.kills >= 12 ? 2 : g.kills >= 5 ? 1 : 0));
+        const g_weapon *arm = &G_ARMS[g.weapon];
+        assert(g.ammo >= 0 && g.ammo <= arm->mag && g.pool[arm->pool] >= 0);
+        assert(g.weapon == (int)(g.kills % G_WEAPONS));
         seen |= 1u << g.weapon;
-        if (g.weapon && g.unlocked_at == now) assert(g.ammo == G_ARMS[g.weapon].mag && !g.reload_at);
+        if (g.unlocked_at == now) assert(g.ammo == arm->mag && !g.reload_at);
     }
-    assert(g.kills == 20 && seen == 7 && g.score == 20 * G_POINTS);
+    assert(g.kills == 2 * G_WEAPONS && seen == (1u << G_WEAPONS) - 1 && g.score == 2 * G_WEAPONS * G_POINTS);
 
-    /* which aliens come: none heavy at first, brutes with the second weapon, overlords with the third */
-    for (int weapon = 0; weapon < G_WEAPONS; weapon++) {
-        unsigned kinds = 0;
-        game_init(&g, 2);
-        g.weapon = weapon;
-        now = 1000000;
-        game_step(&g, now, W, H);
-        for (int i = 0; i < 40; i++) {
-            now += G_SPAWN_US;
-            game_step(&g, now, W, H);
-            for (int k = 0; k < G_ALIENS; k++) {
-                const g_alien *a = &g.a[k];
-                if (!a->used) continue;
-                kinds |= 1u << a->kind;
-                assert(a->max_hp == (a->kind == 4 ? G_LORD_HP : a->kind == 3 ? G_BRUTE_HP : G_HP) && a->hp == a->max_hp);
-                g.a[k].used = false;
-            }
+    unsigned kinds = 0;
+    game_init(&g, 2);
+    now = 1000000;
+    game_step(&g, now, W, H);
+    for (int i = 0; i < G_KINDS + 1; i++) {
+        g.health = G_HEALTH;
+        game_step(&g, now += STEP, W, H);                   /* notes that the last one has gone */
+        game_step(&g, now += G_PAUSE_MAX_US, W, H);
+        int found = 0;
+        for (int k = 0; k < G_ALIENS; k++) {
+            g_alien *a = &g.a[k];
+            if (!a->used) continue;
+            assert(a->kind == i % G_KINDS && a->hp == G_KIND[a->kind].hp && a->max_hp == a->hp);
+            kinds |= 1u << a->kind, found++;
+            a->used = false;
         }
-        assert(kinds == (weapon == 0 ? 7u : weapon == 1 ? 15u : 31u));
+        assert(found == 1);
     }
-    /* a strong shot takes three and never leaves less than none; a brute scores three times */
-    one(&g, 720, 540, 200);
-    g.weapon = 2, g.ammo = 6, g.kills = 30;
-    g.a[0].kind = 3, g.a[0].hp = 4;
-    game_step(&g, 1000000, W, H);
-    game_step(&g, 1000000 + G_AIM_US, W, H);
-    assert(g.a[0].hp == 1);
-    game_step(&g, 1000000 + G_AIM_US + G_ARMS[2].shot_us, W, H);
-    assert(g.a[0].hp == 0 && g.a[0].died && g.score == 3 * G_POINTS);
+    assert(kinds == (1u << G_KINDS) - 1);
 
-    /* every weapon with its shot, reload and banner stays inside the card, and they look different */
+    /* the saw only cuts what is close */
+    one(&g, 720, 540, 200);
+    g.weapon = 8;
+    g.a[0].hp = g.a[0].max_hp = 50;
+    for (now = 1000000; now < 1400000; now += STEP) game_step(&g, now, W, H);
+    assert(g.shots == 0 && g.a[0].size > 200);               /* it comes closer meanwhile */
+    g.a[0].size = 300;
+    for (; now < 2400000; now += STEP) game_step(&g, now, W, H);
+    assert(g.shots >= 5 && g.a[0].hp == 50 - (int)g.shots);
+}
+
+static void run_for(game *g, uint64_t *now, uint64_t us) {
+    for (const uint64_t end = *now + us; *now < end;) *now += STEP, game_step(g, *now, W, H);
+}
+
+static void test_attacks(void) {
+    game g;
+    uint64_t now = 1000000;
+    /* a zombie's bullet hits wherever you look */
+    one(&g, 100, 100, 150);
+    g.a[0].next_attack = 0;
+    game_step(&g, now, W, H);
+    run_for(&g, &now, G_ATTACK_US);
+    assert(g.health == G_HEALTH - 8 && g.hurt_at && g.a[0].next_attack > now);
+    /* a biter only bites when it is close, and comes closer by itself */
+    one(&g, 100, 100, 150);
+    g.a[0].kind = 6, g.a[0].next_attack = 0;
+    game_step(&g, now, W, H);
+    run_for(&g, &now, G_ATTACK_US);
+    assert(g.health == G_HEALTH && g.a[0].size > 150);
+    g.a[0].size = 400;
+    run_for(&g, &now, G_ATTACK_US);
+    assert(g.health == G_HEALTH - 15);
+    /* a fireball flies to where you looked; stay and it hits, turn away and it misses */
+    for (int away = 0; away < 2; away++) {
+        one(&g, 100, 100, 150);
+        g.a[0].kind = 4, g.a[0].next_attack = 0;
+        game_step(&g, now, W, H);
+        run_for(&g, &now, G_ATTACK_US);
+        assert(g.ball[0].used && g.health == G_HEALTH);
+        float x, y, s;
+        assert(game_ball(&g.ball[0], now, H, &x, &y, &s) && s > 0 && x < W / 2);
+        g.a[0].next_attack = G_NEVER;
+        if (away) game_move(&g, (motion){ 1, 0, 100, 0 }, 4, W, H);
+        run_for(&g, &now, G_BALL_US);
+        assert(!g.ball[0].used && g.health == (away ? G_HEALTH : G_HEALTH - 20));
+    }
+    /* a fireball under the crosshair is shot down */
+    one(&g, 100, 100, 150);
+    g.ball[0] = (g_ball){ W / 2, H / 2, W / 2, H / 2, now - G_BALL_US / 2, true, false };
+    game_step(&g, now += STEP, W, H);
+    assert(!g.ball[0].used && g.shots == 1 && g.health == G_HEALTH);
+
+    /* no health left: game over, nothing happens, then everything starts again */
+    one(&g, 720, 540, 200);
+    g.health = 5, g.score = 900, g.kills = 9, g.a[0].next_attack = 0, g.a[0].hp = g.a[0].max_hp = 1000;
+    game_step(&g, now += STEP, W, H);
+    run_for(&g, &now, G_ATTACK_US);
+    assert(g.over_at && g.health == 0 && g.score == 900);
+    const unsigned shots = g.shots;
+    run_for(&g, &now, G_OVER_US / 2);
+    assert(g.shots == shots && g.over_at);
+    run_for(&g, &now, G_OVER_US);
+    assert(!g.over_at && g.health == G_HEALTH && g.score == 0 && g.kills == 0 && g.weapon == 0);
+}
+
+static void test_pickups(void) {
+    game g;
+    uint64_t now = 1000000;
+    /* a kill leaves ammunition for the next weapon */
+    one(&g, 720, 540, 200);
+    game_step(&g, now, W, H);
+    run_for(&g, &now, G_AIM_US + STEP);
+    assert(g.kills == 1 && g.drop[0].used && !g.drop[0].health && g.drop[0].pool == G_ARMS[1].pool);
+    /* aiming at it takes it */
+    const int before = g.pool[G_SHELLS];
+    g.pool[G_SHELLS] = 0;
+    run_for(&g, &now, 500000u + G_COLLECT_US + 3 * STEP);
+    assert(!g.drop[0].used && g.pool[G_SHELLS] == G_POOL_FULL[G_SHELLS] / 4 && g.took_at && before >= 0);
+    /* health is taken by flying up to it */
+    one(&g, 100, 100, 100);
+    g.health = 40;
+    g.drop[0] = (g_drop){ .x = 720, .y = 540, .size = 110, .first = 100, .born = now, .used = true, .health = true };
+    game_step(&g, now += STEP, W, H);
+    assert(g.drop[0].used);
+    game_move(&g, (motion){ 1.7f, 0, 0, 0 }, 4, W, H);
+    game_step(&g, now += STEP, W, H);
+    assert(!g.drop[0].used && g.health == 65 && g.took_health);
+    /* left alone it goes */
+    g.drop[0] = (g_drop){ .x = 100, .y = 900, .size = 100, .first = 100, .born = now, .used = true };
+    run_for(&g, &now, G_DROP_US);
+    assert(!g.drop[0].used);
+}
+
+/* every weapon with its shot, reload and banner, every monster living, attacking and dying, stays
+ * inside the card; the weapons look different */
+static void test_pictures(void) {
+    game g;
     uint32_t *a = malloc((size_t)W * H * 4), *b = malloc((size_t)W * H * 4);
     for (int weapon = 0; weapon < G_WEAPONS; weapon++) {
         one(&g, 720, 540, 300);
-        g.a[0].kind = 4, g.a[0].max_hp = G_LORD_HP, g.a[0].hp = 7;
-        g.weapon = weapon, g.ammo = G_ARMS[weapon].mag, g.shots = 1, g.shot_at = 3000000, g.unlocked_at = 2500000;
+        g.a[0].kind = weapon, g.a[0].hit_at = 2990000;
+        g.weapon = weapon, g.ammo = G_ARMS[weapon].mag, g.shots = 1, g.shot_at = 3000000, g.unlocked_at = 2000000;
         game_canvas_reset();
-        game_draw(&g, 3000000, a, W, H);
+        game_draw(&g, 3020000, a, W, H);
         assert(!weapon || memcmp(a, b, (size_t)W * H * 4));
         memcpy(b, a, (size_t)W * H * 4);
-        g.reload_at = 3000000;
-        game_draw(&g, 3000000 + G_BANNER_US, a, W, H);
+        for (uint64_t t = 3000000; t <= 4600000; t += 100000) game_draw(&g, t, a, W, H);    /* pump, saw idle */
+        g.reload_at = 5000000;
+        for (uint64_t t = 5000000; t <= 7500000; t += 250000) game_draw(&g, t, a, W, H);
+        g.reload_at = 0, g.unlocked_at = 8000000, g.shot_at = 8000000;
+        for (uint64_t t = 8000000; t <= 8500000; t += 50000) game_draw(&g, t, a, W, H);     /* the next one rises */
     }
+    for (int kind = 0; kind < G_KINDS; kind++) {
+        one(&g, 40, 1060, 700);
+        g.a[0].kind = kind, g.a[0].born = 1000000, g.a[0].attack_at = 1500000;
+        for (uint64_t t = 1000000; t <= 2200000; t += 150000) game_draw(&g, t, a, W, H);    /* fog, attack */
+        g.a[0].x = 720, g.a[0].y = 540, g.a[0].attack_at = 0;
+        for (int blown = 0; blown < 2; blown++) {
+            g.a[0].died = 3000000, g.a[0].blown = blown;
+            for (uint64_t t = 3000000; t <= 4000000; t += 100000) game_draw(&g, t, a, W, H);
+        }
+    }
+    /* things, the red edge and the end */
+    one(&g, 720, 540, 200);
+    g.ball[0] = (g_ball){ 100, 100, 720, 540, 1000000, true, false };
+    g.ball[1] = (g_ball){ 1430, 10, 720, 540, 1000000, true, true };
+    for (int i = 0; i < G_DROPS; i++)
+        g.drop[i] = (g_drop){ .x = 1400 - i * 700, .y = 1070, .size = 150, .born = 1000000, .aimed = 1100000, .used = true,
+                              .health = i == 0, .pool = i };
+    g.hurt_at = 2000000;
+    game_canvas_reset();
+    game_draw(&g, 2000000, a, W, H);
+    assert(a[10 * W + 700] >> 24 && a[(H / 2) * W + 10] >> 24);                  /* red at the edges */
+    memcpy(b, a, (size_t)W * H * 4);
+    g.over_at = 2000000, g.health = 0;
+    game_draw(&g, 2500000, a, W, H);
+    assert(memcmp(a, b, (size_t)W * H * 4));
+    uint64_t us[3];
+    game_draw_times(us);
+    assert(us[0] > 0 && us[2] > 0);
     free(a), free(b);
 }
 
@@ -281,28 +411,30 @@ static void save(const uint32_t *px) {
 
 static void test_draw(void) {
     uint32_t *px = malloc((size_t)W * H * 4);
+    const size_t bar = (size_t)(H - 72) * W, ammo = W - 396 + 24;
     game g;
     one(&g, 400, 400, 200);
     g.tracking = true;
-    g.score = 1200, g.ammo = 5, g.shots = 1, g.shot_at = 2000000;
-    g.a[1] = (g_alien){ .x = 1000, .y = 450, .size = 150, .hp = 1, .used = true };
-    g.a[2] = (g_alien){ .x = -200, .y = 600, .size = 150, .hp = 3, .used = true };
+    g.score = 1200, g.ammo = 5, g.shots = 1, g.shot_at = 2000000, g.health = 60;
+    g.a[1] = peaceful(1000, 450, 150, 3);
+    g.a[2] = peaceful(-200, 600, 150, 3);
+    game_canvas_reset();
     game_draw(&g, 2000000, px, W, H);
     save(px);
     assert(px[58 * W + 60] == 0xFF3DFFA2u);                                   /* tracking light */
-    assert(px[600 * W + 14] == 0xFFFF3B5Cu);                                   /* arrow to the alien outside */
-    assert(px[(H - 80) * W + W - 360 + 24 + 10] == 0xFF38E1FFu);              /* first cell left */
-    assert(px[(H - 80) * W + W - 360 + 24 + 7 * 35 + 10] == 0xFF2A3440u);     /* eighth cell gone */
-    g.tracking = false, g.reload_at = 2000000, g.ammo = 0;
-    game_draw(&g, 2000000 + G_RELOAD_US / 2, px, W, H);
-    assert(px[58 * W + 60] == 0xFFFF3B5Cu);
-    assert(px[(H - 90) * W + W - 360 + 30] == 0xFFFFC043u);                   /* reload bar, half full */
-    assert(px[(H - 90) * W + W - 360 + 290] == 0xFF2A3440u);
-    game_draw(&g, 2000000 + 9 * G_RELOAD_US, px, W, H);                       /* late: bar stays inside */
+    assert(px[600 * W + 14] == 0xFFFF3B5Cu);                                   /* arrow to the monster outside */
+    assert(px[bar + 70] == 0xFF3DFFA2u && px[bar + 360] == 0xFF2A3440u);      /* health, 60 of 100 */
+    assert(px[bar + ammo + 10] == G_ARMS[0].colour && px[bar + ammo + 300] == 0xFF2A3440u);   /* 5 of 8 */
+    g.tracking = false, g.reload_at = 2000000, g.ammo = 0, g.health = 20;
+    game_draw(&g, 2000000 + G_ARMS[0].reload_us / 2, px, W, H);
+    assert(px[58 * W + 60] == 0xFFFF3B5Cu && px[bar + 70] == 0xFFFF3B5Cu);    /* lost, and nearly dead */
+    assert(px[bar + ammo + 6] == 0xFFFFC043u);                                 /* reload bar, half full */
+    assert(px[bar + ammo + 290] == 0xFF2A3440u);
+    game_draw(&g, 2000000 + 9 * G_ARMS[0].reload_us, px, W, H);               /* late: bar stays inside */
     /* growing, dying, partly or wholly outside: nothing is written beyond the card */
-    g.a[0] = (g_alien){ .x = -50, .y = 1100, .size = 900, .hp = 3, .used = true };
-    g.a[1] = (g_alien){ .x = 1460, .y = -20, .size = 900, .hp = 3, .used = true, .died = 2000000 };
-    g.a[2] = (g_alien){ .x = 700, .y = 5000, .size = 10, .born = 2000000, .hp = 3, .used = true };
+    g.a[0] = peaceful(-50, 1100, 900, 3);
+    g.a[1] = peaceful(1460, -20, 900, 3), g.a[1].died = 2000000, g.a[1].blown = true;
+    g.a[2] = peaceful(700, 5000, 10, 3), g.a[2].born = 2000000;
     g.score = 4294967295u;
     game_draw(&g, 2000000 + 100000, px, W, H);
     free(px);
@@ -322,7 +454,7 @@ static void test_partial(void) {
     for (int i = 0; i < 120; i++, now += 90000u) {
         game_move(&g, (motion){ 1, 0, i % 40 < 20 ? 9.0f : -9.0f, 1 }, 2, W, H);
         game_step(&g, now, W, H);
-        if (i == 30) g.a[0] = (g_alien){ .x = 720, .y = 540, .size = 220, .hp = G_HP, .used = true };
+        if (i == 30) g.a[0] = peaceful(720, 540, 220, HP);
         game_draw(&g, now, a, W, H);
         card_write_tiles(part, a, game_changed());
         if (i % 7) continue;
@@ -364,8 +496,10 @@ static void test_layers(void) {
     /* the small gun covers less */
     g.small_gun = true;
     game_draw(&g, 1000000, b, W, H);
-    assert(memcmp(a, b, (size_t)W * H * 4));
-    assert(a[(size_t)(H - 10) * W + 520] >> 24 && !(b[(size_t)(H - 10) * W + 520] >> 24));
+    long big = 0, small = 0;
+    for (size_t y = H - 400; y < H - 210; y++)
+        for (size_t x = 420; x < 1020; x++) big += a[y * W + x] >> 24 != 0, small += b[y * W + x] >> 24 != 0;
+    assert(big > small);
     free(a), free(b);
 }
 
@@ -505,6 +639,9 @@ int main(void) {
     test_shoot();
     test_weapons();
     test_draw();
-    puts("game: spawn, camera motion, aim, shot, reload, HUD and clipping ok");
+    test_attacks();
+    test_pickups();
+    test_pictures();
+    puts("game: spawn, camera motion, aim, shot, reload, weapons, monsters, attacks, pick-ups, HUD and clipping ok");
     return 0;
 }

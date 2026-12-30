@@ -57,6 +57,14 @@ for key, value in m["config"].items():
 for key in ("late", "plane", "tag"):
     assert key not in m["config"] and lab["config"][key]["default"] is False, f"{key}: must be off by default"
 assert "../mod/lab/mod.json" in flow, "published app misses the Lab"
+# material of others is named where the mod is shown and in the repository
+third = (root / "THIRD_PARTY.md").read_text(encoding="utf-8")
+assert "Redistribution and use in source and binary forms" in third and (root / "LICENSES/GPL-3.0.txt").exists()
+for x in (m, lab):
+    assert all(n in x["description"] for n in ("Freedoom", "GPL", "loafbrr_1"))
+# the music upload is the file the program opens, in both
+for x in (m, lab):
+    assert x["data"]["music"]["file"] == "music.wav" and '"%s/music.wav"' in main_c
 # mod and documents carry the same version
 papers = [tuple(map(int, x[1].split("."))) for f in (root / "docs").glob("STATUS_*.md")
           if (x := re.search(r"_v([0-9.]+)\.md$", f.name))]

@@ -15,12 +15,11 @@ void frame_update(game *g, follower *f, const sighting *v, uint64_t now, uint64_
     if (g->soft) g->lead = predict_steady(&f->pre, g->lead, step, v->known, dt_us, w);
     else f->pre.steady = false;
 
-    /* sounds follow from what changed during the step */
-    const unsigned shots = g->shots;
-    const bool reloading = g->reload_at != 0;
-    const int weapon = g->weapon;                  /* before a kill brings the next one */
     game_step(g, now, w, h);
-    if (g->shots != shots) sound_play(weapon);
-    if (!reloading && g->reload_at) sound_play(SOUND_RELOAD);
-    if (reloading && !g->reload_at) sound_play(SOUND_READY);
+    for (int i = 0; i < g->nevents; i++) sound_play(g->events[i]);
+    /* a saw that is not cutting idles */
+    if (G_ARMS[g->weapon].melee && !g->over_at && now - f->idle_at >= 400000u && now - g->shot_at >= 400000u) {
+        sound_play(PK_S_SAW_IDLE);
+        f->idle_at = now;
+    }
 }

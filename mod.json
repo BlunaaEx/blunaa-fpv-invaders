@@ -2,10 +2,10 @@
   "schema": 3,
   "sdk": "^1.0.0",
   "id": "blunaa_fpv_invaders",
-  "name": "Blunaa - FPV Invaders v2.5.1",
-  "version": "2.5.1",
-  "summary": "AR alien shooter over the drone's camera picture.",
-  "description": "Aliens appear at random and stay with the picture as the camera moves (estimated from the picture, so they can drift). Keep the crosshair on one to shoot. Visual only: nothing is sent to the drone. Experimental.",
+  "name": "Blunaa - FPV Invaders v3.0.0",
+  "version": "3.0.0",
+  "summary": "AR monster shooter over the drone's camera picture.",
+  "description": "Monsters appear at random and stay with the picture as the camera moves (estimated from the picture, so they can drift). Keep the crosshair on one to shoot; every kill brings the next of 13 weapons. They shoot back. Visual only: nothing is sent to the drone. Experimental. Pictures and sounds: Freedoom (BSD-3-Clause), fr0gOS Live AR (MIT), Xonotic (GPL), chainsaw by loafbrr_1 (CC0); notices: github.com/BlunaaEx/blunaa-fpv-invaders.",
   "authors": [
     {
       "name": "blunaa"
@@ -39,6 +39,7 @@
           "src/draw_hud.c",
           "src/gfx.c",
           "src/art.c",
+          "src/pack_data.c",
           "src/sound.c",
           "src/track.c",
           "src/drone.c",
@@ -54,7 +55,7 @@
   },
   "menu": [
     {
-      "label": "Blunaa - FPV Invaders v2.5.1",
+      "label": "Blunaa - FPV Invaders v3.0.0",
       "subtitle": "AR alien shooter",
       "run": "fpv_invaders",
       "args": [],
@@ -69,14 +70,18 @@
   "soft": { "type": "bool", "label": "Soft correction", "default": true, "live": true, "help": "A monster glides into a recognised place instead of jumping, and the prediction is steadied when the picture moves slowly." },
   "memory": { "type": "bool", "label": "Remember places", "default": true, "live": true, "help": "Recognises views seen before and puts the aliens back where they were." },
   "threads": { "type": "bool", "label": "Two threads", "default": true, "help": "Follows the picture and draws on two processor cores. Applies at the next start." },
-  "volume": { "type": "enum", "label": "Sound volume", "default": "Medium", "options": ["Off", "Low", "Medium", "High"], "live": true, "help": "Shot and reload sounds on a USB-C sound adapter. Turn down before putting headphones on." },
+  "volume": { "type": "enum", "label": "Sound volume", "default": "Medium", "options": ["Off", "Low", "Medium", "High"], "live": true, "help": "Effects and music on a USB-C sound adapter. Turn down before putting headphones on." },
   "turning": { "type": "enum", "label": "Turning monsters", "default": "Toward flight", "options": ["Toward flight", "Away", "Off"], "live": true, "help": "While the picture moves sideways the monsters show a turned view. Turning the drone on the spot counts too." },
+  "music": { "type": "bool", "label": "Music", "default": true, "live": true, "help": "Plays music.wav if you have uploaded one below (Music file). Applies when the game starts anew after an upload." },
   "small_gun": { "type": "bool", "label": "Small gun", "default": false, "live": true },
   "monster_size": { "type": "enum", "label": "Largest monster", "default": "Half picture", "options": ["Half picture", "Whole picture"], "live": true, "help": "How large a monster gets when you fly towards it. Whole picture: as before 2.4.2, draws much slower when a monster is close." },
   "coarse": { "type": "bool", "label": "Coarse large monsters", "default": false, "live": true, "help": "A monster drawn very large gets hard, blocky edges and takes much less time to draw." },
   "lens": { "type": "int", "label": "Lens correction", "default": 0, "min": -20, "max": 20, "unit": "%", "live": true, "help": "Leave at 0: the value for this camera has not been measured yet." }
  },
- "home": {
+ "data": {
+    "music": { "label": "Music file (WAV, 16 bit, mono or stereo)", "accept": ".wav,audio/wav", "file": "music.wav", "max_kb": 40960 }
+  },
+  "home": {
     "order": 40,
     "glyph": "picture",
     "idle": "Off",

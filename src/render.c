@@ -9,13 +9,14 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "art.h"
 #include "draw.h"
 
 /* Everything the kept layer depends on. When it is unchanged, the layer is not redrawn. */
 typedef struct {
-    int weapon, ammo, bar, banner, locked, tracking, gun, small;
-    unsigned live, score, next, tag;
+    int weapon, ammo, bar, banner, locked, tracking, gun, small, health, pool, over, took;
+    unsigned score, tag;
 } hud_key;
 
 /* per tile: moving/still: painted in the front/back layer; moved: moving of the last picture;
@@ -24,6 +25,18 @@ static uint8_t moving[GFX_TILES], moved[GFX_TILES], still[GFX_TILES], changed[GF
 static uint32_t *canvas, *front, *back;          /* front: what moves; back: the kept layer */
 static int canvas_w, canvas_h;
 static hud_key kept;
+static uint64_t times[3];                        /* monsters and things, gun, readouts; us */
+
+static uint64_t clock_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
+}
+
+void game_draw_times(uint64_t us[3]) {
+    memcpy(us, times, sizeof times);
+    memset(times, 0, sizeof times);
+}
 
 static bool (*late_fn)(void *, float *, float *);
 static void *late_ctx;
@@ -96,17 +109,16 @@ static void shift_layer(surface f, int dx, int dy) {
         for (int i = tx0 / GFX_TILE; i * GFX_TILE < tx1; i++) f.dirty[j * cols + i] = 1;
 }
 
-/* The front layer: monsters with arrows, the target lock and the gun while it fires or reloads.
- * Returns how many living monsters are shown. */
-static unsigned draw_moving(surface f, const game *g, uint64_t now) {
-    unsigned live = 0;
+/* The front layer: pick-ups, fireballs, monsters with arrows and the target lock.
+ */
+static void draw_moving(surface f, const game *g, uint64_t now) {
+    draw_things(f, g, now);
     for (int i = 0; i < G_ALIENS; i++) {
         if (!g->a[i].used) continue;
         if (g->a[i].away && now - g->a[i].away >= G_AWAY_US) continue;   /* remembered, not shown */
         const g_alien a = game_seen(g, &g->a[i], f.w, f.h);
         if (a.died || !g->on_plane) draw_alien(f, &a, i, now, g->view, g->coarse);
         if (!a.died) {
-            live++;
             if (!late_fn) draw_arrow(f, &a);
         }
     }
@@ -123,26 +135,26 @@ static unsigned draw_moving(surface f, const game *g, uint64_t now) {
             draw_arrow(f, &a);
         }
     }
-    return live;
 }
 
 /* The values the kept layer would show now. */
-static hud_key key_of(const game *g, uint64_t now, unsigned live, bool busy) {
+static hud_key key_of(const game *g, uint64_t now, bool busy) {
     const g_weapon *arm = &G_ARMS[g->weapon];
     hud_key key;
     memset(&key, 0, sizeof key);                    /* compared with memcmp */
     key.tag = g->tag;
     key.weapon = g->weapon, key.ammo = g->ammo, key.locked = g->target >= 0, key.tracking = g->tracking;
-    key.gun = !busy, key.small = g->small_gun, key.live = live, key.score = g->score;
-    key.next = g->weapon + 1 < G_WEAPONS && G_ARMS[g->weapon + 1].from_kills > g->kills
-                   ? G_ARMS[g->weapon + 1].from_kills - g->kills : 0;
+    key.gun = !busy, key.small = g->small_gun, key.score = g->score, key.health = g->health;
+    key.pool = arm->mag ? g->pool[arm->pool] : 0;
+    key.over = g->over_at != 0;
     key.bar = -1;                                   /* -1: not reloading */
-    if (g->reload_at) {
+    if (g->reload_at && arm->reload_us) {
         uint64_t done = now - g->reload_at;
         if (done > arm->reload_us) done = arm->reload_us;
-        key.bar = (int)(272 * done / arm->reload_us);
+        key.bar = (int)(312 * done / arm->reload_us);
     }
     key.banner = g->unlocked_at && now - g->unlocked_at < G_BANNER_US;
+    key.took = g->took_at && now - g->took_at < 900000u ? 1 + g->took_health : 0;
     return key;
 }
 
@@ -164,12 +176,17 @@ void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h) {
     clear_tiles(front, moving, w, h);
     memset(moving, 0, sizeof moving);
     const surface f = { front, w, h, moving };
-    const unsigned live = draw_moving(f, g, now);
-    const bool busy = (g->shots && now - g->shot_at < FIRING_US) || g->reload_at;   /* the gun moves */
-    if (busy) draw_gun(f, g, now);
+    const uint64_t t0 = clock_us();
+    draw_moving(f, g, now);
+    const uint64_t t1 = clock_us();
+    const bool busy = draw_gun_moves(g, now);
+    if (busy && !g->over_at) draw_gun(f, g, now);
+    draw_hurt(f, g, now);
+    const uint64_t t2 = clock_us();
+    times[0] += t1 - t0, times[1] += t2 - t1;
 
     /* what stays: only when something in it changed */
-    const hud_key key = key_of(g, now, live, busy);
+    const hud_key key = key_of(g, now, busy);
     memcpy(changed, moving, sizeof changed);
     for (int i = 0; i < GFX_TILES; i++) changed[i] |= moved[i];
     if (fresh || memcmp(&key, &kept, sizeof key)) {
@@ -178,9 +195,11 @@ void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h) {
         clear_tiles(back, still, w, h);
         memset(still, 0, sizeof still);
         const surface b = { back, w, h, still };
-        if (!busy) draw_gun(b, g, now);
+        if (!busy && !g->over_at) draw_gun(b, g, now);
         draw_crosshair(b, g);
-        draw_hud(b, g, now, live, key.bar, key.banner);
+        const uint64_t t3 = clock_us();
+        draw_hud(b, g, key.bar, key.banner, key.took);
+        times[2] += clock_us() - t3;
         for (int i = 0; i < GFX_TILES; i++) changed[i] |= still[i];
     }
     if (fresh) memset(changed, 1, sizeof changed);
