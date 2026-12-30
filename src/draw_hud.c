@@ -161,7 +161,7 @@ static void field_centre(surface s, const game *g, bool banner, int note) {
         middle(s, fw / 2, 154, 26, "NEW WEAPON", COL_WHITE);
         middle(s, fw / 2, 192, 26, arm->name, arm->colour);
     }
-    static const char *const NOTE[] = { "", "AMMO", "HEALTH", "DODGED" };
+    static const char *const NOTE[] = { "", "AMMO", "HEALTH", "DODGED", "SOUND REC" };
     if (note) middle(s, fw / 2, fh / 2 + 110, 28, NOTE[note], COL_GREEN);
 }
 

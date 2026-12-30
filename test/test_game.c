@@ -677,7 +677,7 @@ static void test_layers(void) {
 static void test_hud_fields(void) {
     enum { CROSS = 2 }; /* game_redrawn: 1 is the gun */
 #define FIELD(f) (1u << (2 + (f)))
-    enum { STEPS = 17 };
+    enum { STEPS = 20 };
     uint32_t *a = malloc((size_t)W * H * 4), *seen[STEPS], *b = malloc((size_t)W * H * 4);
     game g, at[STEPS];
     unsigned redone[STEPS];
@@ -715,6 +715,13 @@ static void test_hud_fields(void) {
         case 14: g.dodged_at = now - 1000; break; /* DODGED */
         case 15: g.over_at = now; break;
         case 16: g.beaten = true; break; /* NEW BEST */
+        case 17:                         /* a sound recording begins: the white square and SOUND REC */
+            g.over_at = 0;
+            g.unlocked_at = now; /* with the banner up too */
+            g.marked_at = now;
+            break;
+        case 18: g.marked_at = now - G_MARK_US; break; /* the square is gone, the word is not */
+        case 19: g.marked_at = now - G_NOTE_US; break;
         case 13:
             g.weapon = 12;
             g.ammo = 0;
@@ -740,6 +747,12 @@ static void test_hud_fields(void) {
     assert(redone[4] == FIELD(HUD_WEAPON));
     assert(redone[5] == CROSS);
     assert(redone[14] == FIELD(HUD_CENTRE));
+    for (int y = 36; y < 176; y++) /* nothing covers the square */
+        for (int x = W - 176; x < W - 36; x++) {
+            const size_t p = (size_t)y * W + (size_t)x;
+            assert(seen[17][p] == 0xFFFFFFFFu && seen[18][p] == seen[16][p]);
+        }
+    assert(redone[18] == 0 && (redone[17] & FIELD(HUD_CENTRE)) && (redone[19] & FIELD(HUD_CENTRE)));
     assert((redone[16] & FIELD(HUD_CENTRE)) && memcmp(seen[15], seen[16], (size_t)W * H * 4));
     for (int i = 0; i < STEPS; i++) {
         game_canvas_reset();

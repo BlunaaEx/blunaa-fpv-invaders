@@ -25,7 +25,8 @@ check() {
     "./t_$name"
 }
 RENDER="render draw_world draw_hud gfx art pack_data"
-APP="main host settings best report camera frame anchor plane overlay game $RENDER sound track"
+SOUND="sound mixer record dvr"
+APP="main host settings best report camera frame anchor plane overlay game $RENDER $SOUND track"
 for s in $APP; do obj "$M/src/$s.c" "$s"; done
 objs() { for s in "$@"; do printf 'obj/%s.o ' "$s"; done; }
 srcs() { for s in "$@"; do printf '%s/src/%s.c ' "$M" "$s"; done; }
@@ -49,11 +50,20 @@ echo "== drawing"
 check gfx obj/gfx.o obj/art.o obj/pack_data.o -lm
 
 echo "== sound"
-check sound obj/pack_data.o -lm -lpthread
-# the player thread and the game share its state
+check mixer obj/pack_data.o -lm
+check sound $(objs mixer pack_data) -lm -lpthread
+
+echo "== sound recording"
+check record $(objs mixer pack_data) -lm -lpthread
+
+echo "== sound threads"
+# the player thread, the recording thread and the game share their state
 TSAN_F="-std=gnu11 -g -O1 -fsanitize=thread -I $M/src -I $M/test -I $TG/device/sdk"
-$CC $TSAN_F "$M/test/test_sound.c" "$M/src/pack_data.c" -lm -lpthread -o t_sound_tsan
-TSAN_OPTIONS=halt_on_error=1 ./t_sound_tsan
+for t in sound record; do
+    mkdir "tsan_$t"
+    $CC $TSAN_F "$M/test/test_$t.c" $(srcs mixer pack_data) -lm -lpthread -o "tsan_$t/t"
+    (cd "tsan_$t" && TSAN_OPTIONS=halt_on_error=1 ./t)
+done
 
 echo "== fast loops"
 check kern
@@ -65,7 +75,7 @@ echo "== late correction and own plane"
 check anchor $(objs anchor game $RENDER) -lm -lpthread
 
 echo "== log"
-check report $(objs report settings game sound $RENDER) -lm -lpthread
+check report $(objs report settings game $SOUND $RENDER) -lm -lpthread
 
 echo "== settings and prediction"
 check small obj/settings.o -lm
@@ -150,7 +160,7 @@ grep -q "tracked [1-9]" run/game.log || fail "nothing tracked"
 grep -q "ms per frame" run/game.log || fail "no timing"
 # tinkerglass marks a line with one of these words as an error or a warning: the regular lines of a
 # run without trouble hold none of them
-marked='(sound: card|game: weapon|anchor: |machine: |settings: ).*(error|fail|refus|cannot|warn|weak|stale|retry)'
+marked='(sound: card|recording: |game: weapon|anchor: |machine: |settings: ).*(error|fail|refus|cannot|warn|weak|stale|retry)'
 ! grep -qE "$marked" run/game.log || fail "a regular log line reads as an error"
 stop; echo "program: moving picture is followed, monsters appear ok"
 
@@ -239,6 +249,23 @@ grep -q "best: easy 0, normal 500, hard 0" run/game.log || fail "highest scores 
 unset TG_DATA_DIR
 stop; echo "program: highest scores and music found, assets, drawing times and monsters logged ok"
 
+# DJI's recorder films: the sound goes to the card, without a sound card and whatever the volume is
+fresh; mkdir -p sd/DCIM/100MEDIA data; TG_DATA_DIR=data; export TG_DATA_DIR
+echo old > sd/DCIM/100MEDIA/DJI_0004.MOV
+python3 -c 'import wave; w = wave.open("data/music.wav", "wb"); w.setparams((1, 2, 44100, 0, "NONE", "")); w.writeframes(b"\0\x20" * 44100)'
+printf 'volume=Off\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE
+FPV_SDCARD=sd; export FPV_SDCARD; start pan
+await 'grep -q "recording: with the DVR, SD card 1; newest video 100MEDIA/DJI_0004.MOV.*growing 0" run/game.log'
+[ ! -e sd/FPV_INVADERS ] || fail "recording without a video"
+(while sleep 0.2; do echo more >> sd/DCIM/100MEDIA/DJI_0005.MOV; done) & CAMERA=$!
+await 'grep -q "growing 1; sound files 1, now DJI_0005.wav, [2-9]" run/game.log'
+kill $CAMERA; wait $CAMERA 2>/dev/null || true
+await 'grep -q "recording: DJI_0005.wav: video ended, [0-9.]* s of sound" run/game.log'
+! grep -qE "$marked" run/game.log || fail "recording: a regular log line reads as an error"
+python3 "$M/test/check_sound.py" sd/FPV_INVADERS/DJI_0005.wav 2500 || fail "the sound file"
+unset TG_DATA_DIR TG_CONFIG_FILE FPV_SDCARD
+stop; echo "program: sound recorded beside the video ok"
+
 fresh; : > root/display/overlay.lock
 echo "another program's card" > root/display/overlay
 flock root/display/overlay.lock sleep 6 & HOLDER=$!
@@ -255,6 +282,7 @@ if command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/
     arm() { name=$1; shift; $A "$M/test/test_$name.c" "$@" -lm -o "a_$name"; qemu-aarch64 "./a_$name"; }
     arm kern
     arm track $(srcs track)
+    arm mixer $(srcs pack_data)
     arm game $(srcs game $RENDER)
     arm frame $(srcs frame game track)
 else
@@ -277,7 +305,7 @@ fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
     echo "== line coverage"
-    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound track:track; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound mixer:mixer record:test_record dvr:test_record track:track; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
     for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
 fi
 cd /

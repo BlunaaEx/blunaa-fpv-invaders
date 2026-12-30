@@ -5,6 +5,20 @@ the numbers [Semantic Versioning](https://semver.org/): a new first number when 
 differently for the player, the second for new functions, the third for corrections.
 Mod and documents carry the same version.
 
+## 3.2.1 - 2026-12-30
+Not tested on goggles yet.
+
+### Added
+- The game's sound is kept as a WAV file on the goggles' SD card while DJI's recorder films, whose videos have no sound (setting "Record game sound", on). A white square in the picture and a beep in the file mark the same moment, to line both up. How to: README, "A video with sound".
+- Log line `recording:` with what the mod sees of DJI's recorder.
+
+### Changed
+- Internal: mixing is a module of its own (`mixer.c`), used for the headphones and for the file.
+
+### Fixed
+- Music was converted to the sound card's rate by repeating samples, which added a faint hiss and roughness. It is interpolated now.
+- Log lines of two threads could run into each other.
+
 ## 3.2.0 - 2026-12-30
 Not tested on goggles yet.
 

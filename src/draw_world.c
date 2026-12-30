@@ -174,6 +174,11 @@ void draw_hurt(surface s, const game *g, uint64_t now) {
     rect(s, w - t, t, t, h - 2 * t, c);
 }
 
+void draw_mark(surface s, const game *g, uint64_t now) {
+    if (!g->marked_at || now - g->marked_at >= G_MARK_US) return;
+    rect(s, (float)s.w - 176, 36, 140, 140, 0xFFFFFFFFu); /* top right, where no readout covers it */
+}
+
 void draw_lock(surface s, const g_monster *a, uint64_t since, uint64_t now) {
     float t = (float)(now - since) / G_AIM_US; /* 1: aimed long enough to shoot */
     if (t > 1) t = 1;

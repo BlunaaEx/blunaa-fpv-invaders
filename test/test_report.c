@@ -8,6 +8,7 @@
 #include "anchor.h"
 #include "bridge.h"
 #include "host.h"
+#include "record.h"
 #include "report.h"
 
 static char logged[8000];
@@ -123,12 +124,16 @@ static void test_block(void) {
     setenv("FPV_DISPLAY", "planes", 1);
     file("planes", "plane 5 - gfx0:\n frame cnt: 40, \n total repeat: 1300\n");
     t.shown = 1000; /* 340 more in 3.4 s */
+    record_when(set.record);
     *logged = 0;
     report_block(&t, 4400000, &g, &v, 42000, &set);
     assert(strstr(logged, "Frames 300, tracked 280") && strstr(logged, "34 ms per frame"));
     assert(strstr(logged, "track 5 ms, draw 9 ms, send 4 ms; delay 42 ms; views 2"));
     assert(strstr(logged, "worst frame: draw and send 31 ms; largest monster 222 px"));
     assert(strstr(logged, "screen: 100.0 pictures a second"));
+    assert(strstr(logged,
+                  "recording: with the DVR, SD card 0; newest video none, 0 kB, growing 0; sound files 0, "
+                  "now none, 0 s, sounds left out 0"));
     assert(strstr(logged, "anchor: here") && strstr(logged, "battery 25.3 C"));
     static const char *const MARKED[] = {
         "error", "fail", "refus", "cannot", "warn", "weak", "stale", "retry"

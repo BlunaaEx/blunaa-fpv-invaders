@@ -164,7 +164,9 @@ static readout keys_of(const game *g, uint64_t now, bool busy, part_key key[PART
         r.bar = (int)(312 * done / arm->reload_us);
     }
     r.banner = g->unlocked_at && now - g->unlocked_at < G_BANNER_US;
-    if (g->took_at && now - g->took_at < G_NOTE_US)
+    if (g->marked_at && now - g->marked_at < G_NOTE_US)
+        r.note = NOTE_SOUND;
+    else if (g->took_at && now - g->took_at < G_NOTE_US)
         r.note = g->took_health ? NOTE_HEALTH : NOTE_AMMO;
     else if (g->dodged_at && now - g->dodged_at < G_NOTE_US)
         r.note = NOTE_DODGED;
@@ -284,6 +286,7 @@ void game_draw(const game *g, uint64_t now, uint32_t *px, int w, int h) {
     const bool busy = draw_gun_moves(g, now);
     if (busy && !g->over_at) draw_gun(f, g, now);
     draw_hurt(f, g, now);
+    draw_mark(f, g, now);
     const uint64_t t2 = clock_us();
     times[0] += t1 - t0;
     times[1] += t2 - t1;

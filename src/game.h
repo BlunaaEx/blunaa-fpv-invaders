@@ -41,7 +41,8 @@
 #define G_COLLECT_US   600000u   /* crosshair this long on a pick-up takes it */
 #define G_ATTACK_US    600000u   /* one attack, start to end; it hits in the middle */
 #define G_BULLET_US    450000u /* a gun is aimed this long before it goes off: the time to get out of the way */
-#define G_NOTE_US      900000u /* how long "HEALTH", "AMMO" and "DODGED" are shown */
+#define G_NOTE_US      900000u /* how long "HEALTH", "AMMO", "DODGED" and "SOUND REC" are shown */
+#define G_MARK_US      200000u /* how long the white square at the start of a sound recording is */
 #define G_EVENTS       8       /* sounds of one step */
 /* the monsters turn while the drone flies sideways; speeds in card widths per second */
 #define G_TURN_ON        .12f      /* faster than this: show a turned view */
@@ -129,6 +130,7 @@ typedef struct {
     uint64_t hurt_at, over_at, took_at; /* last hit taken; game over since; last pick-up; 0: none */
     bool took_health;
     uint64_t dodged_at;      /* a bullet has just missed, 0: not yet */
+    uint64_t marked_at;      /* when a sound recording began (record.h), set from outside; 0: never */
     unsigned dodged;         /* how many did */
     unsigned best[G_LEVELS]; /* highest scores, kept from round to round and set at the start */
     int easiest;             /* the easiest level of this round: that is where its score counts */

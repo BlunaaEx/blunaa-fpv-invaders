@@ -55,11 +55,13 @@ bool draw_gun_moves(const game *g, uint64_t now);
 void draw_things(surface s, const game *g, uint64_t now);
 /* the red edge after a hit */
 void draw_hurt(surface s, const game *g, uint64_t now);
+/* the white square that shows where a sound recording begins */
+void draw_mark(surface s, const game *g, uint64_t now);
 void draw_crosshair(surface s, const game *g);
 /* The readouts, each drawn on its own so that only the one that changed is drawn again.
  * HUD_CENTRE: game over, the new weapon's name, what was picked up. */
 enum { HUD_TRACK, HUD_SCORE, HUD_HEALTH, HUD_WEAPON, HUD_CENTRE, HUD_FIELDS };
-enum { NOTE_NONE, NOTE_AMMO, NOTE_HEALTH, NOTE_DODGED }; /* the word under the crosshair */
+enum { NOTE_NONE, NOTE_AMMO, NOTE_HEALTH, NOTE_DODGED, NOTE_SOUND }; /* the word under the crosshair */
 /* bar: reload progress in px (0..312); banner: the new weapon's name; note: NOTE_*.
  * Everything a field shows must be part of its key in render.c, or it will not be redrawn. */
 void draw_hud_field(surface s, const game *g, int field, int bar, bool banner, int note);
