@@ -1,0 +1,4 @@
+# written by the tests when they are started by hand in this directory
+*.ppm
+*.pcm
+*.wav
