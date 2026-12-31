@@ -5,6 +5,23 @@ the numbers [Semantic Versioning](https://semver.org/): a new first number when 
 differently for the player, the second for new functions, the third for corrections.
 Mod and documents carry the same version.
 
+## 3.5.0 - 2026-12-31
+Not tested on goggles yet.
+
+### Added
+- The ground. What walks appears with its feet below the horizon, the nearer the lower; Lost Soul, Cacodemon and Pain Elemental appear above it. Walking monsters have a soft shadow under their feet and no longer float up and down.
+- Setting "Use drone tilt": the game takes pitch and roll from the flight controller's OSD (Betaflight). Monsters and their shadows lean with the ground when the drone rolls, and keep their height against the horizon when it tilts, also while the picture is lost. With the heading in the OSD they are carried on through turns that are too fast to follow. Without these numbers the horizon is where it is when the drone hovers.
+- Settings "Camera angle" and "Show horizon", to put the horizon where it belongs.
+- For that, a small part of the mod runs inside the goggles' user interface. It reads the OSD messages and passes them on unchanged.
+- The log tells whether the numbers arrive, how late they are and how far the tracker is off.
+- Tests: made-up flights through a garden, filmed for the real tracker; the OSD messages as older and newer Betaflight versions send them.
+
+### Changed
+- A monster that comes closer also comes down the picture, as something on the ground does. Pick-ups of walking monsters lie at their feet.
+
+### Known
+- Climbing and sinking are not in the numbers. With them the monsters slide more than before in a climb: in the test 133 instead of 97 pixels of 1080 for a climb of 1.6 m. In curves, tilting and lost pictures they are clearly better.
+
 ## 3.4.0 - 2026-12-31
 Not tested on goggles yet.
 

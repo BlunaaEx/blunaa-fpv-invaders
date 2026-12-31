@@ -13,7 +13,7 @@ mkdir "$B/old"
 git -C "$M" archive "$ref" src | tar -x -C "$B/old"
 build() {       # $1: source directory, $2: program
     s=
-    for f in game render draw_world draw_hud gfx art pack_data; do [ -f "$1/$f.c" ] && s="$s $1/$f.c"; done
+    for f in game horizon render draw_world draw_hud gfx art pack_data; do [ -f "$1/$f.c" ] && s="$s $1/$f.c"; done
     $CC -std=gnu11 -O2 -I "$1" -I "$TG/device/sdk" "$M/test/golden.c" $s -lm -o "$2"
 }
 build "$B/old/src" "$B/before"

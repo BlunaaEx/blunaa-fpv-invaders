@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "pack.h"
+#include "horizon.h"
 #include "track.h"
 #include "views.h"
 
@@ -41,6 +42,7 @@
 #define G_DROPS        3         /* pick-ups lying about */
 #define G_DROP_US      12000000u /* then a pick-up is gone */
 #define G_COLLECT_US   600000u   /* crosshair this long on a pick-up takes it */
+#define G_EYE          .64f      /* the drone's height above the ground, in sizes of a zombie: about 1.6 m */
 #define G_ATTACK_US    600000u   /* one attack, start to end; it hits in the middle */
 #define G_BULLET_US    450000u /* a gun is aimed this long before it goes off: the time to get out of the way */
 #define G_NOTE_US      900000u /* how long "HEALTH", "AMMO", "DODGED" and "SOUND REC" are shown */
@@ -92,17 +94,20 @@ typedef struct {
     const char *name;
     int hp, attack; /* G_BALL.. */
     float scale;    /* size compared with a zombie */
-    int voices;     /* how many variants of see and die there are, 1: no choice */
-    int see, die;   /* it appears; it is killed */
-    int pain;       /* it is hit and lives on */
-    int act;        /* it begins to attack */
-    int shot, hit;  /* its gun goes off or its fireball leaves; its bite or fireball reaches you */
+    float feet; /* how far they are below its middle, as a share of its size (test_game.c compares the art) */
+    bool flies; /* above the horizon; the others stand on the ground */
+    int voices; /* how many variants of see and die there are, 1: no choice */
+    int see, die;  /* it appears; it is killed */
+    int pain;      /* it is hit and lives on */
+    int act;       /* it begins to attack */
+    int shot, hit; /* its gun goes off or its fireball leaves; its bite or fireball reaches you */
 } g_kind;
 extern const g_kind G_KIND[G_KINDS];
 
 /* One monster slot. */
 typedef struct {
     float x, y, size; /* centre and width on the card, px */
+    float slope;      /* its middle: how far below the horizon as a share of its distance (horizon.h) */
     float ox, oy, os; /* soft correction: still to be made up, added to x, y, size when shown */
     uint64_t born, hit_at, died, away; /* when it appeared, was last hit, was killed, left the card; 0: not */
     uint64_t attack_at, next_attack;   /* when the running attack began, 0 none; when the next one does */
@@ -115,9 +120,10 @@ typedef struct {
     int hp, max_hp, kind;              /* hit points left and full; kind 0..G_KINDS-1 */
     bool used;                         /* the slot holds a monster (living or dying) */
     bool calm;                         /* in the copy to be drawn: "Fewer flashes" */
+    float lean, ground; /* there too: the direction of down (horizon.h); how round its shadow is, 0: none */
     struct {
         unsigned serial;
-        float x, y, size;
+        float x, y, size, slope;
     } home[T_PLACES]; /* where it was in each remembered view */
 } g_monster;
 
@@ -132,6 +138,7 @@ typedef struct {
 /* Something to collect. */
 typedef struct {
     float x, y, size, first; /* place, width now and when it appeared, px */
+    float slope;             /* as a monster's */
     uint64_t born, aimed;    /* aimed: crosshair on it since, 0 not */
     bool used, health;
     int pool; /* G_SHELLS.. when it is ammunition */
@@ -168,9 +175,12 @@ typedef struct {
                     * monsters do not attack: nobody could dodge */
     bool occupied; /* a monster is there; the pause starts when it goes */
     /* settings and inputs */
-    float k1;    /* lens correction, as the tracker's */
-    motion lead; /* movement expected until the picture is shown, card px */
-    bool led;    /* lead is in use */
+    float k1;        /* lens correction, as the tracker's */
+    motion lead;     /* movement expected until the picture is shown, card px */
+    bool led;        /* lead is in use */
+    horizon skyline; /* where the horizon is, from game_horizon */
+    bool tilted;     /* it comes from the drone's pitch and roll, not from the assumption that it hovers */
+    bool show_level; /* draw it, to check the setting "Camera angle" */
     bool small_gun;
     bool calm;       /* "Fewer flashes": nothing large flashes several times a second */
     int level;       /* G_EASY.. */
@@ -208,6 +218,14 @@ void game_move(game *g, motion m, float k, int card_w, int card_h);
  * were. This removes the error that builds up while following. */
 void game_place(game *g, int place, unsigned serial, motion from, bool returned, float k, int card_w,
                 int card_h);
+
+/* The movement m about the card's centre (card px), which the tracker has missed: everything goes with it.
+ * place: the current reference view, in which the monsters are noted anew. */
+void game_carry(game *g, motion m, int place, int card_w, int card_h);
+
+/* The horizon of this picture. real: from the drone's pitch and roll; what stands on the ground or hangs
+ * in the air then keeps its height against it. Otherwise it only says where new monsters appear. */
+void game_horizon(game *g, horizon z, bool real, int card_w, int card_h);
 
 /* The monster counts as there: on the card, or out of sight only a short while. false: the slot is
  * empty, or the monster was left behind and is only remembered. */

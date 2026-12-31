@@ -1,8 +1,8 @@
-# Blunaa - FPV Invaders 3.4.0 (alpha)
+# Blunaa - FPV Invaders 3.5.0 (alpha)
 
 AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod: monsters appear in the drone's live picture and stay where they are while you fly.
 
-| ![An imp in the sights of the plasma rifle](docs/images/aim.jpg) | ![A fireball is on its way](docs/images/fireball.jpg) |
+| ![An imp in the sights of the plasma rifle](docs/images/aim.jpg) | ![A fireball is on its way, the drone rolls and the monster leans with the ground](docs/images/fireball.jpg) |
 |---|---|
 | ![A cacodemon bursts, ammunition lies beside it](docs/images/hit.jpg) | ![Game over with score and results](docs/images/game_over.jpg) |
 
@@ -16,6 +16,7 @@ AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tink
 - The game covers part of the picture and draws your eyes away from flying. First try it on the table without propellers. In flight: only where nobody can be hurt, with a spotter, and as your local rules allow. If DJI's readouts are missing, land and switch the game off.
 - **Flashing pictures:** muzzle flashes and hits flash, with the fast weapons more often than three times a second. They can trigger seizures in people with photosensitive epilepsy. Anyone who has ever had a seizure or lost consciousness from flickering light should not play, or ask a doctor first. The setting "Fewer flashes" takes most of it away; it is not a medical safeguard.
 - The mod sends nothing to the drone.
+- Since 3.5.0 a small part of the mod runs inside the goggles' own user interface, also while the game is off ([Drone tilt](#drone-tilt-monsters-that-stand-on-the-ground)). A mistake there could end that interface. tinkerglass starts it again, and after three crashes in two minutes it goes back to DJI's own.
 
 | You want to | Look at |
 |---|---|
@@ -49,7 +50,7 @@ Good to know:
 
 ## Play
 - Small test card for 3 seconds, then the game. No markers, no remote control.
-- One monster at a time, 18 kinds from easy to hard, each with sounds of its own (seen, hurt, attacking, killed); a pause of 3–6 s before the next. Their place is kept by following distinctive corners in the picture, so they **can drift**; dark or plain surroundings lose it.
+- One monster at a time, 18 kinds from easy to hard, each with sounds of its own (seen, hurt, attacking, killed); a pause of 3–6 s before the next. What walks appears with its feet below the horizon and has a shadow, the three kinds that fly appear above it. Their place is kept by following distinctive corners in the picture, so they **can drift**; dark or plain surroundings lose it.
 - Shooting is automatic while the crosshair rests on a monster; a magazine is reloaded by itself.
 - **Every kill brings the next of 13 weapons** (nine from fr0gOS Live AR, four from Freedoom), so that all can be tried. After all 18 kinds a new round begins ("ROUND 2"): the monsters take more hits (up to three times as many from the fifth round on), attack a little sooner and are worth more. The new weapon gets at least one magazine. The saws only cut what is close.
 - Monsters fight back: bullets (8) miss if you fly or turn away while the gun is raised, fireballs fly to where you looked (20; turn away or shoot them in the second half of their flight), biters come closer (15). A kill gives 10 health. At 0: game over with score, kills, round, dodged shots and time; after 6 s a new game.
@@ -57,11 +58,25 @@ Good to know:
 - A killed monster leaves ammunition or health: hold the crosshair on it, or fly up to it.
 - A weapon without any ammunition left makes way for the next one.
 - Setting "Difficulty" (Easy, Normal, Hard): what a hit costs, how often monsters attack, how far you have to move to dodge a bullet, how much health a kill gives. Each has its own best score, shown at game over and kept on the goggles.
-- Settings (tinkerglass → Mods → the mod): Difficulty, Predict movement, Display delay, Measure display delay, Late correction, Own display plane, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Music, Record game sound, Small gun, Fewer flashes, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
+- Settings (tinkerglass → Mods → the mod): Difficulty, Predict movement, Display delay, Measure display delay, Late correction, Own display plane, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Use drone tilt, Camera angle, Show horizon, Music, Record game sound, Small gun, Fewer flashes, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
 - A strong hit stops the monster for a blink (0.04 to 0.11 s), so that it is felt.
 - **Sound** comes from the side where the monster is. It needs a USB-C sound adapter (without one the game is silent). Turn the volume down before putting headphones on.
 - **Music:** upload a WAV file (16 bit, mono or stereo, up to 40 MB) on the mod's page under "Music file", then switch the game on. No music is part of this repository. For a mono file: `ffmpeg -i song.mp3 -ac 1 -ar 22050 -c:a pcm_s16le music.wav`.
 - **Download report** in the app (before restarting the goggles) includes the game's log of this run and the five before: every monster, kill, weapon change and hit, drawing times, sound card, memory, battery temperature and, if it crashed, where. `tools/read_report.py <report.json>` sums it up.
+
+## Drone tilt: monsters that stand on the ground
+The game takes the horizon to be where it is when the drone hovers. With the drone's pitch and roll it knows better: monsters lean with the ground in a curve, keep their height when the nose goes up or down, and stay on the ground while the picture is lost. The flight controller already sends these numbers to the goggles, if its OSD shows them; the mod only reads along.
+
+**Needs a flight controller with Betaflight**, whose OSD comes to the goggles as text (MSP DisplayPort, the usual way with DJI's O3 and O4 air units). DJI's own drones send none, there the fixed horizon stays. **Not tried on goggles yet.**
+
+1. Betaflight Configurator, tab OSD: switch on **Pitch angle** and **Roll angle**, and **Numerical heading** too, if you want fast turns to be followed better. Anywhere on the screen, but not on top of one another. Save.
+2. The accelerometer has to be on (tab Configuration) and calibrated with the drone level (tab Setup).
+3. In the mod's settings switch **Show horizon** on, start the game and hold the drone level. The line should lie on the real horizon: if it is too high, set a larger **Camera angle**, if it is too low, a smaller one. Blue: the readings arrive. Yellow: they do not, the horizon is assumed.
+4. Switch "Show horizon" off again.
+
+- What it cannot do: climbing, sinking and flying sideways are not in these numbers. There the monsters still slide.
+- Without the readings nothing is lost: everything works as before. "Use drone tilt" off: the readings are not used.
+- The log says whether they arrive (`tilt:` and `horizon:` lines).
 
 ## A video with sound
 DJI's recorder films what the goggles show, but without sound. While it records, the mod keeps the game's sound (effects and music) as a WAV file on the same SD card: `FPV_INVADERS/DJI_0012.wav` belongs to `DJI_0012.MOV`. About 6 MB a minute, stereo music twice as much. It needs no sound adapter and does not depend on the volume.
@@ -117,4 +132,5 @@ More of the damaged files that the tests feed to the game (it reads music, setti
 - `src/drone.c`, `src/mdc.c`, `src/mdc.h`: unchanged from tinkerglass `mods/screencast`, AGPL-3.0-or-later
 - `test/test_drone.c`: adapted from tinkerglass `mods/screencast/test/drone_test.c`, AGPL-3.0-or-later
 - Pictures and 72 sounds (`src/pack_data.c`): Freedoom (BSD-3-Clause) and weapon pictures of fr0gzero-Goggle (repository MIT) with art from Freedoom, Xonotic (GPL-2.0-or-later) and CC0 sources: `THIRD_PARTY.md`.
+- `src/ui/osd_tap.c`: how to read the flight controller's numbers in the goggles comes from the [HUD mod](https://github.com/evan-zubov/tinkerglass-mod-hud) of evan-zubov, AGPL-3.0-or-later, itself based on tinkerglass's Pitch Ladder, © 2026 Zuim and contributors.
 - Idea: fr0gOS Live AR by FR0GZERO. Not affiliated with fr0gzero, tinkerglass or DJI.

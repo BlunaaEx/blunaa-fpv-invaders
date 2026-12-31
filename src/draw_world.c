@@ -6,6 +6,7 @@
 #include "art.h"
 
 float draw_bob(const g_monster *a, int slot, uint64_t now) {
+    if (!G_KIND[a->kind].flies) return 0; /* its feet stay on the ground */
     return sinf((float)(game_still(a, now) % 6283185u) / 260000.0f + (float)slot * 2) * a->size * .04f;
 }
 
@@ -56,6 +57,21 @@ int draw_frame(const g_monster *a, int slot, uint64_t now) {
     return (int)((now / (a->calm ? 280000u : 110000u) + (uint64_t)slot * 3) % 4);
 }
 
+/* a point given from the monster's middle as if it stood upright, on the card */
+static void leaning(const g_monster *a, float along, float down, float *x, float *y) {
+    const float sinus = sinf(a->lean), cosine = cosf(a->lean);
+    *x = a->x + along * cosine + down * sinus;
+    *y = a->y + down * cosine - along * sinus;
+}
+
+/* on the ground under its feet; strength 0..255 */
+static void shadow(surface s, const g_monster *a, float size, unsigned strength) {
+    if (a->ground <= 0) return;
+    float x, y;
+    leaning(a, 0, G_KIND[a->kind].feet * size - .02f * size, &x, &y);
+    gfx_shadow(s, x, y, size * .42f, size * .42f * a->ground, a->lean, strength);
+}
+
 /* The dead monster: blown into its cubes, or burning up from the feet, once the hit stop is over. */
 static void death(surface s, const g_monster *a, int slot, uint64_t now, int view) {
     static uint32_t cell[PK_GRID * PK_GRID];
@@ -63,13 +79,13 @@ static void death(surface s, const g_monster *a, int slot, uint64_t now, int vie
     if (t >= 1) return;
     art_cells(a->kind, view, 4, cell);
     const float side = a->size * 1.1f, c = side * ART_CUBE / ART_SIDE, mid = PK_GRID / 2.0f;
-    const float x0 = a->x - c * mid, y0 = a->y - c * mid;
+    if (!a->blown) shadow(s, a, a->size, (unsigned)(150 * (1 - t)));
     for (int y = 0; y < PK_GRID; y++)
         for (int x = 0; x < PK_GRID; x++) {
             uint32_t col = cell[y * PK_GRID + x];
             if (!col) continue;
             const unsigned n = (unsigned)(y * PK_GRID + x + slot * 7919);
-            float u = x0 + (float)x * c, v = y0 + (float)y * c, size = c;
+            float u = ((float)x - mid) * c, v = ((float)y - mid) * c, size = c; /* from its middle */
             unsigned alpha = 255;
             if (a->blown) { /* out from the middle, then falling */
                 u += ((float)x - mid + (noise(n) - .5f) * 12) * c * t * 1.6f;
@@ -88,7 +104,9 @@ static void death(surface s, const g_monster *a, int slot, uint64_t now, int vie
                     alpha = (unsigned)(255 * (1 - e * e));
                 }
             }
-            rect(s, u, v, size + 1, size + 1, (col & 0x00FFFFFFu) | alpha << 24);
+            float px, py;
+            leaning(a, u, v, &px, &py);
+            rect(s, px, py, size + 1, size + 1, (col & 0x00FFFFFFu) | alpha << 24);
         }
     if (a->blown)
         stamp(s, PK_BOOM + (int)(t * 2 * PK_BOOM_N < PK_BOOM_N ? t * 2 * PK_BOOM_N : PK_BOOM_N - 1), a->x,
@@ -103,9 +121,10 @@ static void pieces(surface s, const g_monster *a, int slot, uint64_t now) {
     const unsigned alpha = (unsigned)(255 * (1 - t * t)) << 24;
     for (unsigned k = 0; k < 12; k++) {
         const unsigned n = k * 31u + (unsigned)slot * 7919u + (unsigned)(a->shown_hit / 1000u);
-        const float u = a->x + (noise(n) - .5f) * a->size * (.3f + t * 1.1f);
-        const float v = a->y + (noise(n + 1) - .6f) * a->size * (.3f + t * .7f) + t * t * a->size * .5f;
-        rect(s, u, v, c * 1.5f, c * 1.5f, alpha | (k % 3 ? 0x00B01820u : 0x00FF5030u));
+        float x, y;
+        leaning(a, (noise(n) - .5f) * a->size * (.3f + t * 1.1f),
+                (noise(n + 1) - .6f) * a->size * (.3f + t * .7f) + t * t * a->size * .5f, &x, &y);
+        rect(s, x, y, c * 1.5f, c * 1.5f, alpha | (k % 3 ? 0x00B01820u : 0x00FF5030u));
     }
     stamp(s, PK_PUFF + (int)(t * PK_PUFF_N), a->x, a->y, a->size / 130.0f + 1);
 }
@@ -119,23 +138,40 @@ void draw_monster_bobbed(surface s, const g_monster *a, int slot, uint64_t now, 
     float size = a->size * 1.1f;
     if (now - a->born < G_GROW_US) size *= (float)(now - a->born) / (float)G_GROW_US;
     const bool flash = !a->calm && a->shown_hit && now - a->shown_hit < 120000u; /* white for 120 ms */
-    (coarse && size > 2 * ART_SIDE ? gfx_sprite_coarse : gfx_sprite)(
-        s, art_view(a->kind, view, draw_frame(a, slot, now)), a->x - size / 2, a->y + bob - size / 2, size,
-        size, flash ? 160 : 0);
+    shadow(s, a, size / 1.1f, 150);
+    const surface art = art_view(a->kind, view, draw_frame(a, slot, now));
+    const bool rough = coarse && size > 2 * ART_SIDE;
+    if (fabsf(a->lean) >= .01f) /* half a degree */
+        gfx_sprite_turned(s, art, a->x, a->y + bob, size, size, a->lean, flash ? 160 : 0, rough);
+    else
+        (rough ? gfx_sprite_coarse : gfx_sprite)(s, art, a->x - size / 2, a->y + bob - size / 2, size, size,
+                                                 flash ? 160 : 0);
     if (now - a->born < ART_SPAWN_US)
         stamp(s, PK_TFOG + (int)((now - a->born) * PK_TFOG_N / ART_SPAWN_US), a->x, a->y, a->size / 45.0f);
     if (a->shown_hit && now >= a->shown_hit) pieces(s, a, slot, now);
     /* hit points above the head, one bar */
-    const float bar = a->size * .7f, top = a->y - a->size * .64f;
+    const float bar = a->size * .7f, top = -a->size * .64f;
     const float left = a->max_hp ? bar * (float)a->hp / (float)a->max_hp : 0;
-    draw_line(s, a->x - bar / 2, top, a->x + bar / 2, top, 4, COL_EMPTY);
-    if (left > 0)
-        draw_line(s, a->x - bar / 2, top, a->x - bar / 2 + left, top, 4,
-                  a->max_hp >= 10 ? COL_AMBER : COL_RED);
+    float x0, y0, x1, y1;
+    leaning(a, -bar / 2, top, &x0, &y0);
+    leaning(a, bar / 2, top, &x1, &y1);
+    draw_line(s, x0, y0, x1, y1, 4, COL_EMPTY);
+    leaning(a, -bar / 2 + left, top, &x1, &y1);
+    if (left > 0) draw_line(s, x0, y0, x1, y1, 4, a->max_hp >= 10 ? COL_AMBER : COL_RED);
 }
 
 void draw_monster(surface s, const g_monster *a, int slot, uint64_t now, int view, bool coarse) {
     draw_monster_bobbed(s, a, slot, now, view, coarse, draw_bob(a, slot, now));
+}
+
+void draw_level(surface s, const game *g) {
+    const float w = (float)s.w, sinus = sinf(g->skyline.lean), cosine = cosf(g->skyline.lean);
+    const float x = w / 2 + g->skyline.drop * sinus, y = (float)s.h / 2 + g->skyline.drop * cosine;
+    for (int side = -1; side <= 1; side += 2) { /* open in the middle, where the crosshair may be */
+        const float a = (float)side * 90, b = (float)side * w * .45f;
+        draw_line(s, x + a * cosine, y - a * sinus, x + b * cosine, y - b * sinus, 2,
+                  g->tilted ? COL_CYAN : COL_AMBER);
+    }
 }
 
 void draw_things(surface s, const game *g, uint64_t now) {

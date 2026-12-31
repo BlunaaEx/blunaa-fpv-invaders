@@ -2,8 +2,8 @@
   "schema": 3,
   "sdk": "^1.0.0",
   "id": "blunaa_fpv_invaders",
-  "name": "Blunaa - FPV Invaders v3.4.0",
-  "version": "3.4.0",
+  "name": "Blunaa - FPV Invaders v3.5.0",
+  "version": "3.5.0",
   "summary": "AR monster shooter over the drone's camera picture.",
   "description": "Monsters appear at random and stay with the picture as the camera moves (estimated from the picture, so they can drift). Keep the crosshair on one to shoot; every kill brings the next of 13 weapons. They shoot back. Visual only: nothing is sent to the drone. While it runs it uses the display plane of DJI's arhome service and stops that service (setting Own display plane). Experimental. Pictures and sounds: Freedoom (BSD-3-Clause), fr0gOS Live AR (MIT), Xonotic (GPL), chainsaw by loafbrr_1 (CC0); notices: github.com/BlunaaEx/blunaa-fpv-invaders.",
   "authors": [
@@ -25,6 +25,7 @@
     "shows a picture over the UI (overlay card)",
     "stops DJI's arhome service while it runs and draws on its display plane (can be switched off)",
     "reads the battery temperature from DJI's system log",
+    "reads pitch, roll and heading from the flight controller's OSD messages inside the goggles' UI; the game uses them (can be switched off)",
     "reads names and sizes of DJI's recordings and writes its own sound files to the goggles' SD card (can be switched off)"
   ],
   "images": [
@@ -34,6 +35,17 @@
     "docs/images/game_over.jpg"
   ],
   "build": {
+    "preload": {
+      "src": [
+        "src/ui/osd_tap.c",
+        "src/ui/osd_grid.c"
+      ],
+      "libs": ["dl"],
+      "cflags": [
+        "-D_GNU_SOURCE",
+        "-gline-tables-only"
+      ]
+    },
     "bins": {
       "fpv_invaders": {
         "src": [
@@ -58,6 +70,8 @@
           "src/mixer.c",
           "src/record.c",
           "src/dvr.c",
+          "src/horizon.c",
+          "src/tilt.c",
           "src/layers.c",
           "src/track.c",
           "src/drone.c",
@@ -75,7 +89,7 @@
   },
   "menu": [
     {
-      "label": "Blunaa - FPV Invaders v3.4.0",
+      "label": "Blunaa - FPV Invaders v3.5.0",
       "subtitle": "AR monster shooter",
       "run": "fpv_invaders",
       "args": [],
@@ -100,6 +114,9 @@
     "record": {"type": "enum", "label": "Record game sound", "default": "With the DVR", "options": ["Off", "With the DVR", "Whole game"], "live": true, "help": "DJI's videos have no sound. This saves the game's sound as a WAV file in FPV_INVADERS on the goggles' SD card while the DVR records. A white square in the picture and a beep mark the start of the file, to line both up. Whole game: from the start of the game, if the DVR is not noticed."},
     "small_gun": {"type": "bool", "label": "Small gun", "default": false, "live": true, "help": "Draws the weapon at two thirds of its size."},
     "calm": {"type": "bool", "label": "Fewer flashes", "default": false, "live": true, "help": "Fast weapons and hits no longer flash several times a second. For people who are sensitive to flashing light. It lowers the risk, it does not rule out a seizure: stop at once if you feel unwell."},
+    "tilt": {"type": "bool", "label": "Use drone tilt", "default": true, "live": true, "help": "Monsters keep standing on the ground when the drone tilts and rolls. Needs a flight controller with Betaflight: switch the elements Pitch angle and Roll angle on in its OSD tab, and Numerical heading for fast turns. Without them the horizon is taken to be where it is when the drone hovers."},
+    "camera_angle": {"type": "int", "label": "Camera angle", "default": 15, "min": 0, "max": 60, "unit": "°", "live": true, "help": "How far the camera points up on the drone. Decides where the horizon is, and with it how high the monsters stand. Check it with Show horizon."},
+    "show_level": {"type": "bool", "label": "Show horizon", "default": false, "live": true, "help": "Draws a line where the game takes the horizon to be: blue from the drone's pitch and roll, yellow without them. Change Camera angle until it fits."},
     "monster_size": {"type": "enum", "label": "Largest monster", "default": "Half picture", "options": ["Half picture", "Whole picture"], "live": true, "help": "How large a monster gets when you fly towards it. Whole picture: as before 2.4.2, draws much slower when a monster is close."},
     "coarse": {"type": "bool", "label": "Coarse large monsters", "default": false, "live": true, "help": "A monster drawn very large gets hard, blocky edges and takes much less time to draw."},
     "lens": {"type": "int", "label": "Lens correction", "default": 0, "min": -20, "max": 20, "unit": "%", "live": true, "help": "Leave at 0: the value for this camera has not been measured yet."}

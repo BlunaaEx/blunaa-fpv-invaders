@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * Host test: whatever is in the files the game reads, it neither crashes nor believes nonsense: the
- * uploaded music, the settings, the best scores, the lists of the kernel and DJI's system log.
+ * uploaded music, the settings, the best scores, the lists of the kernel, DJI's system log and the
+ * flight controller's OSD messages.
  *
  * Good files are damaged at random, the same way in every run; the sanitizers watch. The same check
  * works with libFuzzer, which looks for new paths by itself:
@@ -15,6 +16,7 @@
 #include <unistd.h>
 #include "best.h"
 #include "settings.h"
+#include "ui/osd_tap.h"
 #include "report.h"
 #include "layers.c"
 #include "sound.c"
@@ -53,6 +55,7 @@ static void settings_file(void) {
     assert(s.volume >= 0 && s.volume <= 3 && s.difficulty >= 0 && s.difficulty <= 2);
     assert(s.record >= 0 && s.record <= 2 && (s.monster_size == 50 || s.monster_size == 100));
     assert(s.turning >= -1 && s.turning <= 1 && (s.calm == 0 || s.calm == 1));
+    assert(s.camera_angle >= 0 && s.camera_angle <= 60 && (s.tilt == 0 || s.tilt == 1));
 }
 
 static void best_file(void) {
@@ -75,6 +78,30 @@ static void system_log(void) {
     (void)report_battery(FILE_NAME, &tenths);
 }
 
+/* messages one after the other, each with its length before it */
+static void osd_messages(void) {
+    static osd_grid g;
+    uint8_t d[8192];
+    FILE *f = fopen(FILE_NAME, "rb");
+    assert(f);
+    const size_t n = fread(d, 1, sizeof d, f);
+    fclose(f);
+    memset(&g, 0, sizeof g);
+    uint64_t now = 1;
+    for (size_t at = 0; at < n; now += 40000) {
+        uint32_t len = d[at++];
+        if (len > n - at) len = (uint32_t)(n - at);
+        uint8_t *exact = malloc(len ? len : 1); /* so that a step too far is noticed */
+        memcpy(exact, d + at, len);
+        (void)osd_feed(&g, exact, len, now);
+        free(exact);
+        at += len;
+        const tilt_note *t = &g.note;
+        assert(t->pitch >= -1800 && t->pitch <= 1800 && t->roll >= -1800 && t->roll <= 1800);
+        assert(t->heading >= 0 && t->heading < 360 && t->has <= 7);
+    }
+}
+
 typedef struct {
     void (*read)(void);
     const char *good; /* NULL: a short WAV file */
@@ -91,6 +118,10 @@ static const target TARGET[] = {
       "pixel, alg: 0\n\tplane 6 - gfx1:\n" },
     { card_list, " 0 [board          ]: simple - board\n                      board\n 1 [Device         ]: "
                  "USB-Audio - USB Audio Device\n" },
+    { osd_messages,
+      "\x01\x02\x0A\x03\x08\x05\x01\x15 02.2\x0A\x03\x09\x05\x01\x14-10.1\x08\x03\x01\x19\x01\x62"
+      "090\x05\x03\x08\x0A\x01"
+      "7\x01\x04" },
     { system_log, "x\nbat: real_soc:97,volt:7900,temperature:250,cur:12\ny real_soc:96,temperature:-31,\n" },
 };
 #define TARGETS (int)(sizeof TARGET / sizeof *TARGET)

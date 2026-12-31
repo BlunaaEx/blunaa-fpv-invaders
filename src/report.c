@@ -12,6 +12,8 @@
 #include "render.h"
 #include "record.h"
 #include "sound.h"
+#include "tilt.h"
+#include "tilt_note.h"
 #include "tg_contract.h"
 
 snapshot report_look(const game *g) {
@@ -161,8 +163,28 @@ static unsigned long mean(uint64_t us, unsigned long pictures, unsigned long uni
     return pictures ? (unsigned long)(us / (pictures * unit)) : 0;
 }
 
+/* Whether the drone's pitch and roll arrive, and what the game has learned from comparing them with the
+ * tracker: how late they are, and how much more than it is the tracker takes a tilt or turn for. The two
+ * factors say something about the lens. */
+static void report_tilt(const horizon_state *z) {
+    const tilt_counts_t c = tilt_counts();
+    vlog("tilt: used %d, OSD messages %u, readings %u, pitch %d, roll %d, heading %d in the OSD", c.on,
+         c.messages, c.notes, (c.has & TILT_PITCH) != 0, (c.has & TILT_ROLL) != 0,
+         (c.has & TILT_HEADING) != 0);
+    const float degree = 57.29578f;
+    vlog("horizon: from the drone %d, %d px below the crosshair, lean %d degrees", z->real, (int)z->now.drop,
+         (int)(z->now.lean * degree));
+    if (!z->real) return;
+    vlog("horizon: pitch %.1f, roll %.1f; readings %d ms late; the tracker sees %.2f of a tilt, %.2f of a "
+         "turn, "
+         "%.2f of a roll",
+         (double)(z->last.pitch * degree), (double)(z->last.roll * degree),
+         z->delay * (int)(HORIZON_DELAY_US / 1000), (double)z->gain, (double)z->turn_seen,
+         z->fit[1] > 0 ? (double)(z->fit[0] / z->fit[1]) : 0);
+}
+
 void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint64_t latency_us,
-                  const settings *set) {
+                  const settings *set, const horizon_state *level) {
     const unsigned long n = t->since;
     vlog("Frames %lu, tracked %lu, monsters %u, shots %u, kills %u, picture %dx%d, brightness %u, %lu ms per "
          "frame",
@@ -186,6 +208,7 @@ void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint
          "%u us",
          mean(part[0], n, 1), mean(part[1], n, 1), mean(part[2], n, 1), art_builds(), art_worst_us());
     anchor_report();
+    report_tilt(level);
     report_world(g);
     report_sound();
     report_recording();

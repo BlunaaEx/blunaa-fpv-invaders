@@ -142,7 +142,7 @@ void anchor_apply(const settings *set) {
 
 /* the side of the square picture that holds a monster of this size with its bar; 0: too large */
 static int side_for(float size) {
-    const int need = (int)(size * 1.45f) + 16;
+    const int need = (int)(size * 1.5f) + 16;
     const int side = (need + 127) / 128 * 128;
     return side <= PLANE_MAX_SIDE ? side : 0;
 }
@@ -167,7 +167,7 @@ void anchor_before_draw(game *g, uint64_t now, uint64_t at, uint64_t ahead_us, u
 
 /* everything the picture on the plane depends on */
 typedef struct {
-    int kind, view, frame, flash, hit, side, x, y, size, hp, max_hp, coarse;
+    int kind, view, frame, flash, hit, side, x, y, size, hp, max_hp, coarse, lean, ground;
     uint64_t growing;
 } content;
 
@@ -218,6 +218,8 @@ bool anchor_after_draw(const game *g, uint64_t now) {
     c.x = sx + (int)lroundf(dx) - px0;
     c.y = sy + (int)lroundf(dy) - py0; /* the middle, unless at an edge */
     c.size = (int)(a.size / 4) * 4;
+    c.lean = (int)lroundf(a.lean * 57.3f); /* whole degrees: not a new picture for every tremble */
+    c.ground = (int)lroundf(a.ground * 20);
     c.growing = now - a.born < ART_SPAWN_US ? now : 0;
     bool ok;
     /* moving fails when the plane was hidden meanwhile: then the picture is shown again */
@@ -230,6 +232,8 @@ bool anchor_after_draw(const game *g, uint64_t now) {
         a.x = (float)c.x;
         a.y = (float)c.y;
         a.size = (float)c.size;
+        a.lean = (float)c.lean / 57.3f;
+        a.ground = (float)c.ground / 20;
         draw_monster_bobbed(s, &a, slot, now, g->view, g->coarse, 0);
         ok = plane_show(px, side, px0, py0);
         have_last = ok;

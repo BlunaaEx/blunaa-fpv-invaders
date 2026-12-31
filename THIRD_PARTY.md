@@ -12,6 +12,8 @@ Blunaa's own code is AGPL-3.0-or-later with the term in `NOTICE`. The files belo
 | within those: lightning gun, railgun | [Xonotic](https://github.com/xonotic/xonotic-data.pk3dir), © the Xonotic contributors, rendered and recoloured by fr0gOS | GPL-2.0-or-later (`LICENSES/XONOTIC.txt`), used here as GPL-3.0 (`LICENSES/GPL-3.0.txt`) |
 | within those: chainsaw | "Chainsaw" by loafbrr_1, [OpenGameArt](https://opengameart.org/content/chainsaw) | CC0 |
 
+Code: `src/ui/osd_tap.c` and `src/ui/osd_grid.c` are written here, after the [HUD mod](https://github.com/evan-zubov/tinkerglass-mod-hud) of evan-zubov (AGPL-3.0-or-later), which is based on Pitch Ladder of [tinkerglass](https://github.com/tinkerglass-org/tinkerglass), © 2026 Zuim and contributors (AGPL-3.0-or-later): where in the goggles the messages pass, how they are laid out and how to get in between.
+
 Changes made here: monsters scaled to at most 48 pixels and drawn as cubes; sounds cut to 1.6 s and faded out there, some made louder or quieter; pictures re-coded.
 
 The frog of fr0gOS and its marks are not used. The frame order of the monsters follows `ar_doom.inc` of fr0gOS.

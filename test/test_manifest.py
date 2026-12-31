@@ -22,6 +22,10 @@ version = mod["version"]
 assert re.fullmatch(r"[a-z][a-z0-9_]*", mod["id"])
 built = sorted(x for b in mod["build"]["bins"].values() for x in b["src"])
 assert built == sorted(f"src/{f.name}" for f in (root / "src").glob("*.c")), "mod.json builds other sources than src/"
+inside = sorted(mod["build"]["preload"]["src"])  # runs in the goggles' UI: nothing else may slip in
+assert inside == sorted(f"src/ui/{f.name}" for f in (root / "src/ui").glob("*.c")), "mod.json and src/ui differ"
+assert "-D_GNU_SOURCE" in mod["build"]["preload"]["cflags"], "RTLD_NEXT would be missing"
+assert f'TG_MOD("{mod["id"]}")' in text("src/ui/osd_tap.c")
 assert menu["run"] in mod["build"]["bins"], "menu runs a binary that is not built"
 assert menu["state"] == mod["id"] + "/status", "menu toggle watches another file"
 assert "%s/status" in main_c
@@ -72,7 +76,7 @@ notice = text("NOTICE")
 assert "section 7(b)" in notice and "https://github.com/BlunaaEx" in notice, "attribution term missing"
 assert "`NOTICE`" in readme, "README does not point to NOTICE"
 assert "NOTICE" in text("CONTRIBUTING.md")
-for f in [*(root / "src").glob("*.[ch]"), *(root / "test").iterdir(), *(root / "tools").iterdir()]:
+for f in [*(root / "src").rglob("*.[ch]"), *(root / "test").iterdir(), *(root / "tools").iterdir()]:
     if f.is_file():
         assert "SPDX-License-Identifier" in f.read_text(encoding="utf-8")[:2000], f"{f.name}: no SPDX line"
 third = text("THIRD_PARTY.md")

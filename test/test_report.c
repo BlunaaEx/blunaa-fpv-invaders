@@ -10,6 +10,8 @@
 #include "host.h"
 #include "record.h"
 #include "report.h"
+#include "tilt.h"
+#include "tilt_note.h"
 
 static char logged[8000];
 void vlog(const char *fmt, ...) {
@@ -24,6 +26,9 @@ int stopping(void) { return 0; }
 void anchor_report(void) { vlog("anchor: here"); }
 const char *env_or(const char *name, const char *fallback) { return getenv(name) ? getenv(name) : fallback; }
 void probe_audio(const char *cards, const char *dir) { vlog("audio: %s %s", cards, dir); }
+
+static tilt_counts_t flight;
+tilt_counts_t tilt_counts(void) { return flight; }
 
 static void file(const char *path, const char *text) {
     FILE *f = fopen(path, "w");
@@ -130,7 +135,11 @@ static void test_block(void) {
     t.shown = 1000; /* 340 more in 3.4 s */
     record_when(set.record);
     *logged = 0;
-    report_block(&t, 4400000, &g, &v, 42000, &set);
+    horizon_state level = { .now = { 134, 0 } };
+    report_block(&t, 4400000, &g, &v, 42000, &set, &level);
+    assert(strstr(logged, "tilt: used 0, OSD messages 0, readings 0, pitch 0, roll 0, heading 0 in the OSD"));
+    assert(strstr(logged, "horizon: from the drone 0, 134 px below the crosshair, lean 0 degrees"));
+    assert(!strstr(logged, "horizon: pitch"));
     assert(strstr(logged, "Frames 300, tracked 280") && strstr(logged, "34 ms per frame"));
     assert(strstr(logged, "track 5 ms, draw 9 ms, send 4 ms; delay 42 ms; views 2"));
     assert(strstr(logged,
@@ -148,8 +157,23 @@ static void test_block(void) {
            !t.worst_us);
     setenv("FPV_BLACKBOX", "nothing.log", 1);
     *logged = 0;
-    report_block(&t, 9400000, &g, &v, 42000, &set); /* no picture since: nothing is divided by 0 */
+    flight = (tilt_counts_t){ .on = true, .notes = 55, .messages = 900, .has = TILT_PITCH | TILT_ROLL };
+    level = (horizon_state){ .now = { -20, .35f },
+                             .real = true,
+                             .last = { .pitch = -.2618f, .roll = .3491f },
+                             .delay = 3,
+                             .gain = 1.21f,
+                             .turn_seen = 1.32f };
+    /* no picture since: nothing is divided by 0 */
+    report_block(&t, 9400000, &g, &v, 42000, &set, &level);
     assert(strstr(logged, "0 ms per frame") && strstr(logged, "battery temperature unknown"));
+    assert(
+        strstr(logged, "tilt: used 1, OSD messages 900, readings 55, pitch 1, roll 1, heading 0 in the OSD"));
+    assert(strstr(logged, "horizon: from the drone 1, -20 px below the crosshair, lean 20 degrees"));
+    assert(strstr(logged,
+                  "horizon: pitch -15.0, roll 20.0; readings 60 ms late; the tracker sees 1.21 of a tilt, "
+                  "1.32 of a turn, 0.00 of a roll"));
+    for (size_t i = 0; i < sizeof MARKED / sizeof *MARKED; i++) assert(!strstr(logged, MARKED[i]));
 }
 
 int main(void) {

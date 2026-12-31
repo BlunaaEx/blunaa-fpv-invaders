@@ -19,7 +19,7 @@ static uint64_t clock_us = 10000000;
 uint64_t now_us(void) { return clock_us; }
 
 /* ---- the plane ---- */
-static int open_, opens, visible, shows, moves, hides, closes, px_x, px_y, side_, painted, refuse;
+static int open_, opens, visible, shows, moves, hides, closes, px_x, px_y, side_, painted, edge, refuse;
 bool plane_open(const char *m, char *why, size_t n) {
     opens++;
     if (refuse) {
@@ -38,7 +38,12 @@ bool plane_show(const uint32_t *px, int side, int x, int y) {
     px_x = x;
     px_y = y;
     painted = 0;
-    for (int i = 0; i < side * side; i++) painted += (px[i] >> 24) != 0;
+    edge = 0; /* what reaches the edge would be cut off there */
+    for (int i = 0; i < side * side; i++) {
+        if (!(px[i] >> 24)) continue;
+        painted++;
+        edge += i < side || i >= side * (side - 1) || i % side == 0 || i % side == side - 1;
+    }
     return true;
 }
 bool plane_move(int x, int y) {
@@ -106,6 +111,31 @@ static float middle(const uint32_t *card) {
                 n++;
             }
     return (float)(sum / n);
+}
+
+/* a monster on the plane leans with the drone: a new picture for every degree, never cut off */
+static void test_leaning(uint32_t *card) {
+    game g;
+    one(&g, 700, 500);
+    g.a[0].size = 330;
+    game_horizon(&g, (horizon){ 100, 0 }, true, W, H);
+    game_canvas_reset();
+    newer_at = 0;
+    assert(draw(&g, card, clock_us) && !edge);
+    const int s0 = shows;
+    g.skyline.lean = .004f; /* a tremble of a quarter degree */
+    assert(draw(&g, card, clock_us) && shows == s0);
+    for (int kind = 0; kind < G_KINDS; kind++)
+        for (int i = 0; i < 12; i++) {
+            g.a[0].kind = kind;
+            g.skyline.lean = (float)i * .55f;
+            const int before = shows;
+            assert(draw(&g, card, clock_us) && shows == before + (kind || i) && painted > 4000);
+            assert(!edge);
+        }
+    /* no readings: it stands upright in the picture */
+    game_horizon(&g, (horizon){ 100, 2 }, false, W, H);
+    assert(game_seen(&g, &g.a[0], W, H).lean == 0);
 }
 
 int main(void) {
@@ -224,6 +254,8 @@ int main(void) {
     g.target = -1;
     g.a[0].x = 700;
 
+    test_leaning(card);
+
     /* dead or gone: the plane is hidden */
     newer_at = 0;
     g.a[0].used = false;
@@ -263,6 +295,6 @@ int main(void) {
     assert(open_);
     anchor_stop();
     assert(!open_ && !on_picture);
-    puts("anchor: late correction on card and plane, plane content and movement, switches ok");
+    puts("anchor: late correction on card and plane, plane content, lean and movement, switches ok");
     return 0;
 }

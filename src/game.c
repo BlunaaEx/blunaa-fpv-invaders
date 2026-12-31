@@ -24,43 +24,43 @@ const g_weapon G_ARMS[G_WEAPONS] = {           /* the order of GUNS in tools/pac
 const int G_POOL_FULL[G_POOLS] = { 32, 200, 20, 200 };
 
 const g_kind G_KIND[G_KINDS] = {               /* the order of MONSTERS in tools/pack_assets.py */
-    /* name, hit points, attack, size, voices: see, die,
+    /* name, hit points, attack, size, feet, flies, voices: see, die,
      *     pain, act, shot, hit */
-    { "ZOMBIE",          3, G_BULLET_SHOT, 1.00f, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
+    { "ZOMBIE",          3, G_BULLET_SHOT, 1.00f, 0.35f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
       PK_S_PAIN_HUMAN, G_QUIET, PK_S_GUN, G_QUIET },
-    { "SERGEANT",        3, G_BULLET_SHOT, 1.00f, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
+    { "SERGEANT",        3, G_BULLET_SHOT, 1.00f, 0.52f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
       PK_S_PAIN_HUMAN, G_QUIET, PK_S_SHOTGUN, G_QUIET },
-    { "TROOPER",         4, G_BULLET_SHOT, 1.00f, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
+    { "TROOPER",         4, G_BULLET_SHOT, 1.00f, 0.50f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
       PK_S_PAIN_HUMAN, G_QUIET, PK_S_GUN, G_QUIET },
-    { "GUNNER",          4, G_BULLET_SHOT, 1.05f, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
+    { "GUNNER",          4, G_BULLET_SHOT, 1.05f, 0.44f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
       PK_S_PAIN_HUMAN, G_QUIET, PK_S_SHOTGUN, G_QUIET },
-    { "IMP",             5, G_BALL,        1.05f, 2, PK_S_SEE_IMP_1, PK_S_DIE_IMP_1,
+    { "IMP",             5, G_BALL,        1.05f, 0.46f, false, 2, PK_S_SEE_IMP_1, PK_S_DIE_IMP_1,
       PK_S_PAIN_HUMAN, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
-    { "LOST SOUL",       4, G_BITE,        0.80f, 1, PK_S_ACT_SOUL, PK_S_DIE_SOUL,
+    { "LOST SOUL",       4, G_BITE,        0.80f, 0.42f, true,  1, PK_S_ACT_SOUL, PK_S_DIE_SOUL,
       PK_S_PAIN_DEMON, PK_S_ACT_SOUL, G_QUIET, PK_S_BITE },
-    { "PINKY",           8, G_BITE,        1.10f, 1, PK_S_SEE_DEMON, PK_S_DIE_DEMON,
+    { "PINKY",           8, G_BITE,        1.10f, 0.48f, false, 1, PK_S_SEE_DEMON, PK_S_DIE_DEMON,
       PK_S_PAIN_DEMON, PK_S_ACT_DEMON, G_QUIET, PK_S_BITE },
-    { "SPECTRE",         8, G_BITE,        1.10f, 1, PK_S_SEE_DEMON, PK_S_DIE_DEMON,
+    { "SPECTRE",         8, G_BITE,        1.10f, 0.48f, false, 1, PK_S_SEE_DEMON, PK_S_DIE_DEMON,
       PK_S_PAIN_DEMON, PK_S_ACT_DEMON, G_QUIET, PK_S_BITE },
-    { "CACODEMON",      10, G_BALL,        1.20f, 1, PK_S_SEE_CACO, PK_S_DIE_CACO,
+    { "CACODEMON",      10, G_BALL,        1.20f, 0.52f, true,  1, PK_S_SEE_CACO, PK_S_DIE_CACO,
       PK_S_PAIN_DEMON, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
-    { "KNIGHT",         12, G_BALL,        1.20f, 1, PK_S_SEE_KNIGHT, PK_S_DIE_KNIGHT,
+    { "KNIGHT",         12, G_BALL,        1.20f, 0.52f, false, 1, PK_S_SEE_KNIGHT, PK_S_DIE_KNIGHT,
       PK_S_PAIN_DEMON, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
-    { "PAIN ELEMENTAL", 10, G_BALL,        1.20f, 1, PK_S_SEE_PAIN, PK_S_DIE_PAIN,
+    { "PAIN ELEMENTAL", 10, G_BALL,        1.20f, 0.37f, true,  1, PK_S_SEE_PAIN, PK_S_DIE_PAIN,
       PK_S_PAIN_PAIN, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
-    { "REVENANT",       10, G_BALL,        1.25f, 1, PK_S_SEE_SKEL, PK_S_DIE_SKEL,
+    { "REVENANT",       10, G_BALL,        1.25f, 0.52f, false, 1, PK_S_SEE_SKEL, PK_S_DIE_SKEL,
       PK_S_PAIN_HUMAN, G_QUIET, PK_S_ACT_SKEL, PK_S_BLAST },
-    { "ARACHNOTRON",    14, G_BALL,        1.35f, 1, PK_S_SEE_ARACH, PK_S_DIE_ARACH,
+    { "ARACHNOTRON",    14, G_BALL,        1.35f, 0.29f, false, 1, PK_S_SEE_ARACH, PK_S_DIE_ARACH,
       PK_S_PAIN_DEMON, G_QUIET, PK_S_PLASMA, PK_S_FIREBALL_HIT },
-    { "BARON",          18, G_BALL,        1.35f, 1, PK_S_SEE_BARON, PK_S_DIE_BARON,
+    { "BARON",          18, G_BALL,        1.35f, 0.52f, false, 1, PK_S_SEE_BARON, PK_S_DIE_BARON,
       PK_S_PAIN_DEMON, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
-    { "MANCUBUS",       16, G_BALL,        1.45f, 1, PK_S_SEE_MANCUBUS, PK_S_DIE_MANCUBUS,
+    { "MANCUBUS",       16, G_BALL,        1.45f, 0.31f, false, 1, PK_S_SEE_MANCUBUS, PK_S_DIE_MANCUBUS,
       PK_S_PAIN_MANCUBUS, PK_S_ACT_MANCUBUS, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
-    { "ARCHVILE",       16, G_BALL,        1.30f, 1, PK_S_SEE_VILE, PK_S_DIE_VILE,
+    { "ARCHVILE",       16, G_BALL,        1.30f, 0.52f, false, 1, PK_S_SEE_VILE, PK_S_DIE_VILE,
       PK_S_PAIN_VILE, PK_S_ACT_VILE, PK_S_FLAME, PK_S_FLAME_HIT },
-    { "CYBERDEMON",     30, G_BALL,        1.60f, 1, PK_S_SEE_CYBER, PK_S_DIE_CYBER,
+    { "CYBERDEMON",     30, G_BALL,        1.60f, 0.46f, false, 1, PK_S_SEE_CYBER, PK_S_DIE_CYBER,
       PK_S_PAIN_DEMON, G_QUIET, PK_S_ROCKET, PK_S_BLAST },
-    { "SPIDER",         30, G_BULLET_SHOT, 1.70f, 1, PK_S_SEE_SPIDER, PK_S_DIE_SPIDER,
+    { "SPIDER",         30, G_BULLET_SHOT, 1.70f, 0.33f, false, 1, PK_S_SEE_SPIDER, PK_S_DIE_SPIDER,
       PK_S_PAIN_DEMON, G_QUIET, PK_S_SHOTGUN, G_QUIET },
 };
 // clang-format on
@@ -157,6 +157,8 @@ static float chance(game *g) {
     return (float)(g->rng >> 8) / 16777216.0f;
 }
 
+#define NO_SLOPE 1e6f /* to be worked out from where it is */
+
 /* ---- following the camera -------------------------------------------------------------------- */
 
 /* a motion in tracker px as one in card px: only the shift has a unit */
@@ -185,6 +187,7 @@ void game_move(game *g, motion m, float k, int card_w, int card_h) {
         if (!a->used) continue;
         move_point(g->k1, c, card_w, card_h, &a->x, &a->y);
         a->size = fit_size(a->size * zoom, card_h);
+        a->slope *= zoom; /* nearer: farther from the horizon too */
     }
     for (int i = 0; i < G_BALLS; i++) {
         g_ball *b = &g->ball[i];
@@ -197,7 +200,99 @@ void game_move(game *g, motion m, float k, int card_w, int card_h) {
         if (!d->used) continue;
         move_point(g->k1, c, card_w, card_h, &d->x, &d->y);
         d->size = fit_size(d->size * zoom, card_h);
+        d->slope *= zoom;
     }
+}
+
+void game_carry(game *g, motion m, int place, int card_w, int card_h) {
+    if (m.a == 1 && m.b == 0 && m.tx == 0 && m.ty == 0) return;
+    for (int i = 0; i < G_MONSTERS; i++) {
+        g_monster *a = &g->a[i];
+        if (!a->used) continue;
+        move_point(0, m, card_w, card_h, &a->x, &a->y);
+        if (place >= 0 && place < T_PLACES) a->home[place].serial = 0;
+    }
+    for (int i = 0; i < G_BALLS; i++) {
+        g_ball *b = &g->ball[i];
+        if (!b->used) continue;
+        move_point(0, m, card_w, card_h, &b->x0, &b->y0);
+        move_point(0, m, card_w, card_h, &b->x1, &b->y1);
+    }
+    for (int i = 0; i < G_DROPS; i++)
+        if (g->drop[i].used) move_point(0, m, card_w, card_h, &g->drop[i].x, &g->drop[i].y);
+}
+
+/* ---- the ground ------------------------------------------------------------------------------ */
+
+static float slope_of(const game *g, float x, float y, int card_w, int card_h) {
+    return horizon_slope(g->skyline, HORIZON_FOCAL * (float)card_w, x - (float)card_w / 2,
+                         y - (float)card_h / 2);
+}
+
+/* moves a card point up or down to where it has this slope */
+static void put_at(const game *g, float slope, float *x, float *y, int card_w, int card_h) {
+    float u = *x - (float)card_w / 2, v = *y - (float)card_h / 2;
+    horizon_put(g->skyline, HORIZON_FOCAL * (float)card_w, slope, &u, &v);
+    *x = (float)card_w / 2 + u;
+    *y = (float)card_h / 2 + v;
+}
+
+/* The readings know nothing of climbing and sinking, and the tracker takes part of a tilt for it. So part of
+ * what the tracker sees counts for good. The share is a compromise found with test_flight.c. */
+#define SEEN_SHARE .4f
+
+static void hold(const game *g, float *slope, float *x, float *y, int card_w, int card_h) {
+    *slope += SEEN_SHARE * (slope_of(g, *x, *y, card_w, card_h) - *slope);
+    put_at(g, *slope, x, y, card_w, card_h);
+}
+
+/* Whatever has added up: what walks has its feet below the horizon and what flies is above it. It gets there
+ * within some pictures, not in one jump. */
+static float kept_side(const g_monster *a, int card_w) {
+    const g_kind *k = &G_KIND[a->kind];
+    const float size = a->size / (HORIZON_FOCAL * (float)card_w);
+    const float limit = k->flies ? -.5f * size : (.15f - k->feet) * size;
+    return (k->flies ? a->slope > limit : a->slope < limit) ? a->slope + .15f * (limit - a->slope) : a->slope;
+}
+
+void game_horizon(game *g, horizon z, bool real, int card_w, int card_h) {
+    const bool holds = real && g->tilted, changed = real != g->tilted;
+    g->skyline = z;
+    g->tilted = real;
+    for (int i = 0; i < G_MONSTERS; i++) {
+        g_monster *a = &g->a[i];
+        if (!a->used) continue;
+        if (holds && a->slope < NO_SLOPE) {
+            a->slope = kept_side(a, card_w);
+            hold(g, &a->slope, &a->x, &a->y, card_w, card_h);
+        } else
+            a->slope = slope_of(g, a->x, a->y, card_w, card_h);
+        if (changed) /* the slopes noted there were against another horizon */
+            for (int k = 0; k < T_PLACES; k++) a->home[k].slope = NO_SLOPE;
+    }
+    for (int i = 0; i < G_DROPS; i++) {
+        g_drop *d = &g->drop[i];
+        if (!d->used) continue;
+        if (holds)
+            hold(g, &d->slope, &d->x, &d->y, card_w, card_h);
+        else
+            d->slope = slope_of(g, d->x, d->y, card_w, card_h);
+    }
+}
+
+/* Where the middle of a new monster is: its feet on the ground as far below the horizon as fits its
+ * size, or flying above it. side, height: 0..1, where it may be. Always inside the picture, also
+ * where there is no ground or no sky in it. size: of the monster; plain: that of a zombie there. */
+static void place_new(const game *g, const g_kind *k, float size, float plain, float side, float height,
+                      int card_w, int card_h, float *x, float *y) {
+    const float w = (float)card_w, h = (float)card_h, sinus = sinf(g->skyline.lean),
+                cosine = cosf(g->skyline.lean);
+    const float below = k->flies ? -size * (.6f + .9f * height) : G_EYE * plain - k->feet * size;
+    const float along = w * .76f * (side - .5f), down = g->skyline.drop + below;
+    const float u = along * cosine + down * sinus, v = down * cosine - along * sinus;
+    const float room = h / 2 - .55f * size;
+    *x = w / 2 + fmaxf(-.42f * w, fminf(.42f * w, u));
+    *y = h / 2 + fmaxf(-room, fminf(room, v));
 }
 
 void game_place(game *g, int place, unsigned serial, motion from, bool returned, float k, int card_w,
@@ -215,12 +310,14 @@ void game_place(game *g, int place, unsigned serial, motion from, bool returned,
             a->home[place].x = x;
             a->home[place].y = y;
             a->home[place].size = a->size / zoom;
+            a->home[place].slope = a->slope / zoom;
         } else if (returned) { /* seen here before: back to the noted place */
             const float was_x = a->x + a->ox, was_y = a->y + a->oy, was_size = a->size + a->os;
             a->x = a->home[place].x;
             a->y = a->home[place].y;
             move_point(g->k1, to, card_w, card_h, &a->x, &a->y);
             a->size = fit_size(a->home[place].size * zoom, card_h);
+            a->slope = a->home[place].slope < NO_SLOPE ? a->home[place].slope * zoom : NO_SLOPE;
             /* soft: shown where it was, game_step closes the gap. A gap of more than a quarter
              * of the card is jumped: gliding that far would look like flying. */
             a->ox = was_x - a->x;
@@ -251,6 +348,11 @@ g_monster game_seen(const game *g, const g_monster *a, int card_w, int card_h) {
     /* only the copy is limited: the world keeps the true size, so flying back shrinks it as before */
     if (g->max_share > 0 && s.size > g->max_share * (float)card_h) s.size = g->max_share * (float)card_h;
     s.calm = g->calm;
+    if (g->tilted) s.lean = g->skyline.lean - (g->led ? atan2f(g->lead.b, g->lead.a) : 0);
+    const float feet = G_KIND[a->kind].feet * s.size;
+    /* the ground is seen the flatter the nearer its horizon is */
+    const float under = horizon_below(g->skyline, s.x - (float)card_w / 2, s.y - (float)card_h / 2) + feet;
+    if (!G_KIND[a->kind].flies) s.ground = fmaxf(.1f, fminf(.45f, under / (HORIZON_FOCAL * (float)card_w)));
     return s;
 }
 
@@ -289,20 +391,21 @@ static void spawn(game *g, uint64_t now, int w, int h) {
         if (!g->a[i].used) slot = i;
     if (slot >= 0) {
         g_monster *a = &g->a[slot];
-        /* the order of the calls of chance() is part of the behaviour: size, then x and y */
+        const int kind = (int)(g->spawned % G_KINDS); /* easy to hard, then again */
+        const g_kind *k = &G_KIND[kind];
+        /* the order of the calls of chance() is part of the behaviour: size, then the place */
         const float size = (float)h * (0.14f + 0.10f * chance(g));
         float x, y;
         int tries = 0;
         do { /* never right under the crosshair */
-            x = (float)w * (0.12f + 0.76f * chance(g));
-            y = (float)h * (0.18f + 0.50f * chance(g));
+            const float side = chance(g), height = chance(g);
+            place_new(g, k, size * k->scale, size, side, height, w, h, &x, &y);
         } while (fabsf(x - (float)w / 2) < size && fabsf(y - (float)h / 2) < size && ++tries < 20);
-        const int kind = (int)(g->spawned % G_KINDS); /* easy to hard, then again */
-        const g_kind *k = &G_KIND[kind];
         const int hp = toughened(k->hp, (int)(g->spawned / G_KINDS));
         *a = (g_monster){ .x = x,
                           .y = y,
                           .size = size * k->scale,
+                          .slope = slope_of(g, x, y, w, h),
                           .born = now,
                           .hp = hp,
                           .max_hp = hp,
@@ -430,11 +533,19 @@ static void hurt(game *g, uint64_t now, int damage) {
     if (g->beaten) event(g, PK_S_BEST);
 }
 
-/* The monster comes closer. Its size in every remembered view grows with it: put back into one, it
- * must not be as far away again as when that view was first seen. */
-static void approach(g_monster *a, float factor) {
+/* The monster comes closer: larger, and its feet farther down on the ground. The same in every
+ * remembered view: put back into one, it must not be as far away again as when that was first seen. */
+static void approach(const game *g, g_monster *a, float factor, int card_w, int card_h) {
+    const float was_x = a->x, was_y = a->y, on = G_KIND[a->kind].flies ? 1 : factor;
     a->size *= factor;
-    for (int i = 0; i < T_PLACES; i++) a->home[i].size *= factor;
+    a->slope *= on;
+    if (!G_KIND[a->kind].flies) put_at(g, a->slope, &a->x, &a->y, card_w, card_h);
+    for (int i = 0; i < T_PLACES; i++) {
+        a->home[i].size *= factor;
+        if (a->home[i].slope < NO_SLOPE) a->home[i].slope *= on;
+        a->home[i].x += a->x - was_x;
+        a->home[i].y += a->y - was_y;
+    }
 }
 
 /* A bullet flies to where you were when the gun was raised: it misses if the picture has moved on far
@@ -475,7 +586,7 @@ static void act(game *g, uint64_t now, g_monster *a, float passed, int card_w, i
     if (now - a->born < G_GROW_US) return;
     float grow = k->attack == G_BITE ? .06f : 0;
     if (G_ARMS[g->weapon].melee) grow += .08f;
-    if (grow > 0 && a->size < .4f * h) approach(a, 1 + grow * passed);
+    if (grow > 0 && a->size < .4f * h) approach(g, a, 1 + grow * passed, card_w, card_h);
     if (!a->attack_at) {
         if (now < a->next_attack || a->away) return;
         if (k->attack == G_BITE && a->size < .3f * h) return; /* not close enough yet */
@@ -534,7 +645,7 @@ static void balls_step(game *g, uint64_t now, int card_w, int card_h) {
 
 /* What a killed monster leaves: health if you are hurt (every second time), otherwise ammunition
  * for the weapon that comes next. */
-static void leave_drop(game *g, uint64_t now, const g_monster *a, int card_h) {
+static void leave_drop(game *g, uint64_t now, const g_monster *a, int card_w, int card_h) {
     int slot = 0;
     for (int i = 0; i < G_DROPS; i++) {
         if (!g->drop[i].used) {
@@ -545,8 +656,12 @@ static void leave_drop(game *g, uint64_t now, const g_monster *a, int card_h) {
     }
     const float size = .1f * (float)card_h;
     const g_weapon *next = &G_ARMS[(g->weapon + 1) % G_WEAPONS];
-    g->drop[slot] = (g_drop){ .x = a->x,
-                              .y = a->y,
+    /* on the ground, where the monster stood */
+    const float down = G_KIND[a->kind].flies ? 0 : fmaxf(0, G_KIND[a->kind].feet * a->size - size * .4f);
+    const float x = a->x + down * sinf(g->skyline.lean), y = a->y + down * cosf(g->skyline.lean);
+    g->drop[slot] = (g_drop){ .x = x,
+                              .y = y,
+                              .slope = slope_of(g, x, y, card_w, card_h),
                               .size = size,
                               .first = size,
                               .born = now,
@@ -666,7 +781,7 @@ static void shoot(game *g, uint64_t now, int at, int card_w, int card_h) {
     event_at(g, voice(g, a, G_KIND[a->kind].die), a->x, card_w);
     if (a->blown) event_at(g, PK_S_GIBS, a->x, card_w);
     if (arm->sound == PK_S_ROCKET || arm->sound == PK_S_BFG) event_at(g, PK_S_BOOM, a->x, card_w);
-    leave_drop(g, now, a, card_h);
+    leave_drop(g, now, a, card_w, card_h);
     next_weapon(g, now);
 }
 

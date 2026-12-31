@@ -538,9 +538,12 @@ static void test_hit_stop(void) {
         assert(a->hit_at == now && game_still(a, now) == now);
         assert(game_still(a, now + a->stop_us - 1) == now &&
                game_still(a, now + a->stop_us) == now + a->stop_us);
-        const float bob = draw_bob(a, 0, now);
-        assert(draw_bob(a, 0, now + a->stop_us - 1) == bob &&
-               draw_bob(a, 0, now + a->stop_us + 90000) != bob);
+        assert(draw_bob(a, 0, now) == 0 && draw_bob(a, 0, now + 700000) == 0); /* it stands on the ground */
+        g_monster soul = *a; /* what flies goes up and down, but not while it stands still */
+        soul.kind = 5;
+        const float bob = draw_bob(&soul, 0, now);
+        assert(draw_bob(&soul, 0, now + a->stop_us - 1) == bob &&
+               draw_bob(&soul, 0, now + a->stop_us + 90000) != bob);
         assert(draw_frame(a, 0, now) == draw_frame(a, 0, now + a->stop_us - 1));
     }
     assert(stop[0] >= 30000 && stop[0] < stop[1] && stop[1] <= 120000);
@@ -1069,7 +1072,262 @@ static void test_late(void) {
     assert(dx == W / 10 && dy == -W / 10);
 }
 
+/* the feet are where the table of the kinds says: the lowest cubes of the walking pictures */
+static void test_feet(void) {
+    static uint32_t cell[PK_GRID * PK_GRID];
+    int flying = 0;
+    for (int kind = 0; kind < G_KINDS; kind++) {
+        int low = 0;
+        for (int view = ART_FRONT; view <= ART_RIGHT; view++)
+            for (int frame = 0; frame < 4; frame++) {
+                art_cells(kind, view, frame, cell);
+                for (int i = 0; i < PK_GRID * PK_GRID; i++)
+                    if (cell[i] >> 24 && i / PK_GRID + 1 > low) low = i / PK_GRID + 1;
+            }
+        const float feet =
+            ((float)low - PK_GRID / 2.0f) * ART_CUBE / ART_SIDE * 1.1f; /* drawn a tenth larger */
+        if (fabsf(feet - G_KIND[kind].feet) > .035f)
+            printf("%s: feet %.2f, table %.2f\n", G_KIND[kind].name, (double)feet, (double)G_KIND[kind].feet);
+        assert(fabsf(feet - G_KIND[kind].feet) <= .035f);
+        flying += G_KIND[kind].flies;
+    }
+    assert(flying == 3);
+}
+
+/* how far the feet are below the horizon, px */
+static float feet_below(const game *g, const g_monster *a) {
+    return horizon_below(g->skyline, a->x - W / 2, a->y - H / 2) + G_KIND[a->kind].feet * a->size;
+}
+
+/* new monsters: what walks stands below the horizon, the nearer the lower, what flies is above it; all in
+ * the picture and none under the crosshair, wherever the horizon is */
+static void test_ground(void) {
+    static const float DROP[] = { -900, -300, 0, 80, 134, 250, 500, 1200 }, LEAN[] = { 0, .3f, -.8f };
+    for (size_t d = 0; d < sizeof DROP / sizeof *DROP; d++)
+        for (int l = 0; l < 3; l++)
+            for (int n = 0; n < 3 * G_KINDS; n++) {
+                game g;
+                game_init(&g, (uint32_t)n + 1);
+                g.spawned = (unsigned)n;
+                game_horizon(&g, (horizon){ DROP[d], LEAN[l] }, true, W, H);
+                game_step(&g, 1, W, H);
+                game_step(&g, G_SPAWN_US, W, H);
+                const g_monster *a = &g.a[0];
+                const g_kind *k = &G_KIND[a->kind];
+                assert(a->used && a->kind == n % G_KINDS);
+                assert(a->x > 0 && a->x < W && a->y >= a->size / 2 && a->y <= H - a->size / 2);
+                if (l || DROP[d] < -100 || DROP[d] > 260) continue; /* no room for all of them there */
+                const float below = feet_below(&g, a), plain = a->size / k->scale;
+                if (k->flies)
+                    assert(horizon_below(g.skyline, a->x - W / 2, a->y - H / 2) + a->size / 2 <= 0 ||
+                           a->y <= .56f * a->size); /* or at the upper edge */
+                else
+                    assert(fabsf(below - G_EYE * plain) < 1 || a->y >= H - .56f * a->size);
+                assert(fabsf(a->x - W / 2) >= plain || fabsf(a->y - H / 2) >= plain);
+            }
+}
+
+/* the drone tilts and rolls: what is on the ground stays there although the tracker has seen nothing */
+static void test_tilted(void) {
+    game g;
+    one(&g, 900, 700, 200);
+    const horizon level = { 120, 0 };
+    game_horizon(&g, level, false, W, H); /* an assumption: it does not move anything */
+    assert(!g.tilted && g.a[0].y == 700);
+    game_horizon(&g, (horizon){ 200, 0 }, false, W, H);
+    assert(g.a[0].y == 700);
+    game_horizon(&g, level, true, W, H); /* the first reading neither */
+    assert(g.tilted && g.a[0].y == 700 && g.a[0].x == 900);
+    const float below = feet_below(&g, &g.a[0]);
+    /* nose up: the ground goes down in the picture. Seen by the tracker too, or by the readings alone: then
+     * most of it counts */
+    game_move(&g, (motion){ 1, 0, 0, 20 }, 4, W, H);
+    game_horizon(&g, (horizon){ 200, 0 }, true, W, H);
+    assert(g.a[0].x == 900 && fabsf(g.a[0].y - 780) < 5);
+    game_move(&g, (motion){ 1, 0, 0, -20 }, 4, W, H);
+    game_horizon(&g, level, true, W, H);
+    assert(fabsf(g.a[0].y - 700) < 2);
+    g_monster was = g.a[0];
+    game_horizon(&g, (horizon){ 200, 0 }, true, W, H);
+    assert(g.a[0].y > 735 && g.a[0].y < 765);
+    g.a[0] = was;
+    game_horizon(&g, level, true, W, H);
+    /* a roll seen by both: the same place on the ground, and it leans with the picture */
+    const float angle = .35f;
+    game_move(&g, (motion){ cosf(angle), sinf(angle), 0, 0 }, 4, W, H);
+    const horizon rolled = { 120,
+                             -angle }; /* the picture turns to the right: the drone's left side is down */
+    game_horizon(&g, rolled, true, W, H);
+    assert(fabsf(feet_below(&g, &g.a[0]) - below) < 4);
+    g_monster a = game_seen(&g, &g.a[0], W, H);
+    assert(a.lean == -angle && a.ground > .1f && a.ground < .45f);
+    /* the look-ahead turns the picture too */
+    g.led = true;
+    g.lead = (motion){ cosf(.1f), sinf(.1f), 0, 0 };
+    assert(fabsf(game_seen(&g, &g.a[0], W, H).lean + angle + .1f) < 1e-4f);
+    g.led = false;
+    g.a[0].kind = 5;
+    assert(game_seen(&g, &g.a[0], W, H).ground == 0); /* no shadow in the air */
+    g.a[0].kind = 0;
+    /* no readings any more: it stands upright in the picture as before, and nothing jumps */
+    const float y = g.a[0].y;
+    game_horizon(&g, level, false, W, H);
+    a = game_seen(&g, &g.a[0], W, H);
+    assert(a.lean == 0 && g.a[0].y == y && !g.tilted);
+}
+
+/* nearer: larger, and farther down on the ground; what flies grows where it is */
+static void test_nearer(void) {
+    for (int flies = 0; flies < 2; flies++) {
+        game g;
+        one(&g, 720, flies ? 400 : 700, 200);
+        g.a[0].kind = flies ? 5 : 6;
+        game_horizon(&g, (horizon){ 134, 0 }, true, W, H);
+        game_place(&g, 1, 5, motion_still(), false, 4, W, H);
+        g.tracking = true;
+        g.weapon = 12;
+        const float was_y = g.a[0].y, was = g.a[0].size, below = feet_below(&g, &g.a[0]);
+        uint64_t now = 1000000;
+        for (int i = 0; i < 60; i++) game_step(&g, now += STEP, W, H);
+        const float grown = g.a[0].size / was;
+        assert(grown > 1.1f && grown < 1.5f);
+        if (flies)
+            assert(g.a[0].y == was_y);
+        else /* its feet as much farther below the horizon as it has grown */
+            assert(fabsf(feet_below(&g, &g.a[0]) / below - grown) < .02f);
+        /* a remembered view knows of it */
+        const g_monster at = g.a[0];
+        game_place(&g, 1, 5, motion_still(), true, 4, W, H);
+        assert(fabsf(g.a[0].y - at.y) < .1f && fabsf(g.a[0].size - at.size) < .1f &&
+               fabsf(g.a[0].slope - at.slope) < 1e-4f);
+        game_horizon(&g, g.skyline, true, W, H);
+        assert(fabsf(g.a[0].y - at.y) < .5f);
+    }
+}
+
+/* what the tracker has missed: everything goes with it, and the view it was seen in is noted anew */
+static void test_carry(void) {
+    game g;
+    one(&g, 820, 540, 120);
+    g.ball[0] = (g_ball){ .x0 = 100, .y0 = 200, .x1 = 300, .y1 = 400, .used = true };
+    g.drop[0] = (g_drop){ .x = 500, .y = 600, .size = 90, .first = 90, .used = true };
+    game_place(&g, 2, 7, motion_still(), false, 4, W, H);
+    game_place(&g, 3, 8, motion_still(), false, 4, W, H);
+    game_carry(&g, motion_still(), 2, W, H);
+    assert(g.a[0].x == 820 && g.a[0].home[2].serial == 7);
+    game_carry(&g, (motion){ 1, 0, 50, -20 }, 2, W, H);
+    assert(g.a[0].x == 870 && g.a[0].y == 520 && !g.a[0].home[2].serial && g.a[0].home[3].serial == 8);
+    assert(g.ball[0].x0 == 150 && g.ball[0].y1 == 380 && g.drop[0].x == 550 && g.drop[0].y == 580);
+    game_carry(&g, (motion){ 1, 0, 1, 0 }, -1, W, H);
+    game_carry(&g, (motion){ 1, 0, 1, 0 }, T_PLACES, W, H);
+    assert(g.a[0].x == 872 && g.a[0].home[3].serial == 8);
+}
+
+/* the readings come or go: heights noted in remembered views against the other horizon do not count */
+static void test_other_horizon(void) {
+    game g;
+    one(&g, 820, 640, 200);
+    game_horizon(&g, (horizon){ 134, 0 }, false, W, H);
+    game_place(&g, 1, 5, motion_still(), false, 4, W, H);
+    game_horizon(&g, (horizon){ -60, 0 }, true, W, H);
+    game_place(&g, 1, 5, motion_still(), true, 4, W, H); /* back in that view */
+    game_horizon(&g, (horizon){ -60, 0 }, true, W, H);
+    assert(fabsf(g.a[0].y - 640) < .1f);
+    game_horizon(&g, (horizon){ -20, 0 }, true, W, H); /* and from now on it is held */
+    assert(g.a[0].y > 655 && g.a[0].y < 675);
+}
+
+/* whatever has added up, walkers come back below the horizon and flyers above it, without a jump */
+static void test_sides(void) {
+    for (int flies = 0; flies < 2; flies++) {
+        game g;
+        one(&g, 500, flies ? 900 : 200, 160);
+        g.a[0].kind = flies ? 8 : 0;
+        game_horizon(&g, (horizon){ 0, 0 }, true, W, H);
+        for (int i = 0; i < 150; i++) {
+            const float was = g.a[0].y;
+            game_horizon(&g, (horizon){ 0, 0 }, true, W, H);
+            assert(fabsf(g.a[0].y - was) < 60);
+        }
+        const float below = flies ? horizon_below(g.skyline, 0, g.a[0].y - H / 2) : feet_below(&g, &g.a[0]);
+        assert(flies ? fabsf(below + 80) < 12 : fabsf(below - 24) < 12);
+        /* one that is on its side is left alone */
+        one(&g, 500, flies ? 200 : 900, 160);
+        g.a[0].kind = flies ? 8 : 0;
+        for (int i = 0; i < 50; i++) game_horizon(&g, (horizon){ 0, 0 }, true, W, H);
+        assert(fabsf(g.a[0].y - (flies ? 200 : 900)) < .5f);
+    }
+}
+
+/* a pick-up lies where the feet were */
+static void test_dropped(void) {
+    game g;
+    one(&g, 720, 540, 300);
+    game_horizon(&g, (horizon){ 60, 0 }, true, W, H);
+    g.a[0].hp = 1;
+    g.a[0].kind = 1;
+    uint64_t now = 1000000;
+    while (!g.kills) game_step(&g, now += STEP, W, H);
+    assert(g.drop[0].used && g.drop[0].x == 720);
+    assert(fabsf(g.drop[0].y + .4f * g.drop[0].size - (540 + G_KIND[1].feet * 300)) < 1);
+    const float y = g.drop[0].y;
+    game_horizon(&g, (horizon){ 100, 0 }, true, W, H);
+    assert(g.drop[0].y > y + 15 && g.drop[0].y < y + 35);
+}
+
+/* the drawing: a shadow under the feet, a leaning monster, and the line of the horizon */
+static void test_draw_ground(void) {
+    uint32_t *px = calloc(W * H, 4), *other = calloc(W * H, 4);
+    const surface s = { px, W, H, NULL }, o = { other, W, H, NULL };
+    g_monster a = peaceful(720, 540, 300, 3);
+    a.max_hp = 3, a.kind = 6;
+    draw_monster(o, &a, 0, 5000000, ART_FRONT, false);
+    a.ground = .3f;
+    draw_monster(s, &a, 0, 5000000, ART_FRONT, false);
+    int dark = 0, above = 0;
+    for (int i = 0; i < W * H; i++)
+        if (px[i] != other[i]) {
+            dark++;
+            above += i / W < 540 + (int)(.3f * 300);
+        }
+    assert(dark > 2000 && !above);
+    /* leaning by a quarter turn: the shadow is beside it, where its feet are */
+    memset(px, 0, (size_t)W * H * 4);
+    a.lean = 1.5708f;
+    draw_monster(s, &a, 0, 5000000, ART_FRONT, false);
+    const int feet = (int)(G_KIND[6].feet * 300);
+    assert(px[540 * W + 720 + feet] >> 24 && !(px[(540 + feet + 20) * W + 720] >> 24));
+    assert(px[540 * W + 720 - (int)(.64f * 300)] >> 24); /* the bar of its hit points on the other side */
+    /* the line of the horizon, in both colours, only when it is asked for */
+    game g;
+    game_init(&g, 1);
+    game_horizon(&g, (horizon){ 100, .1f }, true, W, H);
+    memset(px, 0, (size_t)W * H * 4);
+    draw_level(s, &g);
+    const int right = (int)(640 - 300 * tanf(.1f) + .5f);
+    int hit = 0, wrong = 0;
+    for (int y = 0; y < H; y++)
+        if (px[y * W + 720 + 300] >> 24) y >= right - 4 && y <= right + 4 ? hit++ : wrong++;
+    assert(hit && !wrong && !(px[640 * W + 730] >> 24)); /* open in the middle */
+    const uint32_t blue = px[right * W + 1020];
+    game_horizon(&g, (horizon){ 100, .1f }, false, W, H);
+    memset(px, 0, (size_t)W * H * 4);
+    draw_level(s, &g);
+    assert(px[right * W + 1020] != blue);
+    free(px);
+    free(other);
+}
+
 int main(void) {
+    test_feet();
+    test_ground();
+    test_tilted();
+    test_nearer();
+    test_carry();
+    test_other_horizon();
+    test_sides();
+    test_dropped();
+    test_draw_ground();
     test_late();
     test_soft();
     test_turn();
@@ -1097,7 +1355,8 @@ int main(void) {
     test_hit_stop();
     test_played();
     test_pictures();
-    puts("game: spawn, camera motion, aim, shot, reload, weapons, monsters, attacks, pick-ups, HUD and "
+    puts("game: spawn, the ground, camera motion, aim, shot, reload, weapons, monsters, attacks, pick-ups, "
+         "HUD and "
          "clipping ok");
     return 0;
 }

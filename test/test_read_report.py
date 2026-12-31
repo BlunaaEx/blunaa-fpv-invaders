@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Host test: tools/read_report.py on logs that the program has just written.
-argv: the log of a run on the plane, the log of a run that ended in a crash."""
+argv: the log of a run on the plane, of a run that ended in a crash, of a run with flight data."""
 
 import json
 import pathlib
@@ -12,7 +12,7 @@ import tempfile
 TOOL = pathlib.Path(__file__).resolve().parent.parent / "tools" / "read_report.py"
 VERSION = json.loads((TOOL.parent.parent / "mod.json").read_text(encoding="utf-8"))["version"]
 GAME = "blunaa_fpv_invaders/game"
-good, crashed = (pathlib.Path(p).read_text(encoding="utf-8") for p in sys.argv[1:3])
+good, crashed, flown = (pathlib.Path(p).read_text(encoding="utf-8") for p in sys.argv[1:4])
 
 status = {
     "version": "0.4.0",
@@ -63,6 +63,11 @@ assert "LOOK" not in newest, newest
 
 oldest = run_of(out, "game.prev.log:")
 assert "LOOK       crash: signal 11 (memory)" in oldest
+
+assert "flight     no numbers from the flight controller's OSD" in newest
+with_data = read(report(1, {f"{GAME}.log": flown})).stdout
+assert "flight     pitch, roll, heading from the flight controller's OSD, " in with_data, with_data
+assert "ms late; the tracker sees " in with_data and "of a tilt" in with_data
 
 # what deserves a look
 bad = good.replace(" 0 dropped, 0 faults", " 3 dropped, 2 errors").replace("gaps 0, faults 0", "gaps 7, errors 1")

@@ -12,12 +12,14 @@ static void test_settings(void) {
     assert(s.difficulty == 1 && s.measured_delay == 1);
     assert(s.small_gun == 0 && s.coarse == 0 && s.music == 1 && s.volume == 2 && s.turning == 1);
     assert(s.monster_size == 50 && s.lens == 0 && s.display_delay == 10);
+    assert(s.tilt == 1 && s.camera_angle == 15 && s.show_level == 0);
     settings_read(&s, "no such file");
     assert(s.predict == 1);
     FILE *f = fopen("test.conf", "w");
     fputs("predict=0\nmemory=false\nthreads=off\nsmall_gun=1\nlens=-7\nvolume=High\r\nturning=Away\n"
           "monster_size=Whole picture\ndisplay_delay=25\nsoft=0\ncoarse=on\nmusic=0\nlate=0\nplane=0\n"
-          "difficulty=Hard\nmeasured_delay=0\ntag=1\nother=3\nnonsense\n",
+          "difficulty=Hard\nmeasured_delay=0\ntilt=false\ncamera_angle=30\nshow_level=true\ntag=1\nother="
+          "3\nnonsense\n",
           f);
     fclose(f);
     settings_read(&s, "test.conf");
@@ -25,7 +27,7 @@ static void test_settings(void) {
            s.turning == -1);
     assert(s.monster_size == 100 && s.display_delay == 25 && !s.soft && s.coarse && !s.music && !s.late &&
            !s.plane);
-    assert(s.difficulty == 2 && !s.measured_delay);
+    assert(s.difficulty == 2 && !s.measured_delay && !s.tilt && s.camera_angle == 30 && s.show_level);
     f = fopen("test.conf", "w");
     fputs("predict=maybe\nlens=99\nvolume=loud\nturning=sideways\nmonster_size=huge\ndisplay_delay=500\nsoft="
           "maybe\nplane=\n",
@@ -35,10 +37,10 @@ static void test_settings(void) {
     assert(s.predict == 1 && s.lens == 20 && s.volume == 2 && s.turning == 1);
     assert(s.monster_size == 50 && s.display_delay == 80 && s.soft == 1 && s.plane == 1);
     f = fopen("test.conf", "w");
-    fputs("display_delay=-5\nlens=\nlens=3x\n", f);
+    fputs("display_delay=-5\nlens=\nlens=3x\ncamera_angle=90\n", f);
     fclose(f);
     settings_read(&s, "test.conf");
-    assert(s.display_delay == 0 && s.lens == 0);
+    assert(s.display_delay == 0 && s.lens == 0 && s.camera_angle == 60);
     remove("test.conf");
 }
 

@@ -27,24 +27,42 @@ check() {
 }
 RENDER="render draw_world draw_hud gfx art pack_data"
 SOUND="sound mixer record dvr"
-APP="main host settings best report camera frame anchor plane layers overlay game $RENDER $SOUND track"
+WORLD="game horizon"
+APP="main host settings best report camera frame anchor plane layers overlay $WORLD tilt $RENDER $SOUND track"
 for s in $APP; do obj "$M/src/$s.c" "$s"; done
+obj "$M/src/ui/osd_grid.c" osd_grid
 objs() { for s in "$@"; do printf 'obj/%s.o ' "$s"; done; }
 srcs() { for s in "$@"; do printf '%s/src/%s.c ' "$M" "$s"; done; }
 
 echo "== game"
-check game $(objs game $RENDER) -lm
+check game $(objs $WORLD $RENDER) -lm
 
 echo "== flashing"
 # without the sanitizers: it draws thousands of pictures
-$CC -std=gnu11 -O2 -Wall -Wextra -Werror -I "$M/src" -I "$M/test" -I "$TG/device/sdk" "$M/test/test_flash.c" $(srcs game $RENDER) -lm -o t_flash
+$CC -std=gnu11 -O2 -Wall -Wextra -Werror -I "$M/src" -I "$M/test" -I "$TG/device/sdk" "$M/test/test_flash.c" $(srcs $WORLD $RENDER) -lm -o t_flash
 ./t_flash
 
 echo "== what is heard"
-check events $(objs game) -lm
+check events $(objs $WORLD) -lm
 
 echo "== sighting to world"
-check frame $(objs frame game track) -lm
+check frame $(objs frame $WORLD track) -lm
+
+echo "== flight"
+# filmed gardens through the real tracker: without the sanitizers, or it takes minutes
+$CC -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Werror -I "$M/src" -I "$M/test" -I "$TG/device/sdk" "$M/test/test_flight.c" $(srcs frame $WORLD track) -lm -o t_flight
+./t_flight
+
+echo "== the part inside the goggles' UI"
+mkdir ui
+$CC -shared -fPIC "$M/test/fake_ui.c" -Wl,-soname,libapp_util.so -o ui/libapp_util.so
+obj "$M/test/test_tap.c" test_tap
+$CC $F obj/test_tap.o obj/osd_grid.o obj/tilt.o ui/libapp_util.so -Wl,-rpath,"$B/ui" -lm -lpthread -ldl -o t_tap
+./t_tap
+# as on the goggles: a library loaded before the one with DJI's function
+$CC -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Werror -fvisibility=hidden -D_GNU_SOURCE -shared -fPIC -I "$M/src" -I "$TG/device/sdk" "$M/src/ui/osd_tap.c" "$M/src/ui/osd_grid.c" -ldl -o ui/osd_tap.so
+$CC -std=gnu11 -O2 -Wall -Wextra -Werror "$M/test/fake_glasses.c" ui/libapp_util.so -Wl,-rpath,"$B/ui" -lm -o fake_glasses
+LD_PRELOAD="$B/ui/osd_tap.so" ./fake_glasses 1
 
 echo "== switch-off"
 check host $(objs host) -lpthread
@@ -84,13 +102,13 @@ echo "== own plane"
 check plane -lpthread
 
 echo "== late correction and own plane"
-check anchor $(objs anchor game $RENDER) -lm -lpthread
+check anchor $(objs anchor $WORLD $RENDER) -lm -lpthread
 
 echo "== damaged files"
-check fuzz $(objs report settings best game mixer record dvr $RENDER) -lm -lpthread
+check fuzz $(objs report settings best $WORLD tilt mixer record dvr $RENDER osd_grid) -lm -lpthread
 
 echo "== log"
-check report $(objs report settings game layers $SOUND $RENDER) -lm -lpthread
+check report $(objs report settings $WORLD layers $SOUND $RENDER) -lm -lpthread
 
 echo "== settings and prediction"
 check small obj/settings.o -lm
@@ -194,9 +212,22 @@ grep -q "tracked [1-9]" run/game.log || fail "nothing tracked"
 grep -q "ms per frame" run/game.log || fail "no timing"
 # tinkerglass marks a line with one of these words as an error or a warning: the regular lines of a
 # run without trouble hold none of them
-marked='(sound: card|recording: |game: weapon|anchor: |machine: |settings: ).*(error|fail|refus|cannot|warn|weak|stale|retry)'
+marked='(tilt: |horizon: |sound: card|recording: |game: weapon|anchor: |machine: |settings: ).*(error|fail|refus|cannot|warn|weak|stale|retry)'
 ! grep -qE "$marked" run/game.log || fail "a regular log line reads as an error"
+grep -q "tilt: used 1, OSD messages 0" run/game.log && grep -q "horizon: from the drone 0" run/game.log || fail "the horizon is not logged"
 stop; echo "program: moving picture is followed, monsters appear ok"
+
+# the flight controller's pitch and roll come through the part inside the goggles' UI, and stop
+fresh; printf 'show_level=1\ncamera_angle=20\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
+LD_PRELOAD="$B/ui/osd_tap.so" "$B/fake_glasses" 9 & HELPER=$!
+await 'grep -q "tilt: used 1, OSD messages [1-9][0-9]*, readings [1-9][0-9]*, pitch 1, roll 1, heading 1" run/game.log'
+await 'grep -q "horizon: from the drone 1" run/game.log && grep -q "horizon: pitch .* ms late" run/game.log'
+wait $HELPER || fail "the UI did not get all of its messages"; HELPER=
+await 'grep "horizon: from the drone" run/game.log | tail -n 1 | grep -q "drone 0"'
+! grep -qE "$marked" run/game.log || fail "tilt: a regular log line reads as an error"
+cp run/game.log "$B/tilt.log"
+unset TG_CONFIG_FILE
+stop; echo "program: pitch and roll from the flight controller's OSD ok"
 
 fresh; start resize
 await 'test -s root/display/overlay && grep -q "frame 960x540, card 1920x1080" run/game.log'
@@ -242,10 +273,11 @@ rc=0; wait "$APP_PID" || rc=$?; APP_PID=
 [ $rc = 1 ] && [ ! -e run/status ] && [ ! -e root/display/overlay ] || fail "dead service: rc=$rc"
 echo "program: media service died ok"
 
-fresh; printf 'threads=0\npredict=0\nmemory=0\nlate=0\nplane=0\nsmall_gun=1\nlens=3\ncalm=true\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
+fresh; printf 'threads=0\npredict=0\nmemory=0\nlate=0\nplane=0\nsmall_gun=1\nlens=3\ncalm=true\ntilt=0\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
 await 'grep -q "monsters [1-9]" run/game.log'
 grep -q "switches: predict 0, memory 0, threads 0, late 0, plane 0, small gun 1, fewer flashes 1, lens 3 %" run/game.log || fail "switches"
 grep -q "views 1, recognised 0" run/game.log || fail "memory switch"
+grep -q "tilt: used 0" run/game.log || fail "tilt switch"
 await 'grep -q "settings: predict 0, display delay 10 ms, soft correction 1, coarse large monsters 0" run/game.log'
 unset TG_CONFIG_FILE
 stop; echo "program: all switches off, one thread ok"
@@ -388,8 +420,10 @@ if command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/
     arm kern
     arm track $(srcs track)
     arm mixer $(srcs pack_data)
-    arm game $(srcs game $RENDER)
-    arm frame $(srcs frame game track)
+    arm game $(srcs $WORLD $RENDER)
+    arm frame $(srcs frame $WORLD track)
+    $A -D_GNU_SOURCE "$M/test/test_fuzz.c" $(srcs report settings best $WORLD tilt mixer record dvr $RENDER ui/osd_grid) -lm -lpthread -o a_fuzz
+    qemu-aarch64 ./a_fuzz 300
 else
     echo "ARM (NEON) tests SKIPPED (no aarch64-linux-gnu-gcc and qemu-aarch64)"
 fi
@@ -397,7 +431,7 @@ fi
 echo "== manifest"
 python3 "$M/test/test_manifest.py"
 python3 "$M/test/test_project.py"
-python3 "$M/test/test_read_report.py" "$B/plane.log" "$B/crash.log"
+python3 "$M/test/test_read_report.py" "$B/plane.log" "$B/crash.log" "$B/tilt.log"
 sh "$M/test/test_start_release.sh"
 cp "$TG/host/cli/src/build.ts" build.ts
 python3 "$M/tools/patch_build.py" build.ts
@@ -416,7 +450,7 @@ fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
     echo "== line coverage"
-    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane layers:layers overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound mixer:mixer record:test_record dvr:test_record track:track; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane layers:layers overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound mixer:mixer record:test_record dvr:test_record track:track horizon:horizon tilt:tilt; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
     for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
 fi
 cd /

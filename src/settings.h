@@ -16,6 +16,9 @@ typedef struct {
     int soft;           /* 0, 1: glide into remembered places, steady the look-ahead */
     int small_gun;      /* 0, 1 */
     int calm;           /* 0, 1: fewer flashes */
+    int tilt;           /* 0, 1: use the drone's pitch and roll (tilt.h) */
+    int show_level;     /* 0, 1: draw the horizon */
+    int camera_angle;   /* how far the camera points up on the drone, 0..60 degrees */
     int coarse;         /* 0, 1: large monsters take the nearest source pixel */
     int music;          /* 0, 1: play music.wav */
     int record;         /* RECORD_* (record.h): when the sound is kept as a file */

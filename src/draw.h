@@ -51,6 +51,8 @@ void draw_arrow(surface s, const g_monster *a);
 void draw_gun(surface s, const game *g, uint64_t now);
 /* whether that picture changes by itself at `now` (it then belongs to the moving layer) */
 bool draw_gun_moves(const game *g, uint64_t now);
+/* a line where the horizon is taken to be */
+void draw_level(surface s, const game *g);
 /* fireballs and pick-ups */
 void draw_things(surface s, const game *g, uint64_t now);
 /* the red edge after a hit */

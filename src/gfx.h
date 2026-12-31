@@ -2,6 +2,7 @@
 /* Small anti-aliased software renderer for straight-alpha BGRA (0xAARRGGBB) pictures. */
 #ifndef FPV_INVADERS_GFX_H
 #define FPV_INVADERS_GFX_H
+#include <stdbool.h>
 #include <stdint.h>
 
 #define GFX_TILE  32
@@ -32,6 +33,13 @@ void gfx_sprite(surface s, surface src, float x, float y, float w, float h, unsi
 /* the same, taking the nearest source pixel instead of mixing four: much faster for a large
  * picture, with hard edges */
 void gfx_sprite_coarse(surface s, surface src, float x, float y, float w, float h, unsigned flash);
+/* The picture turned about its middle cx, cy so that its own down points to (sin lean, cos lean).
+ * coarse: the nearest source pixel instead of a mixture of four. */
+void gfx_sprite_turned(surface s, surface src, float cx, float cy, float w, float h, float lean,
+                       unsigned flash, bool coarse);
+/* A soft dark ellipse with the half axes rx (along the ground) and ry, turned like the above.
+ * strength: 0..255 in the middle. */
+void gfx_shadow(surface s, float cx, float cy, float rx, float ry, float lean, unsigned strength);
 /* own stroke lettering: digits, A-Z and the colon, others are blank */
 void gfx_text(surface s, float x, float y, float height, const char *t, uint32_t c);
 float gfx_text_width(const char *t, float height);

@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # shellcheck disable=SC2046,SC2086  # lists of files are meant to be split
 # Long run: plays for a while and looks every ten seconds whether memory, open files, threads and
-# the log stay small. With plane, music and recording, as on goggles. Not part of run.sh: it takes
-# as long as you say.
+# the log stay small. With plane, music, recording and pitch and roll from the OSD, as on goggles. Not
+# part of run.sh: it takes as long as you say.
 # Usage: TG=<tinkerglass checkout> test/soak.sh [minutes, default 30]
 set -eu
 TG=$(cd "${TG:?set TG to a tinkerglass checkout}" && pwd)
@@ -12,7 +12,8 @@ MINUTES=${1:-30}
 B=$(mktemp -d)
 APP=
 CAMERA=
-trap 'kill $APP $CAMERA 2>/dev/null || true; rm -rf "$B"' EXIT
+PILOT=
+trap 'kill $APP $CAMERA $PILOT 2>/dev/null || true; rm -rf "$B"' EXIT
 cd "$B"
 CC=${CC:-cc}
 $CC -std=gnu11 -O2 -I "$M/src" -I "$M/test" -I "$TG/device/sdk" \
@@ -27,6 +28,11 @@ printf '\t\tframe cnt: 7,\n\t\ttotal repeat: 9\n\t\tblending : pos: 0-0, order: 
 python3 -c 'import wave; w = wave.open("data/music.wav", "wb"); w.setparams((1, 2, 22050, 0, "NONE", "")); w.writeframes(b"\0\x20" * 220500)'
 (while sleep 0.5; do echo more >> sd/DCIM/100MEDIA/DJI_0001.MOV; done) & CAMERA=$!
 export TG_RUN_ROOT=root TG_RUN_DIR=run TG_DATA_DIR=data FPV_TESTCARD_MS=300 FPV_RAM=/dev/shm FPV_DISPLAY=planes FPV_SDCARD=sd
+mkdir ui
+$CC -shared -fPIC "$M/test/fake_ui.c" -Wl,-soname,libapp_util.so -o ui/libapp_util.so
+$CC -std=gnu11 -O2 -D_GNU_SOURCE -shared -fPIC -I "$M/src" -I "$TG/device/sdk" "$M/src/ui/osd_tap.c" "$M/src/ui/osd_grid.c" -ldl -o ui/osd_tap.so
+$CC -std=gnu11 -O2 "$M/test/fake_glasses.c" ui/libapp_util.so -Wl,-rpath,"$B/ui" -lm -o fake_glasses
+LD_PRELOAD="$B/ui/osd_tap.so" ./fake_glasses $((MINUTES * 60 + 60)) & PILOT=$!
 export LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan
 ./app & APP=$!
 top_rss=0; base_rss=0; top_fds=0; base_fds=0; top_threads=0; base_threads=0; top_log=0
@@ -53,6 +59,7 @@ echo "soak: $MINUTES min, ${kills:-0} kills since the last new game; memory $bas
 [ "$top_fds" -le $((base_fds + 3)) ] || { echo "FAIL soak: open files grow"; exit 1; }
 [ "$top_threads" -le $((base_threads + 1)) ] || { echo "FAIL soak: threads grow"; exit 1; }
 [ "$top_log" -le 330000 ] || { echo "FAIL soak: the log grows"; exit 1; }
+grep -q "horizon: from the drone 1" run/game.log || { echo "FAIL soak: no pitch and roll"; exit 1; }
 ! grep -qiE "error|fail|refus|cannot" run/game.log || { grep -iE "error|fail|refus|cannot" run/game.log | head; exit 1; }
 [ ! -e run/status ] && [ ! -e run/arhome.stopped ] && [ ! -e root/display/overlay ] || { echo "FAIL soak: files left behind"; exit 1; }
 echo "soak: ok"

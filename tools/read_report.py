@@ -30,7 +30,7 @@ def numbers(pattern: str, log: str) -> list[float]:
 
 
 def last(pattern: str, log: str, missing: str = "?") -> str:
-    found = re.findall(pattern, log)
+    found = re.findall(pattern, log, re.MULTILINE)
     return found[-1] if found else missing
 
 
@@ -99,6 +99,15 @@ def run_text(name: str, log: str) -> list[str]:
             f"loops {last(r'loops ([0-9]+)', log)}, effects {last(r'effects ([0-9]+)', log)}",
             f"  memory     {spread([kb / 1024 for kb in numbers(r'machine: memory ([0-9]+) kB', log)], 'MB')}",
         ]
+        parts = re.findall(r"tilt: used 1, .* pitch (\d), roll (\d), heading (\d) in the OSD", log)
+        if parts:  # since 3.5.0
+            there = [w for w, on in zip(("pitch", "roll", "heading"), parts[-1], strict=True) if on == "1"]
+            late = last(r"readings (\d+) ms late", log, "")
+            factors = last(r"the tracker sees (.*)$", log, "")
+            out.append(
+                f"  flight     {', '.join(there) or 'no numbers'} from the flight controller's OSD"
+                + (f", {late} ms late; the tracker sees {factors}" if late else "")
+            )
         heat = numbers(r"battery ([\d.]+) C", log)
         if heat:
             out.append(f"  battery    {heat[0]:.1f} to {heat[-1]:.1f} C")

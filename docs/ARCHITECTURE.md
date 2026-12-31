@@ -1,11 +1,11 @@
 # Architecture
 
-One program, `fpv_invaders`, in C. All sources are in `src/`; each header says what its module does.
+One program, `fpv_invaders`, in C, and a small library in the goggles' user interface (`src/ui/`). All sources are in `src/`; each header says what its module does.
 
 ## Data flow
 
     drone.c ──picture──> camera.c ──sighting──> frame.c ──> game.c (world)
-                           │ track.c              │              │
+                           │ track.c              │ horizon.c    │
                                                   │              ├──> render.c ──> card_write.h ──> overlay card
                                                   │              └──> anchor.c ──> plane.c ──> display plane (the living monster)
                                                   ├──> sound.c (player thread) ──> USB-C sound card
@@ -14,6 +14,8 @@ One program, `fpv_invaders`, in C. All sources are in `src/`; each header says w
                                                           ├── mixer.c <── music.wav
                                                           └── dvr.c <── DJI's videos on the card (names, sizes)
 
+    flight controller ──OSD text──> DJI's UI [ui/osd_tap.c, ui/osd_grid.c] ──tilt_note.h──> tilt.c ──attitude──> frame.c
+
 ## Modules
 
 | Layer | Files | Job | Knows nothing about |
@@ -21,6 +23,8 @@ One program, `fpv_invaders`, in C. All sources are in `src/`; each header says w
 | Capture | `drone.c`, `mdc.c`, `mdc.h`, `bridge.h` | camera pictures from DJI's media service; unchanged from tinkerglass `mods/screencast` | the game |
 | Tracking | `camera.c`, `track.c`, `kern.h` | reduce the picture, estimate its motion, remember views; optionally on its own thread | monsters, drawing |
 | World | `game.c`, `predict.h` | monsters, weapons, rules, look-ahead | devices, pixels |
+| Horizon | `horizon.c` | where the horizon is, from pitch, roll and what the tracker saw | monsters, where the numbers come from |
+| Flight data | `tilt.c`, `tilt_note.h`, `ui/osd_tap.c`, `ui/osd_grid.c` | pitch, roll and heading out of the OSD text, from the UI's process to the game | what they are used for |
 | Link | `frame.c` | applies one sighting to the world and starts the sounds | files, devices |
 | Rendering | `render.c`, `draw_world.c`, `draw_hud.c`, `draw.h`, `gfx.c`, `art.c` | layers, tiles, shapes, pre-drawn pictures; reads the world only | devices |
 | Anchor | `anchor.c` | late correction and the picture for the display plane | how the plane works |
@@ -47,6 +51,23 @@ One program, `fpv_invaders`, in C. All sources are in `src/`; each header says w
 ## Following fast movement
 
 `track_step` follows corners of a reference view. When they are lost, `whole_shift` compares the last two pictures as a whole over a wide range. The corners are tried again from there; if that does not work either, the shift itself is the movement (`rough`: no roll, no zoom). Views made in such pictures are marked `blurred`, are replaced first and are not used for recognition. For 12 pictures after a rough step the tracker looks for a remembered view, because rough steps add up to an error. The log line `follow:` tells how often this happens.
+
+## The horizon and the ground (`horizon.c`, `game_horizon`)
+
+- Angles: camera angle, pitch and roll give a line in the picture (`horizon_of`): `drop` px below the crosshair, `lean`. The lens is taken as a pinhole with a focal length of .3475 card widths (DJI O4, 117.6 degrees from corner to corner).
+- Without readings the drone is taken to hover, and the line only decides where new monsters appear.
+- With readings: they come about 12 times a second and late. The tracker's movement since each reading was made is added to it. How late they are and how much too much the tracker makes of a tilt (it judges by the whole picture, and towards its edges everything moves faster) is learned by comparing the two (`learn`); both are in the log.
+- Height: each monster has a `slope`, how far below the horizon it is as a share of its distance. Turning and tilting on the spot do not change it, coming closer does. `game_horizon` puts the monster back to it after the tracker has moved it. The readings say nothing of climbing, so a share of what the tracker sees (`SEEN_SHARE`) is let through for good. What walks is led back below the horizon and what flies above it.
+- Lost picture: `horizon_update` returns the movement the tracker has missed: up, down and roll from pitch and roll, turns from the heading, if the OSD shows it. `game_carry` applies it.
+- Sideways and forward flight is in none of these numbers. Only the tracker sees it.
+- `test/test_flight.c` flies through a made-up garden and prints how far a monster is from its place: tracker alone, with pitch and roll, with the heading too.
+
+## The part inside the goggles' UI (`ui/`)
+
+- DJI's UI passes every OSD message to `DisplayPortProcess` in `libapp_util.so`. tinkerglass loads the mod's library before that one, so the call comes to `osd_tap.c` first; it notes the numbers and calls DJI's function with the message as it was.
+- Rules there: no waiting (`trylock`, a socket that does not block), no memory asked for, no files, nothing printed. The reader `osd_grid.c` makes no system calls and is fed damaged messages by `test_fuzz.c`.
+- The way to the game is a datagram to an abstract socket. Nobody listens: the next try is a second later.
+- It is loaded whenever the mod is installed. DJI's helper programs inherit it too, so DJI's function is looked up when it is first needed.
 
 ## Threads
 
@@ -114,6 +135,8 @@ A crash (`host_log_crashes`) writes two lines and lets the program end as it wou
 |---|---|
 | world and renderer | `test/test_game.c`, `test/test_gfx.c` |
 | sighting to world | `test/test_frame.c` |
+| horizon, ground and tracker in made-up flights | `test/test_flight.c` |
+| the part inside the UI, and its way to the game | `test/test_tap.c`, `test/fake_ui.c`, `test/fake_glasses.c` |
 | overlay file | `test/test_overlay.c` |
 | tracking, fast loops, settings, prediction, capture | the other `test/test_*.c` |
 | the whole program with a fake camera, also under the thread sanitizer | `test/run.sh` |

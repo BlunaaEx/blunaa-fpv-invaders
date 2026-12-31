@@ -126,6 +126,7 @@ static void shift_layer(surface f, int dx, int dy) {
 /* The front layer: pick-ups, fireballs, monsters and the target lock, moved by the late correction;
  * then the arrows, which stay at the edge. */
 static void draw_moving(surface f, const game *g, uint64_t now) {
+    if (g->show_level) draw_level(f, g);
     draw_things(f, g, now);
     for (int i = 0; i < G_MONSTERS; i++) {
         const g_monster *a = &g->a[i];

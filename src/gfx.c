@@ -276,6 +276,71 @@ void gfx_sprite_coarse(surface s, surface src, float x0, float y0, float w, floa
     }
 }
 
+/* cuts from..to down to where low <= at + n * by < high */
+static void range_in(float at, float by, float low, float high, int *from, int *to) {
+    if (fabsf(by) < 1e-6f) {
+        if (at < low || at >= high) *to = *from;
+        return;
+    }
+    const float a = (low - at) / by, b = (high - at) / by;
+    const float first = fmaxf(fminf(a, b), -1e6f), last = fminf(fmaxf(a, b), 1e6f);
+    if ((int)ceilf(first) > *from) *from = (int)ceilf(first);
+    if ((int)floorf(last) + 1 < *to) *to = (int)floorf(last) + 1;
+}
+
+void gfx_sprite_turned(surface s, surface src, float cx, float cy, float w, float h, float lean,
+                       unsigned flash, bool coarse) {
+    if (w < 1 || h < 1 || !src.px) return;
+    const float sinus = sinf(lean), cosine = cosf(lean);
+    const float rx = (fabsf(w * cosine) + fabsf(h * sinus)) / 2,
+                ry = (fabsf(w * sinus) + fabsf(h * cosine)) / 2;
+    const box b = clip(s, cx - rx, cy - ry, cx + rx, cy + ry);
+    /* source px per card px; a step to the right goes along (cos, sin) in the picture, one down along (-sin, cos) */
+    const float su = (float)src.w / w, sv = (float)src.h / h;
+    for (int y = b.y0; y < b.y1; y++) {
+        const float dx = (float)b.x0 + .5f - cx, dy = (float)y + .5f - cy;
+        const float u0 = (dx * cosine - dy * sinus) * su + (float)src.w / 2 - (coarse ? 0 : .5f);
+        const float v0 = (dx * sinus + dy * cosine) * sv + (float)src.h / 2 - (coarse ? 0 : .5f);
+        const float du = cosine * su, dv = sinus * sv;
+        int from = 0, to = b.x1 - b.x0;
+        range_in(u0, du, coarse ? 0 : -1, (float)src.w, &from, &to);
+        range_in(v0, dv, coarse ? 0 : -1, (float)src.h, &from, &to);
+        for (int n = from; n < to; n++) {
+            const float u = u0 + (float)n * du, v = v0 + (float)n * dv;
+            const int iu = (int)floorf(u), iv = (int)floorf(v);
+            uint32_t c;
+            if (coarse)
+                c = iu >= 0 && iv >= 0 && iu < src.w && iv < src.h ? *AT(src, iu, iv) : 0;
+            else {
+                const bool l = iu >= 0 && iu < src.w, r = iu >= -1 && iu + 1 < src.w;
+                const bool t = iv >= 0 && iv < src.h, d = iv >= -1 && iv + 1 < src.h;
+                const uint32_t q0 = l && t ? *AT(src, iu, iv) : 0, q1 = r && t ? *AT(src, iu + 1, iv) : 0;
+                const uint32_t q2 = l && d ? *AT(src, iu, iv + 1) : 0,
+                               q3 = r && d ? *AT(src, iu + 1, iv + 1) : 0;
+                if (!((q0 | q1 | q2 | q3) >> 24)) continue;
+                c = between(q0, q1, q2, q3, (uint32_t)((u - (float)iu) * 256) & 255,
+                            (uint32_t)((v - (float)iv) * 256) & 255);
+            }
+            if (c >> 24) put(AT(s, b.x0 + n, y), whitened(c, flash));
+        }
+    }
+}
+
+void gfx_shadow(surface s, float cx, float cy, float rx, float ry, float lean, unsigned strength) {
+    if (rx < 1 || ry < 1) return;
+    const float sinus = sinf(lean), cosine = cosf(lean);
+    const float ex = hypotf(rx * cosine, ry * sinus), ey = hypotf(rx * sinus, ry * cosine);
+    const box b = clip(s, cx - ex, cy - ey, cx + ex, cy + ey);
+    EACH(b) {
+        const float dx = (float)x + .5f - cx, dy = (float)y + .5f - cy;
+        const float along = (dx * cosine - dy * sinus) / rx, down = (dx * sinus + dy * cosine) / ry;
+        const float r = along * along + down * down;
+        if (r >= 1) continue;
+        const float soft = r < .4f ? 1 : (1 - r) / .6f; /* full in the middle, fading towards the edge */
+        gfx_blend(AT(s, x, y), 0xFF000000u, (unsigned)((float)strength * soft));
+    }
+}
+
 /* strokes on a 4 x 6 grid: two digits are one point, '|' lifts the pen */
 static const char *const GLYPH[37] = {
     "10 30 41 45 36 16 05 01 10|14 32",

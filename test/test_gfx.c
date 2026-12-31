@@ -43,8 +43,54 @@ static void test_coarse(void) {
     assert(painted(S) == 0);
 }
 
+/* Turned: upright it is the plain copy, by a quarter turn its lower end is on the right. */
+static void test_turned(void) {
+    static uint32_t block[8 * 8], plain_px[N * N];
+    for (int y = 5; y < 8; y++) /* below the middle, half seen through */
+        for (int x = 3; x < 5; x++) block[y * 8 + x] = 0x80FF0000u;
+    const surface src = { block, 8, 8, NULL }, plain = { plain_px, N, N, NULL };
+    for (int coarse = 0; coarse < 2; coarse++) {
+        clear();
+        memset(plain_px, 0, sizeof plain_px);
+        gfx_sprite_turned(S, src, 30, 26, 40, 40, 0, 0, coarse);
+        (coarse ? gfx_sprite_coarse : gfx_sprite)(plain, src, 10, 6, 40, 40, 0);
+        long off = 0;
+        for (int i = 0; i < N * N; i++) off += labs((long)(S.px[i] >> 24) - (long)(plain_px[i] >> 24));
+        assert(painted(S) > 100 && off < 64 * 40); /* the edge of the block by less than a pixel */
+    }
+    clear();
+    gfx_sprite_turned(S, src, 32, 32, 48, 48, 1.5707963f, 0, false); /* the drone's right side is down */
+    assert(at(48, 32) == 0x80FF0000u && !at(32, 48) && !at(16, 32) && !at(32, 16));
+    clear();
+    gfx_sprite_turned(S, src, 32, 32, 48, 48, -1.5707963f, 255, true); /* flash: white, alpha kept */
+    assert(at(16, 32) == 0x80FFFFFFu && !at(48, 32));
+    /* a shadow: darkest in the middle, wider than high, turned with the ground */
+    clear();
+    gfx_shadow(S, 32, 32, 24, 7, 0, 150);
+    assert(at(32, 32) == 150u << 24 && at(52, 32) >> 24 > 0 && at(52, 32) >> 24 < 150 && !at(32, 42));
+    clear();
+    gfx_shadow(S, 32, 32, 24, 7, 1.5707963f, 150);
+    assert(at(32, 52) >> 24 > 0 && !at(42, 32));
+    /* hanging over the edges, far outside, too small */
+    clear();
+    for (int i = 0; i < 120; i++) {
+        const float lean = (float)i * .33f;
+        gfx_sprite_turned(S, src, -200 + (float)i * 4, 250 - (float)i * 3, 300, 200, lean, 0, i & 1);
+        gfx_shadow(S, -90 + (float)i * 2, 160 - (float)i * 2, 100, 40, lean, 255);
+    }
+    guards();
+    assert(painted(S) > 0);
+    clear();
+    gfx_sprite_turned(S, src, 32, 32, .5f, 40, 1, 0, false);
+    gfx_sprite_turned(S, (surface){ 0 }, 32, 32, 40, 40, 1, 0, false);
+    gfx_shadow(S, 32, 32, .5f, 40, 1, 255);
+    gfx_shadow(S, 900, 900, 40, 40, 1, 255);
+    assert(painted(S) == 0);
+}
+
 int main(void) {
     test_coarse();
+    test_turned();
     uint32_t d = 0;
     gfx_blend(&d, 0x80FF0000u, 255);
     assert(d == 0x80FF0000u); /* onto nothing: unchanged */
