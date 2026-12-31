@@ -69,7 +69,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           python3 ../mod/tools/patch_report.py host/core/src/report.ts
-          ./tg dev build --core-only
-          ./tg web --build --bundle="$(ls out/tinkerglass-*.zip)" --base="/${GITHUB_REPOSITORY#*/}"
+          node bin/tg.js dev build --core-only
+          node bin/tg.js web --build --bundle="$(ls out/tinkerglass-*.zip)" --base="/${GITHUB_REPOSITORY#*/}"
   archive:
     uses: tinkerglass-org/tinkerglass/.github/workflows/mod-build.yaml@main
