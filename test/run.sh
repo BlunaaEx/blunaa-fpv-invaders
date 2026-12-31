@@ -79,7 +79,6 @@ check camera $(objs camera track core) -lm -lpthread
 
 echo "== the display's picture"
 check panel obj/panel.o
-rm -f mem planes regcfg iomem
 
 echo "== where the pictures come from"
 check source -lpthread
@@ -497,7 +496,6 @@ if command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/
     arm frame $(srcs $FRAME track)
     arm trigger $(srcs trigger)
     arm panel $(srcs panel) # with the instructions for the processor's cache
-    rm -f mem planes regcfg iomem
     $A -D_GNU_SOURCE "$M/test/test_fuzz.c" $(srcs report settings best trigger core panel $WORLD tilt mixer record dvr $RENDER ui/osd_grid) -lm -lpthread -o a_fuzz
     qemu-aarch64 ./a_fuzz 300
 else

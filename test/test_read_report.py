@@ -79,7 +79,8 @@ assert "trigger    by a switch, in the OSD, pulled 7 times" in read(report(1, {f
 
 # what deserves a look
 bad = good.replace(" 0 dropped, 0 faults", " 3 dropped, 2 errors").replace("gaps 0, faults 0", "gaps 7, errors 1")
-bad = bad.replace("spawn:", "") + "core: real time given up; x\nbattery 47.5 C\nscreen: 60.0 pictures a second, the goggles' UI at place 1\n"
+bad = bad.replace("spawn:", "") + "core: real time given up; x\n"
+bad += "battery 47.5 C\nscreen: 60.0 pictures a second, the goggles' UI at place 1\n"
 seen = read(report(2, {f"{GAME}.log": bad}, last_crash="2026-12-31 ui", ram=False, armed=False)).stdout
 for line in (
     "pictures dropped by the plane: 3",

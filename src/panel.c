@@ -125,7 +125,8 @@ static struct {
 static int next_map;
 static bool told; /* of a picture that is not in the memory */
 
-/* the whole file as a text; false: not to be read, or too long */
+/* the file as a text; what is beyond TEXT is left out: what is wanted stands at the beginning. false: not to
+ * be read, or empty */
 static bool read_text(const char *path, char *out) {
     const int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return false;
@@ -134,7 +135,7 @@ static bool read_text(const char *path, char *out) {
     while (n < TEXT - 1 && (got = read(fd, out + n, TEXT - 1 - n)) > 0) n += (size_t)got;
     close(fd);
     out[n] = 0;
-    return got == 0 && n > 0;
+    return got >= 0 && n > 0;
 }
 
 bool panel_open(char *why, size_t n) {

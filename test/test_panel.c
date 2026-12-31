@@ -103,6 +103,8 @@ static void test_read(void) {
     static uint8_t y[1440 * 1080], uv[1440 * 540];
     panel_video v;
     dframe_t f;
+    static const char *const FILES[] = { "iomem", "mem", "regcfg", "planes" };
+    for (int i = 0; i < 4; i++) remove(FILES[i]); /* other tests use some of these names too */
     /* missing files are said, and nothing is read */
     assert(!panel_look(&v));
     setenv("FPV_IOMEM", "iomem", 1);
@@ -157,9 +159,15 @@ static void test_read(void) {
     regcfg_text(text, sizeof text, &o4);
     put_text("regcfg", text);
     assert(!panel_look(&v));
-    /* the layer goes off: seen within a tenth of a second */
+    /* a text longer than what is read: the display controller asked for comes first in it */
     o4 = O4;
     regcfg_text(text, sizeof text, &o4);
+    static char longer[200000];
+    memset(longer, '.', sizeof longer - 1);
+    memcpy(longer, text, strlen(text));
+    put_text("regcfg", longer);
+    assert(panel_look(&v) && v.y == O4.y);
+    /* the layer goes off: seen within a tenth of a second */
     put_text("regcfg", text);
     assert(panel_look(&v));
     o4.off = true;
@@ -171,6 +179,7 @@ static void test_read(void) {
     panel_close();
     assert(!panel_look(&v));
     close(mem);
+    for (int i = 0; i < 4; i++) remove(FILES[i]);
 }
 
 int main(void) {

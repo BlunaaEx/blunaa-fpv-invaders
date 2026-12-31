@@ -93,9 +93,7 @@ def errors(rows: list[Row], screen: float) -> dict[str, tuple[float, float]]:
         for r in piece:
             x, y = x + r.x, y + r.y
             where.append((x, y))
-        speed = [
-            (r.x / max(1, r.ms - a.ms), r.y / max(1, r.ms - a.ms)) for a, r in zip(piece, piece[1:], strict=False)
-        ]
+        speed = [(r.x / max(1, r.ms - a.ms), r.y / max(1, r.ms - a.ms)) for a, r in zip(piece, piece[1:], strict=False)]
         for i in range(5, len(piece)):
             lead = piece[i].late + piece[i].age + screen
             k = bisect.bisect_left(times, times[i] + lead)
