@@ -73,6 +73,15 @@ jobs:
         with:
           name: bundle
           path: platform/out/tinkerglass-*.zip
+      - name: A place in the program can be looked up, and its functions keep the chain of callers
+        run: |
+          symbols=platform/out/fpv_invaders.symbols
+          llvm=$(dirname "$(find "${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}/" -name llvm-symbolizer | head -n 1)")
+          at=$("$llvm/llvm-nm" "$symbols" | awk '$3 == "main" { print "0x" $1 }')
+          "$llvm/llvm-symbolizer" --obj="$symbols" "$at" | tee place
+          grep -q 'src/main.c:[1-9]' place
+          chains=$("$llvm/llvm-objdump" -d "$symbols" | grep -cE 'mov\s+x29, sp|add\s+x29, sp')
+          echo "$chains functions with a frame pointer" && [ "$chains" -gt 100 ]
       # the program of the published page with its symbols, to look up a crash (docs/ARCHITECTURE.md)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
