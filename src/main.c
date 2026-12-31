@@ -169,7 +169,7 @@ static bool one_picture(program *p, const sighting *v) {
         play(p, v, now, w, h);
     p->last_at = v->at;
 
-    if (now - p->t.beat >= REPORT_US) {
+    if (now - p->t.beat >= (now - p->t.first < REPORT_CLOSE_US ? REPORT_US : REPORT_LATER_US)) {
         report_block(&p->t, now, &p->g, v, p->latency_us, &p->set);
         char detail[80];
         snprintf(detail, sizeof detail, "Kills %u, score %u", p->g.kills, p->g.score);
@@ -251,8 +251,7 @@ static bool open_log(const char *run) {
         log_name(log, sizeof log, run, i - 1);
         rename(log, older);
     }
-    if (!freopen(log, "w", stderr)) return false;
-    setvbuf(stderr, NULL, _IOLBF, 0);
+    if (!log_to(log)) return false;
     char when[40] = "";
     const time_t t = time(NULL);
     struct tm utc;

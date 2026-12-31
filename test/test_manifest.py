@@ -55,6 +55,8 @@ for shown in (mod["name"], menu["label"]):
     assert shown.endswith(" v" + version), f"{shown!r} does not show version {version}"
 assert version in readme, "README names another version"
 assert f"## {version} " in text("CHANGELOG.md"), "no entry for this version in CHANGELOG.md"
+notes = text("docs/RELEASE_NOTES.md")
+assert notes.startswith(f"**Blunaa - FPV Invaders {version}"), "release notes are of another version"
 # mod and documents carry the same version
 papers = [
     tuple(map(int, x[1].split(".")))
@@ -87,4 +89,5 @@ PIN = r"tinkerglass/\.github/workflows/mod-[a-z]+\.ya?ml@([0-9a-f]{40})"
 assert 'tags: ["v*"]' in release, "release must be tag-only"
 assert "branches" not in release and "pull_request" not in release, "release must be tag-only"
 assert re.findall(PIN, release) and re.findall(PIN, release) == re.findall(PIN, text(".github/workflows/modpack.yml"))
+assert "docs/RELEASE_NOTES.md" in release and "THIRD_PARTY.md" in release, "notes or licences missing in the release"
 print("manifest: consistent")

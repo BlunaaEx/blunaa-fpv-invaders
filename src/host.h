@@ -5,12 +5,17 @@
  */
 #ifndef FPV_INVADERS_HOST_H
 #define FPV_INVADERS_HOST_H
+#include <stdbool.h>
 
 /* SIGTERM and SIGINT make stopping() true. */
 void host_catch_signals(void);
 
 /* The environment variable, or fallback when it is unset or empty. */
 const char *env_or(const char *name, const char *fallback);
+
+/* vlog writes to this file from now on, a new one. It never grows much beyond 256 KB: then its middle is
+ * taken out. false: it cannot be opened. */
+bool log_to(const char *path);
 
 /* Writes the status file the menu and Home show, if it differs from what was last written.
  * tone: "green", "amber" or "red". */

@@ -1,6 +1,6 @@
 name: Mod release
 # Runs only when a tag v<version of mod.json> is pushed. Publishes a GitHub release with the
-# attested archive and announces it to the public mod proxy (api.tinkerglass.org).
+# attested archive, the text of docs/RELEASE_NOTES.md and the licence texts.
 on:
   push:
     tags: ["v*"]
@@ -13,3 +13,26 @@ jobs:
       id-token: write
       attestations: write
     uses: tinkerglass-org/tinkerglass/.github/workflows/mod-release.yml@965db8e0f1bdfcf77db052e134f747b8fa7cbd3c
+    with:
+      # Not announced to the public mod catalogue (api.tinkerglass.org). To list the mod there: give the
+      # repository the topic tinkerglass-mod, without which the catalogue refuses it, and remove this line.
+      mod-proxy: ""
+  notes:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # the archive itself has no room for them, and Freedoom's and Xonotic's licences ask for them
+      - name: Licence texts
+        run: zip -r licences.zip LICENSE NOTICE THIRD_PARTY.md LICENSES
+      - name: Notes
+        run: |
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "Blunaa - FPV Invaders ${GITHUB_REF_NAME#v} (alpha)" --notes-file docs/RELEASE_NOTES.md
+          gh release upload "$GITHUB_REF_NAME" licences.zip --repo "$GITHUB_REPOSITORY"

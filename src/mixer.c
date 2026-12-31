@@ -5,15 +5,22 @@
 
 /* ---- effects ----------------------------------------------------------------------------------- */
 
-void effects_start(mix_effects *e, int which) {
-    int slot = 0;
+/* The voice for one more `which`: a free one. With all in use a fast gun, which fires again long
+ * before its sound has ended, takes its own oldest voice, so that it does not cut off the others. */
+static int voice_for(const mix_effects *e, int which) {
+    int oldest = 0, own = -1, owned = 0;
     for (int i = 0; i < MIX_VOICES; i++) {
-        if (!e->v[i].used) {
-            slot = i;
-            break;
-        }
-        if (e->v[i].age < e->v[slot].age) slot = i;
+        if (!e->v[i].used) return i;
+        if (e->v[i].age < e->v[oldest].age) oldest = i;
+        if (e->v[i].sound != which) continue;
+        owned++;
+        if (own < 0 || e->v[i].age < e->v[own].age) own = i;
     }
+    return owned >= 2 ? own : oldest;
+}
+
+void effects_start(mix_effects *e, int which) {
+    const int slot = voice_for(e, which);
     if (e->v[slot].used) e->stolen++;
     e->v[slot].sound = which;
     e->v[slot].pos = 0;

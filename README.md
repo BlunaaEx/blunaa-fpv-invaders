@@ -1,27 +1,48 @@
-# Blunaa - FPV Invaders 3.2.2 (alpha)
+# Blunaa - FPV Invaders 3.3.0 (alpha)
 
 AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod: monsters appear in the drone's live picture and stay where they are while you fly.
 
-**State:** 3.2.1 ran on goggles, but the goggles' whole display could vanish while the game ran (see `CHANGELOG.md`); **3.2.2 corrects that and is not tested on goggles yet.** What changed: `CHANGELOG.md`. Mod and documents carry the same version.
+**State:** 3.2.1 ran on goggles, but the goggles' whole display could vanish while the game ran. That is corrected since 3.2.2, **but neither 3.2.2 nor 3.3.0 has been tested on goggles yet.** What changed: `CHANGELOG.md`. Mod and documents carry the same version.
+
+**Before you start**
+- DJI Goggles 3 with firmware **01.00.1600**. Leave the goggles on it: tinkerglass 0.4.0 does not support 01.00.1700.
+- tinkerglass and this mod are experimental, not made or supported by DJI, and may void your warranty. The goggles have no known way to be reflashed ([tinkerglass: safety](https://github.com/tinkerglass-org/tinkerglass/blob/main/docs/safety.md)). Use at your own risk.
+- The game covers part of the picture and draws your eyes away from flying. First try it on the table without propellers. In flight: only where nobody can be hurt, with a spotter, and as your local rules allow. If DJI's readouts are missing, land and switch the game off.
+- The mod sends nothing to the drone.
 
 | You want to | Look at |
 |---|---|
-| play | [Install](#install-try-only-gone-after-a-restart) and [Play](#play) below |
+| play | [Install](#install) and [Play](#play) below |
 | understand the code | `docs/ARCHITECTURE.md` |
 | change something | `CONTRIBUTING.md` |
 | know the state and risks (German) | newest `docs/STATUS_*` |
+| know what a release contains | [Releases](https://github.com/BlunaaEx/blunaa-fpv-invaders/releases), `docs/RELEASE_NOTES.md` |
 
 The workflow builds tinkerglass 0.4.0 with this mod and publishes its web app with GitHub Pages
 (Settings → Pages → Source: GitHub Actions). Source of the published app: tinkerglass tag `v0.4.0` plus this repository.
 
-## Install (try only, gone after a restart)
-1. Open the published app in Chrome or Edge, goggles on USB, **Connect**.
-2. More → Developer mode on. Mods → Add or remove mods, tick **Blunaa - FPV Invaders**.
-3. **Just try it (until restart)**. Do not press Install.
+## Install
+### Try it (gone after a restart): always first
+1. Open **https://blunaaex.github.io/blunaa-fpv-invaders/app/** in Chrome or Edge, goggles on USB, **Connect**.
+2. More → Developer mode on. Mods → Add or remove mods, tick **Blunaa - FPV Invaders**. The version is in the name.
+3. **Just try it (until restart)**. In the goggles: menu → **Blunaa - FPV Invaders**; the same entry switches it off.
+
+### Keep it on the goggles
+Only after a version has run well as a try: the readouts and the menu are there after every start, and a game of ten minutes goes through without trouble.
+
+1. The same page, the same ticks. The list you tick **replaces** the mods that are installed, so tick the others you want to keep too.
+2. **Install** instead of "Just try it". The files go to tinkerglass's own directory; no file of DJI is changed.
+3. "Start at power-on" stays as it was. It starts tinkerglass with its menu, never the game: that only starts from the menu.
+
+Good to know:
+- The official tinkerglass web app does not know this mod. **An update there removes it**; settings, music and best scores stay. Update from the page above instead.
+- Goggles do not start as they should: tap BACK repeatedly from power-on for about 25 s, and DJI's own menu comes up. After two failed starts tinkerglass stops starting by itself.
+- To remove it: web app → Overview → Uninstall, or install again without the tick. Uninstall tinkerglass before any firmware update of the goggles.
+- tinkerglass is about to drop "Just try it" (its changelog, "Unreleased"): from the next version on every install stays on the goggles, with start at power-on off after the first one.
 
 ## Play
 - Small test card for 3 seconds, then the game. No markers, no remote control.
-- One monster at a time, 18 kinds from easy to hard; a pause of 3–6 s before the next. Their place is kept by following distinctive corners in the picture, so they **can drift**; dark or plain surroundings lose it.
+- One monster at a time, 18 kinds from easy to hard, each with sounds of its own (seen, hurt, attacking, killed); a pause of 3–6 s before the next. Their place is kept by following distinctive corners in the picture, so they **can drift**; dark or plain surroundings lose it.
 - Shooting is automatic while the crosshair rests on a monster; a magazine is reloaded by itself.
 - **Every kill brings the next of 13 weapons** (nine from fr0gOS Live AR, four from Freedoom), so that all can be tried. The new weapon gets at least one magazine. The saws only cut what is close.
 - Monsters fight back: bullets (8) miss if you fly or turn away while the gun is raised, fireballs fly to where you looked (20; turn away or shoot them in the second half of their flight), biters come closer (15). A kill gives 10 health. At 0: game over, after 4 s a new game.
@@ -55,11 +76,14 @@ DJI's recorder films what the goggles show, but without sound. While it records,
 - If the plane is not to be had, the game does without it and says so in its log (`plane:` lines).
 - After a crash the next start of the game starts the service again; a restart of the goggles does too.
 
-## Public release (not done yet)
-1. Repository → About → add the topic `tinkerglass-mod`.
-2. Push a tag `v<version of mod.json>` (GitHub Desktop: History → Create Tag, then Push). Do not create the release by hand: `release.yml` creates it.
-3. Built with tinkerglass SDK 1.9.0 (main), so it installs with `dev.tinkerglass.org` or a later tinkerglass release, not with 0.4.0.
-4. Listed as trusted only after a review in [tinkerglass-mods](https://github.com/tinkerglass-org/tinkerglass-mods).
+## Releases
+A release is made by pushing a tag `v<version of mod.json>`; do not create one by hand. `release.yml` then
+
+1. has tinkerglass's own workflow build the archive `tinkerglass-mod.zip`, sign where it was built (GitHub attestation) and create the release,
+2. adds the text of `docs/RELEASE_NOTES.md` and the licence texts (`licences.zip`).
+
+- The archive is built with tinkerglass SDK 1.9.0. It is for `dev.tinkerglass.org` and tinkerglass versions **after** 0.4.0, which install mods from their repositories. With 0.4.0 use the page under [Install](#install).
+- The mod is **not in tinkerglass's public catalogue yet.** For that: Repository → About → topic `tinkerglass-mod`, and take the line `mod-proxy: ""` out of `release.yml`. It is shown there as untrusted until it has been reviewed in [tinkerglass-mods](https://github.com/tinkerglass-org/tinkerglass-mods).
 
 ## Tests
     TG=<tinkerglass 0.4.0 checkout> ./test/run.sh
@@ -70,10 +94,14 @@ After a change that must not alter what is drawn or how the game plays:
 
     TG=<tinkerglass checkout> tools/compare_golden.sh <earlier commit>
 
+Whether memory, open files or the log grow in a long game (not part of the tests above, it takes as long as you say):
+
+    TG=<tinkerglass checkout> test/soak.sh <minutes>
+
 ## Credits and licences
 - © 2026 Blunaa ([BlunaaEx](https://github.com/BlunaaEx)). AGPL-3.0-or-later (`LICENSE`) with an attribution term under section 7(b) (`NOTICE`): keep the name Blunaa and the GitHub user.
 - Contributions: `CONTRIBUTING.md`.
 - `src/drone.c`, `src/mdc.c`, `src/mdc.h`: unchanged from tinkerglass `mods/screencast`, AGPL-3.0-or-later
 - `test/test_drone.c`: adapted from tinkerglass `mods/screencast/test/drone_test.c`, AGPL-3.0-or-later
-- Pictures and sounds (`src/pack_data.c`): Freedoom (BSD-3-Clause) and weapon pictures of fr0gzero-Goggle (repository MIT) with art from Freedoom, Xonotic (GPL-2.0-or-later) and CC0 sources: `THIRD_PARTY.md`.
+- Pictures and 72 sounds (`src/pack_data.c`): Freedoom (BSD-3-Clause) and weapon pictures of fr0gzero-Goggle (repository MIT) with art from Freedoom, Xonotic (GPL-2.0-or-later) and CC0 sources: `THIRD_PARTY.md`.
 - Idea: fr0gOS Live AR by FR0GZERO. Not affiliated with fr0gzero, tinkerglass or DJI.

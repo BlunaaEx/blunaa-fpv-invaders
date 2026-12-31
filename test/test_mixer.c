@@ -122,9 +122,22 @@ static void test_effects(void) {
     for (int i = 0; i < 200; i++) effects_add(&e, sum, N, 48000, 1);
     assert(!effects_heard(&e));
     /* more sounds than voices: the oldest makes way */
-    for (int i = 0; i < MIX_VOICES + 2; i++) effects_start(&e, i < 2 ? PK_S_ITEM : PK_S_BOOM);
+    for (int i = 0; i < MIX_VOICES + 2; i++) effects_start(&e, i);
     assert(e.stolen == 2 && e.played == 2 + MIX_VOICES + 2);
-    for (int i = 0; i < MIX_VOICES; i++) assert(e.v[i].sound == PK_S_BOOM);
+    for (int i = 0; i < MIX_VOICES; i++) assert(e.v[i].sound >= 2);
+    /* but a fast gun only cuts off itself, never the older cry of a monster */
+    effects_stop(&e);
+    effects_start(&e, PK_S_SEE_BARON);
+    for (int i = 0; i < 5 * MIX_VOICES; i++) effects_start(&e, PK_S_LIGHTNING);
+    int cries = 0;
+    for (int i = 0; i < MIX_VOICES; i++) cries += e.v[i].used && e.v[i].sound == PK_S_SEE_BARON;
+    assert(cries == 1);
+    effects_start(&e, PK_S_DIE_BARON); /* and makes room for the next one */
+    for (int i = 0; i < 5 * MIX_VOICES; i++) effects_start(&e, PK_S_LIGHTNING);
+    for (int i = 0; i < MIX_VOICES; i++) cries += e.v[i].used && e.v[i].sound == PK_S_DIE_BARON;
+    assert(cries == 2);
+    effects_stop(&e);
+    for (int i = 0; i < MIX_VOICES; i++) effects_start(&e, PK_S_BOOM);
     /* loud ones together stay within the limit */
     memset(sum, 0, sizeof sum);
     effects_add(&e, sum, N, 48000, 80);
@@ -132,9 +145,24 @@ static void test_effects(void) {
     int top = 0;
     for (int i = 0; i < 2 * N; i++) top = abs(out[i]) > top ? abs(out[i]) : top;
     assert(top == 14000);
-    /* every clip is inside the samples and short */
-    for (int i = 0; i < PK_SOUNDS; i++)
-        assert(PK_CLIPS[i].rate >= 8000 && PK_CLIPS[i].len > 0 && PK_CLIPS[i].len <= PK_CLIPS[i].rate * 2);
+    /* every clip is short and can be heard, does not begin or break off with a bang, and none is so
+     * much louder than the others that it hurts in headphones */
+    for (int i = 0; i < PK_SOUNDS; i++) {
+        const pk_clip *c = &PK_CLIPS[i];
+        assert(c->rate >= 8000 && c->len > 0 && c->len <= c->rate * 2);
+        const uint32_t part = c->rate / 20;
+        double loudest = 0;
+        for (uint32_t at = 0; at < c->len; at += part) {
+            double power = 0;
+            for (uint32_t k = at; k < at + part && k < c->len; k++)
+                power += (PK_PCM[c->at + k] - 128.0) * (PK_PCM[c->at + k] - 128.0);
+            if (sqrt(power / part) > loudest) loudest = sqrt(power / part);
+        }
+        assert(loudest >= 24 && loudest < 105);
+        /* cut to the longest length allowed: faded out */
+        if (c->len == (uint32_t)(c->rate * 1.6))
+            for (uint32_t k = c->len - 3; k < c->len; k++) assert(abs(PK_PCM[c->at + k] - 128) <= 2);
+    }
 }
 
 int main(void) {

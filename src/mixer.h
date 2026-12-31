@@ -12,7 +12,8 @@
 #include <stdio.h>
 #include "pack.h"
 
-#define MIX_VOICES 8 /* effects at once; one more takes the oldest one's place */
+#define MIX_VOICES \
+    8 /* effects at once; one more takes the place of an older one of its own or of the oldest */
 
 /* The effects being heard. Start with all zero. */
 typedef struct {
