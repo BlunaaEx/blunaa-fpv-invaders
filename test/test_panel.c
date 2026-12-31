@@ -149,6 +149,21 @@ static void test_read(void) {
         assert(panel_copy(&v, 1, &f) && f.w == 1440 && f.data[5 * 1440 + 9] == luma(9, 5, n));
         free(f.data);
     }
+    /* signs and copies in any order, from more places than are kept: none is taken away while it is read */
+    unsigned dice = 7;
+    for (int n = 0; n < 400; n++) {
+        dice = dice * 1103515245u + 12345u;
+        const unsigned which = dice >> 16;
+        v = (panel_video){ .w = 1440, .h = 1080, .stride = 1536, .uv_stride = 1536 };
+        v.y = 0x30d4f000 + (unsigned long long)(which % 10) * 0x300000;
+        v.uv = v.y + 1536 * 1080;
+        if (which & 64)
+            assert(panel_sign_of(&v, 2, &b));
+        else {
+            assert(panel_copy(&v, 8, &f) && f.w == 180 && f.h == 134);
+            free(f.data);
+        }
+    }
     /* a picture outside the memory is not touched, and that is said once */
     logged = 0;
     o4.y = 0xf9000000;

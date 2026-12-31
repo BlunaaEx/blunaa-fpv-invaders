@@ -11,7 +11,7 @@
 #include "host.h"
 
 #define TEXT     65536 /* longest text of /proc that is read */
-#define MAPS     8     /* the pictures come from a few places in turn: each is mapped once */
+#define MAPS     24    /* the pictures come from a few places in turn: each is mapped once, in two pieces */
 #define SIZE     4096  /* largest width and height */
 #define STRIDE   8192
 #define UNIT     16u     /* the registers count addresses in this */
@@ -121,8 +121,9 @@ static struct {
     uint64_t from;
     size_t size;
     uint8_t *at;
+    unsigned used; /* when last, by `uses` */
 } map[MAPS];
-static int next_map;
+static unsigned uses;
 static bool told; /* of a picture that is not in the memory */
 
 /* the file as a text; what is beyond TEXT is left out: what is wanted stands at the beginning. false: not to
@@ -168,17 +169,24 @@ void panel_close(void) {
     mem = -1;
 }
 
-/* the memory from `from` on, of which `bytes` are read */
+/* The memory from `from` on, of which `bytes` are read. It stays mapped at least until MAPS - 1 other places
+ * have been asked for: the one that was used longest ago makes way. */
 static const uint8_t *mapped(uint64_t from, uint64_t bytes) {
     const uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE), in = from % page;
     const size_t size = (size_t)((in + bytes + page - 1) / page * page);
-    for (int i = 0; i < MAPS; i++)
-        if (map[i].at && map[i].from == from - in && map[i].size == size) return map[i].at + in;
+    int i = 0;
+    uses++;
+    for (int k = 0; k < MAPS; k++) {
+        if (map[k].at && map[k].from == from - in && map[k].size == size) {
+            map[k].used = uses;
+            return map[k].at + in;
+        }
+        if (!map[k].at || (map[i].at && uses - map[k].used > uses - map[i].used)) i = k;
+    }
     void *at = mmap(NULL, size, PROT_READ, MAP_SHARED, mem, (off_t)(from - in));
     if (at == MAP_FAILED) return NULL;
-    const int i = next_map;
-    next_map = (i + 1) % MAPS;
     unmap(i);
+    map[i].used = uses;
     map[i].from = from - in;
     map[i].size = size;
     map[i].at = at;
