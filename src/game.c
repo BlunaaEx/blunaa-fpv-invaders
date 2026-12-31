@@ -117,6 +117,25 @@ static void next_weapon(game *g, uint64_t now) {
     event(g, G_ARMS[g->weapon].melee ? PK_S_SAW_UP : PK_S_WEAPON_UP);
 }
 
+/* The player takes the next weapon himself: what is in the magazine goes back, and the new one's is
+ * filled only as far as there is ammunition. With none at all reload() goes on to the one after it. */
+static void swap_weapon(game *g, uint64_t now) {
+    const g_weapon *old = &G_ARMS[g->weapon];
+    if (old->mag) g->pool[old->pool] += g->ammo * old->cost;
+    g->weapon = (g->weapon + 1) % G_WEAPONS;
+    const g_weapon *arm = &G_ARMS[g->weapon];
+    g->reload_at = 0;
+    g->ammo = 0;
+    if (arm->mag) {
+        const int there = g->pool[arm->pool] / arm->cost;
+        g->ammo = there < arm->mag ? there : arm->mag;
+        g->pool[arm->pool] -= g->ammo * arm->cost;
+    }
+    g->unlocked_at = now;
+    g->target = -1;
+    event(g, arm->melee ? PK_S_SAW_UP : PK_S_WEAPON_UP);
+}
+
 /* a new game: full health and ammunition, the first weapon, the first monster */
 static void new_round(game *g) {
     for (int i = 0; i < G_MONSTERS; i++) g->a[i].used = false;
@@ -740,7 +759,7 @@ static void balls_step(game *g, uint64_t now, int card_w, int card_h) {
 }
 
 /* What a killed monster leaves: health if you are hurt (every second time), otherwise ammunition
- * for the weapon that comes next. */
+ * for the weapon that comes next, or for the one in his hands if he chooses it himself. */
 static void leave_drop(game *g, uint64_t now, const g_monster *a, int card_w, int card_h) {
     int slot = 0;
     for (int i = 0; i < G_DROPS; i++) {
@@ -751,7 +770,8 @@ static void leave_drop(game *g, uint64_t now, const g_monster *a, int card_w, in
         if (g->drop[i].born < g->drop[slot].born) slot = i; /* the oldest makes way */
     }
     const float size = .1f * (float)card_h;
-    const g_weapon *next = &G_ARMS[(g->weapon + 1) % G_WEAPONS];
+    const bool stays = g->own_weapon && G_ARMS[g->weapon].mag;
+    const g_weapon *next = &G_ARMS[(g->weapon + !stays) % G_WEAPONS];
     /* on the ground, where the monster stood */
     const float down = G_KIND[a->kind].flies ? 0 : fmaxf(0, G_KIND[a->kind].feet * a->size - size * .4f);
     const float x = a->x + down * sinf(g->skyline.lean), y = a->y + down * cosf(g->skyline.lean);
@@ -878,7 +898,7 @@ static void shoot(game *g, uint64_t now, int at, int card_w, int card_h) {
     if (a->blown) event_at(g, PK_S_GIBS, a->x, card_w);
     if (arm->sound == PK_S_MISSILE || arm->sound == PK_S_SKAG) event_at(g, PK_S_BOOM, a->x, card_w);
     leave_drop(g, now, a, card_w, card_h);
-    next_weapon(g, now);
+    if (!g->own_weapon) next_weapon(g, now);
 }
 
 /* An empty magazine is filled from the pool by itself. With nothing left there either, the next
@@ -917,6 +937,8 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
     if (!g->score || g->level < g->easiest) g->easiest = g->level;
     settle(g, now); /* before turn_step, which moves g->stepped on */
     turn_step(g, now, (float)card_w);
+    const bool swap = g->swap;
+    g->swap = false;
     if (g->over_at) {
         if (now - g->over_at >= G_OVER_US) new_round(g);
         return;
@@ -935,9 +957,11 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
         memset(g->drop, 0, sizeof g->drop);
         return;
     }
+    if (swap) swap_weapon(g, now);
     reload(g, now);
 
-    /* shooting is automatic: keep the crosshair on a fireball or a monster */
+    /* shooting is automatic, unless the player does it: keep the crosshair on a fireball or a monster */
+    const bool close_only = G_ARMS[g->weapon].melee;
     const int ball = ball_under(g, now, card_w, card_h);
     const int under = under_crosshair(g, now, card_w, card_h);
     drops_step(g, now, under < 0 && ball < 0, card_w, card_h);
@@ -945,7 +969,8 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
         g->target = under;
         g->aim_since = now;
     }
-    if (ball >= 0 && !G_ARMS[g->weapon].melee) {
+    if (g->by_hand && !g->pulled) return;
+    if (ball >= 0 && !close_only) {
         if (ready(g, now)) {
             fire(g, now);
             g->ball[ball].used = false;
@@ -953,8 +978,11 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
         }
         return;
     }
-    if (under < 0 || !ready(g, now) || now - g->aim_since < G_AIM_US) return;
-    if (G_ARMS[g->weapon].melee && game_seen(g, &g->a[under], card_w, card_h).size < .22f * (float)card_h)
-        return;
-    shoot(g, now, under, card_w, card_h);
+    if (!ready(g, now)) return;
+    const bool in_reach = under >= 0 && (!close_only || game_seen(g, &g->a[under], card_w, card_h).size >=
+                                                            .22f * (float)card_h);
+    if (in_reach && (g->by_hand || now - g->aim_since >= G_AIM_US))
+        shoot(g, now, under, card_w, card_h);
+    else if (g->by_hand)
+        fire(g, now); /* a miss */
 }

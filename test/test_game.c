@@ -231,6 +231,110 @@ static void test_shoot(void) {
     assert(g.target == 0 && g.shots == 0);
 }
 
+/* the player shoots: when he pulls, whether something is in the crosshair or not */
+static void test_by_hand(void) {
+    game g;
+    one(&g, 720, 540, 200);
+    g.a[0].hp = g.a[0].max_hp = 9;
+    g.by_hand = true;
+    uint64_t now = 1000000;
+    for (int i = 0; i < 60; i++, now += STEP) game_step(&g, now, W, H);
+    assert(g.shots == 0 && g.target == 0 && g.a[0].hp == 9); /* not by itself */
+    g.pulled = true;
+    game_step(&g, now, W, H);
+    assert(g.shots == 1 && g.hits == 1 && g.a[0].hp == 6);
+    game_step(&g, now + G_ARMS[0].shot_us - 1, W, H);
+    assert(g.shots == 1); /* no faster than the weapon */
+    now += G_ARMS[0].shot_us;
+    g.a[0].x = 100;
+    game_step(&g, now, W, H);
+    assert(g.shots == 2 && g.hits == 1 && g.ammo == 6 && g.nevents == 1); /* beside it: a miss, and heard */
+    g.pulled = false;
+    game_step(&g, now += 5000000, W, H);
+    assert(g.shots == 2);
+    /* he aims at once: no waiting for the crosshair to rest on it */
+    g.a[0].x = 720;
+    g.pulled = true;
+    game_step(&g, now += STEP, W, H);
+    assert(g.hits == 2 && g.a[0].hp == 3);
+    /* a kill brings the next weapon, unless he chooses it himself */
+    game_step(&g, now += G_ARMS[0].shot_us, W, H);
+    assert(g.kills == 1 && g.weapon == 1);
+    for (int own = 0; own < 2; own++) {
+        one(&g, 720, 540, 200);
+        g.a[0].hp = 1;
+        g.by_hand = g.pulled = true;
+        g.own_weapon = own;
+        g.kills = 0;
+        g.health = G_HEALTH;
+        game_step(&g, 1000000, W, H);
+        assert(g.kills == 1 && g.weapon == !own);
+        assert(g.drop[0].used && !g.drop[0].health && g.drop[0].pool == G_SHELLS);
+    }
+    /* changing the weapon: nothing is won or lost by it, and once is once */
+    game_init(&g, 1);
+    g.next_spawn = G_NEVER;
+    g.by_hand = g.own_weapon = true;
+    now = 1000000;
+    const int shells = g.pool[G_SHELLS] + g.ammo;
+    for (int i = 1; i <= 2 * G_WEAPONS; i++) {
+        g.swap = true;
+        game_step(&g, now += STEP, W, H);
+        assert(g.weapon == i % G_WEAPONS && !g.swap && g.unlocked_at == now);
+        assert(g.ammo == G_ARMS[g.weapon].mag);
+        game_step(&g, now += STEP, W, H);
+        assert(g.weapon == i % G_WEAPONS);
+    }
+    assert(g.pool[G_SHELLS] + g.ammo == shells);
+    /* to one there is no ammunition for: on to the one after it, by itself */
+    g.pool[G_SHELLS] = 1;
+    g.ammo = 0;
+    g.swap = true;
+    game_step(&g, now += STEP, W, H);
+    assert(g.weapon == 2 && g.ammo == G_ARMS[2].mag);
+    /* the saw runs while he pulls, but cuts only what is close */
+    one(&g, 720, 540, 100);
+    g.weapon = 8;
+    g.by_hand = g.pulled = true;
+    game_step(&g, 1000000, W, H);
+    assert(g.shots == 1 && g.hits == 0 && g.a[0].hp == HP);
+    /* a fireball is shot down only when he shoots */
+    for (int pull = 0; pull < 2; pull++) {
+        one(&g, 100, 540, 100);
+        g.by_hand = true;
+        g.pulled = pull;
+        g.ball[0] = (g_ball){ 720, 540, 720, 540, 1000000, true, false, PK_S_BOOM };
+        game_step(&g, 1000000 + G_BALL_US * 3 / 4, W, H);
+        assert(g.ball[0].used == !pull && g.shots == (unsigned)pull);
+    }
+    /* a game over is not shot away, and a swap asked for then is not kept for later */
+    game_init(&g, 1);
+    g.by_hand = g.pulled = g.own_weapon = g.swap = true;
+    g.over_at = 1000000;
+    game_step(&g, 1100000, W, H);
+    assert(g.shots == 0 && !g.swap && g.weapon == 0);
+}
+
+/* holding the trigger and hitting nothing: there is always something left to shoot with */
+static void test_never_empty(void) {
+    game g;
+    game_init(&g, 1);
+    g.next_spawn = G_NEVER;
+    g.by_hand = g.pulled = g.own_weapon = true;
+    uint64_t now = 1000000, last_shot = now;
+    unsigned shots = 0;
+    for (int i = 0; i < 20000; i++) {
+        game_step(&g, now += STEP, W, H);
+        if (g.shots != shots) {
+            shots = g.shots;
+            last_shot = now;
+        }
+        assert(now - last_shot < 3000000u);
+        for (int k = 0; k < G_POOLS; k++) assert(g.pool[k] >= 0 && g.pool[k] <= G_POOL_FULL[k]);
+    }
+    assert(G_ARMS[g.weapon].melee); /* in the end with the saw, until he changes it or finds something */
+}
+
 /* without ever taking a pick-up a game goes on: nobody is left with an empty gun and a monster */
 static void test_never_stuck(void) {
     for (uint32_t seed = 1; seed < 5; seed++) {
@@ -1513,6 +1617,8 @@ int main(void) {
     test_places();
     test_lead();
     test_shoot();
+    test_by_hand();
+    test_never_empty();
     test_never_stuck();
     test_weapons();
     test_draw();

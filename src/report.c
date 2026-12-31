@@ -12,6 +12,7 @@
 #include "render.h"
 #include "record.h"
 #include "sound.h"
+#include "source.h"
 #include "tilt.h"
 #include "tilt_note.h"
 #include "tg_contract.h"
@@ -128,6 +129,43 @@ static void report_machine(uint64_t running_us) {
         vlog("machine: memory %lu kB, battery temperature unknown, %u s of video", memory_kb(), seconds);
 }
 
+/* Which source the pictures come from, and how old they are. */
+static void report_source(const tally *t, const settings *set) {
+    static const char *const FROM[] = { "automatic", "display", "service" };
+    const source_state s = source_report();
+    char late[60] = "not measured";
+    if (s.measured) snprintf(late, sizeof late, "%.1f ms after the display", s.late_us / 1000.0);
+    vlog("source: %s, pictures from the %s, %.1f ms on the screen when taken over; the service has them %s "
+         "(%u found on both), changed %u times%s%s",
+         FROM[set->from], s.display ? "display" : "service",
+         t->since ? (double)t->age_us / (double)t->since / 1000 : 0, late, s.pairs, s.switches,
+         *s.trouble ? "; no display: " : "", s.trouble);
+}
+
+/* For each picture: how long the two threads worked, and how long they had work but no core. */
+static void report_core(tally *t) {
+    static const char *const HOW[] = { "ordinary", "earlier turn", "real time", "real time given up" };
+    core_times camera = { 0 }, player = { 0 };
+    const int tid = camera_tid();
+    const bool two = tid && core_used(tid, &camera), told = core_used(core_tid(), &player);
+    if (!told) {
+        vlog("core: %s; work and waiting are not told by the kernel", HOW[core_how()]);
+        return;
+    }
+    if (t->player.worked_us && t->since) {
+        const double n = (double)t->since * 1000;
+        vlog(
+            "core: %s; per picture: following worked %.1f ms and waited %.1f, drawing worked %.1f and waited "
+            "%.1f",
+            HOW[core_how()], two ? (double)(camera.worked_us - t->follower.worked_us) / n : 0,
+            two ? (double)(camera.waited_us - t->follower.waited_us) / n : 0,
+            (double)(player.worked_us - t->player.worked_us) / n,
+            (double)(player.waited_us - t->player.waited_us) / n);
+    }
+    t->follower = camera;
+    t->player = player;
+}
+
 static void report_world(const game *g) {
     int balls = 0, drops = 0;
     for (int i = 0; i < G_BALLS; i++) balls += g->ball[i].used;
@@ -166,11 +204,16 @@ static unsigned long mean(uint64_t us, unsigned long pictures, unsigned long uni
 /* Whether the drone's pitch and roll arrive, and what the game has learned from comparing them with the
  * tracker: how late they are, and how much more than it is the tracker takes a tilt or turn for. The two
  * factors say something about the lens. */
-static void report_tilt(const horizon_state *z) {
+static void report_tilt(const horizon_state *z, const settings *set, trigger *finger) {
     const tilt_counts_t c = tilt_counts();
-    vlog("tilt: used %d, OSD messages %u, readings %u, pitch %d, roll %d, heading %d in the OSD", c.on,
-         c.messages, c.notes, (c.has & TILT_PITCH) != 0, (c.has & TILT_ROLL) != 0,
+    vlog("tilt: used %d, OSD messages %u, readings %u, pitch %d, roll %d, heading %d in the OSD",
+         c.on && set->tilt, c.messages, c.notes, (c.has & TILT_PITCH) != 0, (c.has & TILT_ROLL) != 0,
          (c.has & TILT_HEADING) != 0);
+    vlog("trigger: by a switch %d, in the OSD %d, weapon by a switch %d; pulled %u times, weapon changed %u; "
+         "notes thrown away %u",
+         set->trigger, (c.has & TILT_TRIGGER) != 0, (c.has & TILT_GUNS) != 0, finger->pulls, finger->swaps,
+         c.refused);
+    finger->pulls = finger->swaps = 0;
     const float degree = 57.29578f;
     vlog("horizon: from the drone %d, %d px below the crosshair, lean %d degrees", z->real, (int)z->now.drop,
          (int)(z->now.lean * degree));
@@ -197,7 +240,7 @@ static void report_ground(follower *f, const game *g) {
 }
 
 void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint64_t latency_us,
-                  const settings *set, follower *f) {
+                  const settings *set, follower *f, trigger *finger) {
     const unsigned long n = t->since;
     vlog("Frames %lu, tracked %lu, monsters %u, shots %u, kills %u, picture %dx%d, brightness %u, %lu ms per "
          "frame",
@@ -220,8 +263,10 @@ void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint
     vlog("drawing per frame: monsters %lu us, gun %lu us, readouts %lu us; monster pictures built %u, worst "
          "%u us",
          mean(part[0], n, 1), mean(part[1], n, 1), mean(part[2], n, 1), art_builds(), art_worst_us());
+    report_source(t, set);
+    report_core(t);
     anchor_report();
-    report_tilt(&f->level);
+    report_tilt(&f->level, set, finger);
     report_ground(f, g);
     report_world(g);
     report_sound();
@@ -234,5 +279,7 @@ void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint
                   .frames = t->frames,
                   .tracked = t->tracked,
                   .returns = t->returns,
+                  .follower = t->follower,
+                  .player = t->player,
                   .shown = t->shown };
 }

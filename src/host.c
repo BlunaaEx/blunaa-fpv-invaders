@@ -3,6 +3,7 @@
 #include "host.h"
 #include <dirent.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -126,6 +127,7 @@ void host_log_crashes(void) {
 #define LOG_MOST (256 * 1024)
 #define LOG_PART (64 * 1024) /* kept of each */
 
+static pthread_mutex_t log_mu = PTHREAD_MUTEX_INITIALIZER; /* for the next four, after log_to */
 static bool log_file;     /* stderr is the file of log_to */
 static long log_unlooked; /* bytes written since its size was last looked at */
 static long log_missing;  /* taken out of it so far, bytes */
@@ -143,7 +145,7 @@ bool log_to(const char *path) {
     return true;
 }
 
-/* Takes the middle out of a log that has become too long. Called with stderr locked. */
+/* Takes the middle out of a log that has become too long. Called with log_mu held. */
 static void log_shorten(void) {
     static char part[LOG_PART + 1];
     const int fd = fileno(stderr);
@@ -172,14 +174,14 @@ static void log_shorten(void) {
 void vlog(const char *fmt, ...) {
     va_list a;
     va_start(a, fmt);
-    flockfile(stderr); /* several threads log: whole lines */
+    pthread_mutex_lock(&log_mu); /* several threads log: whole lines */
     const int n = vfprintf(stderr, fmt, a);
     fputc('\n', stderr);
     if (log_file && n > 0 && (log_unlooked += n + 1) >= LOG_PART) {
         log_unlooked = 0;
         log_shorten();
     }
-    funlockfile(stderr);
+    pthread_mutex_unlock(&log_mu);
     va_end(a);
 }
 

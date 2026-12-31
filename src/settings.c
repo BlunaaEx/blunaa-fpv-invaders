@@ -15,6 +15,8 @@ typedef struct {
 static const choice DIFFICULTY[] = { { "Easy", 0 }, { "Normal", 1 }, { "Hard", 2 }, { NULL, 0 } };
 static const choice VOLUME[] = { { "Off", 0 }, { "Low", 1 }, { "Medium", 2 }, { "High", 3 }, { NULL, 0 } };
 static const choice RECORD[] = { { "Off", 0 }, { "With the DVR", 1 }, { "Whole game", 2 }, { NULL, 0 } };
+static const choice FROM[] = { { "Automatic", 0 }, { "Display", 1 }, { "Media service", 2 }, { NULL, 0 } };
+static const choice TRIGGER[] = { { "Automatic", 0 }, { "Radio switch", 1 }, { NULL, 0 } };
 static const choice TURNING[] = { { "Toward flight", 1 }, { "Away", -1 }, { "Off", 0 }, { NULL, 0 } };
 static const choice MONSTER_SIZE[] = { { "Half picture", 50 }, { "Whole picture", 100 }, { NULL, 0 } };
 
@@ -49,6 +51,10 @@ static const entry TABLE[] = {
     { "difficulty", AT(difficulty), 1, 0, 0, DIFFICULTY },
     { "volume", AT(volume), 2, 0, 0, VOLUME },
     { "record", AT(record), 1, 0, 0, RECORD },
+    { "trigger", AT(trigger), 0, 0, 0, TRIGGER },
+    { "from", AT(from), 0, 0, 0, FROM },
+    { "first", AT(first), 1, 0, 0, NULL },
+    { "motion", AT(motion), 1, 0, 0, NULL },
     { "turning", AT(turning), 1, 0, 0, TURNING },
     { "monster_size", AT(monster_size), 50, 0, 0, MONSTER_SIZE },
     { "lens", AT(lens), 0, -20, 20, NULL },

@@ -7,14 +7,20 @@
 #include <string.h>
 #include <time.h>
 #include "bridge.h"
+#include "core.h"
+#include "source.h"
 #include "thread.h"
 
-static int g_lens, g_memory = 1, g_forget; /* set by the main thread */
-static int g_done;                         /* camera_stop was called */
+static int g_lens, g_memory = 1, g_from, g_forget; /* set by the main thread */
+static int g_tid;                                  /* of the camera thread */
+static int g_done;                                 /* camera_stop was called */
 static bool g_threaded;
 static pthread_t g_thread;
 
-void camera_configure(int lens, int memory) {
+int camera_tid(void) { return __atomic_load_n(&g_tid, __ATOMIC_ACQUIRE); }
+
+void camera_configure(int lens, int memory, int from) {
+    __atomic_store_n(&g_from, from, __ATOMIC_RELAXED);
     __atomic_store_n(&g_lens, lens, __ATOMIC_RELAXED);
     __atomic_store_n(&g_memory, memory, __ATOMIC_RELAXED);
 }
@@ -133,6 +139,8 @@ bool camera_picture(uint64_t at, picture *out) {
     return ok;
 }
 
+#define AGE_MAX_US 200000 /* more is not believed */
+
 /* One picture, from the drone to a sighting. Runs on one thread only: the tracker is its own. */
 static void look(sighting *s) {
     static uint8_t small[T_MAX_W * T_MAX_H];
@@ -141,11 +149,14 @@ static void look(sighting *s) {
     static unsigned light;
     memset(s, 0, sizeof *s);
     dframe_t f;
-    s->kind = drone_next(&f, 200);
+    int64_t shown = 0;
+    s->kind = source_next(&f, 200, __atomic_load_n(&g_from, __ATOMIC_RELAXED), &shown);
     if (s->kind != 1) return;
     /* after the wait: the video may have been lost while this thread was waiting for the picture */
     if (__atomic_exchange_n(&g_forget, 0, __ATOMIC_ACQ_REL)) track_reset(&tr);
     s->at = now_us();
+    const int64_t age = (int64_t)s->at - shown;
+    s->age_us = (int)(age < -AGE_MAX_US ? -AGE_MAX_US : age > AGE_MAX_US ? AGE_MAX_US : age);
     int sw, sh;
     s->shrink = track_shrink(f.data, f.w, f.h, small, &sw, &sh); /* brightness plane only */
     tr.k1 = (float)__atomic_load_n(&g_lens, __ATOMIC_RELAXED) / 100.0f;
@@ -198,6 +209,7 @@ static void box_wait(int while_full) {
 static void *camera_thread(void *arg) {
     (void)arg;
     thread_name("camera");
+    __atomic_store_n(&g_tid, core_tid(), __ATOMIC_RELEASE);
     while (!ending()) {
         sighting s;
         look(&s);
@@ -212,7 +224,10 @@ static void *camera_thread(void *arg) {
         }
         pthread_mutex_unlock(&box_mu);
         if (s.kind < 0) break;
+        core_step();
     }
+    core_leave();
+    __atomic_store_n(&g_tid, 0, __ATOMIC_RELEASE);
     return NULL;
 }
 

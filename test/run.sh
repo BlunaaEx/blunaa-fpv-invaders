@@ -29,7 +29,7 @@ RENDER="render draw_world draw_hud gfx art pack_data"
 SOUND="sound mixer record dvr"
 WORLD="game horizon"
 FRAME="frame $WORLD ground light"
-APP="main host settings best report camera $FRAME anchor plane layers overlay tilt $RENDER $SOUND track"
+APP="main host settings best report camera source panel core motion $FRAME anchor plane layers overlay tilt trigger $RENDER $SOUND track"
 for s in $APP; do obj "$M/src/$s.c" "$s"; done
 obj "$M/src/ui/osd_grid.c" osd_grid
 objs() { for s in "$@"; do printf 'obj/%s.o ' "$s"; done; }
@@ -68,11 +68,30 @@ $CC -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Werror -fvisibility=hidd
 $CC -std=gnu11 -O2 -Wall -Wextra -Werror "$M/test/fake_glasses.c" ui/libapp_util.so -Wl,-rpath,"$B/ui" -lm -o fake_glasses
 LD_PRELOAD="$B/ui/osd_tap.so" ./fake_glasses 1
 
+echo "== the radio's switches"
+check trigger obj/trigger.o
+
 echo "== switch-off"
 check host $(objs host) -lpthread
 
 echo "== camera thread"
-check camera $(objs camera track) -lm -lpthread
+check camera $(objs camera track core) -lm -lpthread
+
+echo "== the display's picture"
+check panel obj/panel.o
+rm -f mem planes regcfg iomem
+
+echo "== where the pictures come from"
+check source -lpthread
+mkdir tsan_source
+$CC -std=gnu11 -g -O1 -fsanitize=thread -I "$M/src" -I "$M/test" -I "$TG/device/sdk" "$M/test/test_source.c" -lpthread -o tsan_source/t
+TSAN_OPTIONS=halt_on_error=1 tsan_source/t
+
+echo "== the processor"
+check core obj/core.o -lpthread
+
+echo "== how the picture moved"
+check motion obj/motion.o -lm
 
 echo "== overlay file"
 check overlay obj/overlay.o
@@ -109,10 +128,10 @@ echo "== late correction and own plane"
 check anchor $(objs anchor $WORLD $RENDER) -lm -lpthread
 
 echo "== damaged files"
-check fuzz $(objs report settings best $WORLD tilt mixer record dvr $RENDER osd_grid) -lm -lpthread
+check fuzz $(objs report settings best trigger core panel $WORLD tilt mixer record dvr $RENDER osd_grid) -lm -lpthread
 
 echo "== log"
-check report $(objs report settings $WORLD layers $SOUND $RENDER) -lm -lpthread
+check report $(objs report settings trigger $WORLD layers $SOUND $RENDER) -lm -lpthread
 
 echo "== settings and prediction"
 check small obj/settings.o -lm
@@ -166,12 +185,18 @@ stop() { "$B/app"; wait "$APP_PID" || fail "exit code after switch-off"; APP_PID
 export FPV_TESTCARD_MS=300
 export TG_RUN_ROOT=root TG_RUN_DIR=run      # relative to the scenario directory
 export FPV_RAM=none FPV_DISPLAY=planes      # the card in the run directory; planes: see planes()
+# the display's memory and what the kernel says about it, as fake_drone.c makes them
+panel_env() { export FPV_MEM=mem FPV_REGCFG=regcfg FPV_IOMEM=iomem; }
 # the display's list: the places of the goggles' UI and of the layer our plane takes
 planes() {
     printf 'VOP 0 - vop_lcdc0:\n\tplane 5 - gfx0:\n\t\tstatus   : user enabled, actually enabled, src: offline\n'
     printf '\t\tframe cnt: 7,\n\t\ttotal repeat: 9\n\t\tblending : pos: 0-0, order: %s, alpha: pixel, alg: 0\n' "$1"
     printf '\tplane 6 - gfx1:\n\t\tstatus   : user disabled, actually disabled, src: offline\n'
 }
+
+# tinkerglass marks a line with one of these words as an error or a warning: the regular lines of a
+# run without trouble hold none of them
+marked='(ground: |light: |tilt: |trigger: |horizon: |sound: card|recording: |game: weapon|anchor: |machine: |settings: |source: |core: |motion: ).*(error|fail|refus|cannot|warn|weak|stale|retry)'
 
 fresh; start ""
 await 'test -s root/display/overlay && grep -q tone=green run/status'
@@ -216,9 +241,6 @@ grep -q "tracked [1-9]" run/game.log || fail "nothing tracked"
 grep -q "ms per frame" run/game.log || fail "no timing"
 await 'grep -q "ground: used 1, looked for [1-9][0-9]* times, found [1-9]" run/game.log'
 grep -q "light: used 1, blue [1-9]" run/game.log || fail "the light is not logged"
-# tinkerglass marks a line with one of these words as an error or a warning: the regular lines of a
-# run without trouble hold none of them
-marked='(ground: |light: |tilt: |horizon: |sound: card|recording: |game: weapon|anchor: |machine: |settings: ).*(error|fail|refus|cannot|warn|weak|stale|retry)'
 ! grep -qE "$marked" run/game.log || fail "a regular log line reads as an error"
 grep -q "tilt: used 1, OSD messages 0" run/game.log && grep -q "horizon: from the drone 0" run/game.log || fail "the horizon is not logged"
 stop; echo "program: moving picture is followed, monsters appear ok"
@@ -234,6 +256,50 @@ await 'grep "horizon: from the drone" run/game.log | tail -n 1 | grep -q "drone 
 cp run/game.log "$B/tilt.log"
 unset TG_CONFIG_FILE
 stop; echo "program: pitch and roll from the flight controller's OSD ok"
+
+# the player shoots with a switch of his radio; without it in the OSD the game does it by itself
+fresh; printf 'trigger=Radio switch\ntilt=0\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
+await 'grep -q "trigger: by a switch 1, in the OSD 0" run/game.log'
+LD_PRELOAD="$B/ui/osd_tap.so" "$B/fake_glasses" 14 switches & HELPER=$!
+await 'grep -q "trigger: by a switch 1, in the OSD 1, weapon by a switch 1; pulled [1-9]" run/game.log'
+await 'grep -qE "trigger: .*weapon changed [1-9]" run/game.log && grep -q "weapon: SHOTGUN -> DOUBLE SHOTGUN" run/game.log'
+grep -q "tilt: used 0" run/game.log || fail "the tilt switch"
+wait $HELPER || fail "the UI did not get all of its messages"; HELPER=
+unset TG_CONFIG_FILE
+stop; echo "program: shooting with a switch of the radio ok"
+
+# the pictures are on the display earlier than the media service has them: after measuring the game takes
+# them from there; how the picture moved is written at the end
+fresh; panel_env; start display
+await 'grep -q "source: the service hands a picture over [1-9][0-9.]* ms after the display begins to show it" run/game.log'
+await 'grep -q "source: pictures from the display: it has them earlier" run/game.log'
+await 'grep -q "source: automatic, pictures from the display, .*(40 found on both), changed 1 times" run/game.log'
+await 'grep -q "core: .*following worked [0-9.]* ms and waited" run/game.log || grep -q "core: .*not told by the kernel" run/game.log'
+await '"$B/check_overlay" root/display/overlay 1440 tracked 2>/dev/null'
+! grep -qE "$marked" run/game.log || fail "display: a regular log line reads as an error"
+cp run/game.log "$B/display.log"
+stop
+grep -q "motion: [1-9][0-9]* pictures written to run/motion.log" run/game.log || fail "movement not written"
+head -n 1 run/motion.log | grep -q "^motion 1, FPV Invaders" || fail "movement file"
+mv run/motion.log "$B/motion.log"
+unset FPV_MEM FPV_REGCFG FPV_IOMEM
+echo "program: pictures from the display once it is known to be earlier ok"
+
+# earlier in the media service: it stays with that, and knows by how much
+fresh; panel_env; export FAKE_LATE=1; start display
+await 'grep -q "source: the service hands" run/game.log'
+await 'grep -q "source: automatic, pictures from the service, .*changed 0 times" run/game.log'
+stop; unset FPV_MEM FPV_REGCFG FPV_IOMEM FAKE_LATE
+echo "program: pictures stay with the media service when that is not later ok"
+
+# both ways and the measuring under the thread sanitizer
+fresh; panel_env; FAKE_DRONE=display TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan" & APP_PID=$!
+await 'grep -q "source: the service hands\|source: which of the two" run/game.log'
+await 'grep -q "source: automatic, pictures" run/game.log'
+TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan"; wait "$APP_PID" || fail "display: thread sanitizer"; APP_PID=
+! grep -q "ThreadSanitizer" run/game.log || fail "display: thread sanitizer report"
+unset FPV_MEM FPV_REGCFG FPV_IOMEM
+echo "program: measuring beside the other threads, no data race reported ok"
 
 fresh; start resize
 await 'test -s root/display/overlay && grep -q "frame 960x540, card 1920x1080" run/game.log'
@@ -279,7 +345,7 @@ rc=0; wait "$APP_PID" || rc=$?; APP_PID=
 [ $rc = 1 ] && [ ! -e run/status ] && [ ! -e root/display/overlay ] || fail "dead service: rc=$rc"
 echo "program: media service died ok"
 
-fresh; printf 'threads=0\npredict=0\nmemory=0\nlate=0\nplane=0\nsmall_gun=1\nlens=3\ncalm=true\ntilt=0\nground=0\nmatch_light=0\nwalking=0\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
+fresh; printf 'threads=0\nfirst=0\nmotion=0\nfrom=Media service\npredict=0\nmemory=0\nlate=0\nplane=0\nsmall_gun=1\nlens=3\ncalm=true\ntilt=0\nground=0\nmatch_light=0\nwalking=0\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
 await 'grep -q "monsters [1-9]" run/game.log'
 grep -q "switches: predict 0, memory 0, threads 0, late 0, plane 0, small gun 1, fewer flashes 1, lens 3 %" run/game.log || fail "switches"
 grep -q "views 1, recognised 0" run/game.log || fail "memory switch"
@@ -429,7 +495,7 @@ if command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/
     arm mixer $(srcs pack_data)
     arm game $(srcs $WORLD $RENDER)
     arm frame $(srcs $FRAME track)
-    $A -D_GNU_SOURCE "$M/test/test_fuzz.c" $(srcs report settings best $WORLD tilt mixer record dvr $RENDER ui/osd_grid) -lm -lpthread -o a_fuzz
+    $A -D_GNU_SOURCE "$M/test/test_fuzz.c" $(srcs report settings best trigger core panel $WORLD tilt mixer record dvr $RENDER ui/osd_grid) -lm -lpthread -o a_fuzz
     qemu-aarch64 ./a_fuzz 300
 else
     echo "ARM (NEON) tests SKIPPED (no aarch64-linux-gnu-gcc and qemu-aarch64)"

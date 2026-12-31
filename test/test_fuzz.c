@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * Host test: whatever is in the files the game reads, it neither crashes nor believes nonsense: the
- * uploaded music, the settings, the best scores, the lists of the kernel, DJI's system log and the
- * flight controller's OSD messages.
+ * uploaded music, the settings, the best scores, the lists of the kernel, what the display says about
+ * its picture, DJI's system log, the flight controller's OSD messages and the notes about them.
  *
  * Good files are damaged at random, the same way in every run; the sanitizers watch. The same check
  * works with libFuzzer, which looks for new paths by itself:
@@ -15,7 +15,9 @@
 #include <string.h>
 #include <unistd.h>
 #include "best.h"
+#include "panel.h"
 #include "settings.h"
+#include "source.h"
 #include "ui/osd_tap.h"
 #include "report.h"
 #include "layers.c"
@@ -23,6 +25,9 @@
 
 void vlog(const char *fmt, ...) { (void)fmt; }
 int stopping(void) { return 1; }
+uint64_t now_us(void) { return 1000000; }
+source_state source_report(void) { return (source_state){ 0 }; }
+int camera_tid(void) { return 0; }
 void anchor_report(void) {}
 const char *env_or(const char *name, const char *fallback) { return fallback; }
 void probe_audio(const char *cards, const char *dir) {}
@@ -98,8 +103,38 @@ static void osd_messages(void) {
         at += len;
         const tilt_note *t = &g.note;
         assert(t->pitch >= -1800 && t->pitch <= 1800 && t->roll >= -1800 && t->roll <= 1800);
-        assert(t->heading >= 0 && t->heading < 360 && t->has <= 7);
+        assert(t->heading >= 0 && t->heading < 360 && t->has < 2 * TILT_GUNS);
+        assert(!t->messages || tilt_sane(t, now)); /* the game would believe it */
     }
+}
+
+/* any text for both: a picture comes out only if it can be one */
+static void display_texts(void) {
+    static char text[8192];
+    FILE *f = fopen(FILE_NAME, "rb");
+    assert(f);
+    text[fread(text, 1, sizeof text - 1, f)] = 0;
+    fclose(f);
+    panel_video v;
+    if (panel_parse(text, text, &v)) {
+        assert(v.w >= 64 && v.w <= 4096 && v.h >= 64 && v.h <= 4096 && !(v.w & 1) && !(v.h & 1));
+        assert(v.stride >= v.w && v.uv_stride >= v.w && v.stride <= 8192 && v.uv_stride <= 8192 && v.y &&
+               v.uv);
+        (void)panel_is_memory(text, v.y, (uint64_t)v.stride * (uint64_t)v.h);
+    }
+    if (panel_is_memory(text, 0x1000, 4096)) assert(strstr(text, " : System RAM"));
+}
+
+/* a datagram from anybody */
+static void note_of_anybody(void) {
+    tilt_note n;
+    FILE *f = fopen(FILE_NAME, "rb");
+    assert(f);
+    const bool whole = fread(&n, 1, sizeof n, f) == sizeof n;
+    fclose(f);
+    if (!whole || !tilt_sane(&n, 1000000)) return;
+    assert(n.pitch >= -1800 && n.pitch <= 1800 && n.roll >= -1800 && n.roll <= 1800);
+    assert(n.heading >= 0 && n.heading < 360 && abs(n.trigger) <= 1250 && abs(n.guns) <= 1250);
 }
 
 typedef struct {
@@ -121,7 +156,18 @@ static const target TARGET[] = {
     { osd_messages,
       "\x01\x02\x0A\x03\x08\x05\x01\x15 02.2\x0A\x03\x09\x05\x01\x14-10.1\x08\x03\x01\x19\x01\x62"
       "090\x05\x03\x08\x0A\x01"
-      "7\x01\x04" },
+      "7\x01\x04\x09\x03\x0C\x20\x01-1000\x09\x03\x0D\x20\x01-1000\x09\x03\x0E\x20\x01 1000"
+      "\x09\x03\x0F\x20\x01 1000" },
+    { display_texts,
+      "=====vop_id: 0=====\n{\n\t\t\"video_res_vsize\" : 1080 ,\n\t\t\"video_res_hsize\" : 1440 ,\n"
+      "\t\t\"video_rd_y_y_addr_addr\" : 51205888 ,\n\t\t\"video_rd_u_u_addr_addr\" : 51309568 ,\n"
+      "\t\t\"video_y_stride_stride\" : 1536 ,\n\t\t\"video_uv_stride_stride\" : 1536 ,\n"
+      "\t\t\"video_crop_en\" : 1 ,\n\t\t\"video_crop_hoffset\" : 100 ,\n\t\t\"video_crop_voffset\" : 60 ,\n"
+      "\t\t\"video_crop_size_h\" : 1200 ,\n\t\t\"video_crop_size_v\" : 900 ,\n}\n"
+      "VOP 0 - vop_lcdc0:\n\tplane 4 - video:\n\t\tstatus   : user enabled, actually enabled, src: offline\n"
+      "\t\tframe    : res: 1440x1080, fmt: yuv420sp-8, idx: 1\n\tplane 5 - gfx0:\n"
+      "00000000-3b9fffff : System RAM\n" },
+    { note_of_anybody, "" }, /* see main */
     { system_log, "x\nbat: real_soc:97,volt:7900,temperature:250,cur:12\ny real_soc:96,temperature:-31,\n" },
 };
 #define TARGETS (int)(sizeof TARGET / sizeof *TARGET)
@@ -207,6 +253,10 @@ int main(int argc, char **argv) {
     for (int t = 0; t < TARGETS; t++) {
         len[t] = TARGET[t].good ? strlen(TARGET[t].good) : wav(good[t]);
         if (TARGET[t].good) memcpy(good[t], TARGET[t].good, len[t]);
+        if (TARGET[t].read == note_of_anybody) { /* binary: a whole one */
+            const tilt_note n = { .magic = TILT_MAGIC, .has = 31, .pitch = -17, .roll = 90, .at = 999 };
+            memcpy(good[t], &n, len[t] = sizeof n);
+        }
 #ifdef SEEDS /* for fuzz.sh: the good files, to begin with */
         char path[300];
         snprintf(path, sizeof path, "%s/%d", argv[1], t);

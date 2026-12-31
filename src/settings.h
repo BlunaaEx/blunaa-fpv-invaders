@@ -21,6 +21,10 @@ typedef struct {
     int match_light;    /* 0, 1: the monster is in the light of the video (light.h) */
     int walking;        /* 0, 1: the monsters walk a few steps now and then */
     int show_level;     /* 0, 1: draw the horizon */
+    int from;           /* SOURCE_* (source.h): where the pictures are taken from */
+    int first;          /* 0, 1: following and drawing come first on the processor (core.h) */
+    int motion;         /* 0, 1: keep how the picture moved, for the report (motion.h) */
+    int trigger;        /* 0 the game shoots by itself, 1 a switch of the radio does (trigger.h) */
     int camera_angle;   /* how far the camera points up on the drone, 0..60 degrees */
     int coarse;         /* 0, 1: large monsters take the nearest source pixel */
     int music;          /* 0, 1: play music.wav */

@@ -9,7 +9,8 @@
  * Environment: TG_RUN_DIR (own files), TG_RUN_ROOT (tinkerglass run directory), TG_CONFIG_FILE
  * (settings), TG_DATA_DIR (music.wav; TG_RUN_DIR without it). For tests: FPV_TESTCARD_MS,
  * FPV_VIDEO_MS (how long to wait for the video), FPV_RAM (a directory in memory), FPV_SND_CARDS, FPV_SND_DIR, FPV_MUSIC (another music file), FPV_SDCARD (where the SD card is),
- * FPV_BLACKBOX (DJI's system log), FPV_DISPLAY (the display's list of planes).
+ * FPV_BLACKBOX (DJI's system log), FPV_DISPLAY (the display's list of planes), FPV_REGCFG, FPV_IOMEM,
+ * FPV_MEM (panel.c).
  */
 #include <math.h>
 #include <stdio.h>
@@ -24,17 +25,21 @@
 #include "bridge.h"
 #include "camera.h"
 #include "card_write.h"
+#include "core.h"
 #include "frame.h"
 #include "game.h"
 #include "host.h"
 #include "layers.h"
+#include "motion.h"
 #include "overlay.h"
 #include "record.h"
 #include "render.h"
 #include "report.h"
 #include "settings.h"
 #include "sound.h"
+#include "source.h"
 #include "tilt.h"
+#include "trigger.h"
 #include "tg_contract.h"
 #include "tg_popup.h"
 #include "version.h"
@@ -53,14 +58,16 @@ typedef struct {
     const char *settings_file;
     game g;
     follower follow;
+    trigger finger; /* the radio's switches */
     tally t;
     uint64_t test_us;    /* how long the test card is shown */
     uint64_t read_at;    /* when the settings were last read */
     uint64_t last_at;    /* when the last picture was taken */
     uint64_t latency_us; /* camera picture to what shows the monster, averaged */
     char best_file[300];
-    unsigned best[G_LEVELS]; /* what best_file holds */
-    char status[300];        /* the file for the menu and the Home page */
+    unsigned best[G_LEVELS];            /* what best_file holds */
+    char status[300];                   /* the file for the menu and the Home page */
+    char moved[300], moved_before[300]; /* the files of motion.h */
 } program;
 
 /* reads the settings and hands them to the parts that use them */
@@ -69,13 +76,15 @@ static void apply_settings(program *p, uint64_t now) {
     settings_read(&p->set, p->settings_file);
     const settings *set = &p->set;
     game *g = &p->g;
-    camera_configure(set->lens, set->memory);
+    camera_configure(set->lens, set->memory, set->from);
+    core_want(set->first);
+    if (!set->motion) motion_forget();
     g->k1 = (float)set->lens / 100.0f;
     g->small_gun = set->small_gun;
     g->calm = set->calm;
     g->show_level = set->show_level;
     p->follow.camera = (float)set->camera_angle * .0174532925f;
-    tilt_listen(set->tilt);
+    tilt_listen(set->tilt || set->trigger);
     p->follow.no_ground = !set->ground;
     p->follow.no_light = !set->match_light;
     g->walking = set->walking;
@@ -116,17 +125,47 @@ static bool fit_card(program *p, const sighting *v, bool testing, int *w, int *h
     return true;
 }
 
+/* what the player wants, from the radio's switches */
+static void take_orders(program *p, uint64_t now) {
+    switches s;
+    tilt_switches(&s);
+    const orders o = trigger_step(&p->finger, &s, p->set.trigger, now);
+    p->g.by_hand = o.by_hand;
+    p->g.pulled = o.pulled;
+    p->g.own_weapon = o.own_weapon;
+    p->g.swap = o.swap;
+}
+
+/* for the report: how the picture moved, and what the game knew about it */
+static void keep_motion(const program *p, const sighting *v, const attitude *flight, int late_us) {
+    const ground *u = &p->follow.under;
+    const int flags = v->known * MOTION_KNOWN | v->rough * MOTION_ROUGH | v->returned * MOTION_RETURNED |
+                      source_report().display * MOTION_DISPLAY | (u->held && !u->guessed) * MOTION_GROUND;
+    motion_keep(&(motion_row){ .at = v->at,
+                               .step = v->step,
+                               .flags = flags,
+                               .age_us = v->age_us,
+                               .track_us = (int)v->track_us,
+                               .late_us = late_us,
+                               .tilt = flight,
+                               .dx = u->dx,
+                               .dy = u->dy });
+}
+
 /* The game for one picture: rules, drawing, output. Notes the times in the counters. */
 static void play(program *p, const sighting *v, uint64_t now, int w, int h) {
     game *g = &p->g;
     const float k = (float)SCREEN_H / (float)v->fh * (float)v->shrink; /* card px per tracker px */
-    const uint64_t delay = anchor_delay((uint64_t)p->set.display_delay * 1000u),
-                   ahead = p->latency_us + delay;
+    /* the picture may have been on the screen for a while already, or not be there yet */
+    const int64_t until = (int64_t)anchor_delay((uint64_t)p->set.display_delay * 1000u) + v->age_us;
+    const uint64_t delay = until > 0 ? (uint64_t)until : 0, ahead = p->latency_us + delay;
     if (record_mark(now)) g->marked_at = now; /* a sound file begins with this picture */
     const snapshot was = report_look(g);
     host_doing("applying the rules");
     attitude flight;
     tilt_latest(&flight);
+    if (!p->set.tilt) flight.valid = flight.turned = false;
+    take_orders(p, now);
     static picture pic;
     frame_update(g, &p->follow, v, now, p->last_at ? v->at - p->last_at : 0, ahead, k, w, h, &flight,
                  camera_picture(v->at, &pic) ? &pic : NULL);
@@ -146,6 +185,7 @@ static void play(program *p, const sighting *v, uint64_t now, int w, int h) {
 
     const uint64_t late = (on_plane ? placed : done) - v->at; /* what the monster went out with */
     p->latency_us = p->latency_us ? (p->latency_us * 7 + late) / 8 : late;
+    if (p->set.motion) keep_motion(p, v, &flight, (int)late);
     p->t.draw_us += drawn - now;
     p->t.send_us += done - drawn;
     if (done - now > p->t.worst_us) {
@@ -169,6 +209,7 @@ static bool one_picture(program *p, const sighting *v) {
     p->t.frames++;
     p->t.since++;
     p->t.follow_us += v->track_us;
+    p->t.age_us += v->age_us;
     p->t.tracked += v->known;
     p->t.returns += v->returned;
     p->t.folded += v->folded;
@@ -187,7 +228,7 @@ static bool one_picture(program *p, const sighting *v) {
 
     if (now - p->t.beat >= (now - p->t.first < REPORT_CLOSE_US ? REPORT_US : REPORT_LATER_US)) {
         host_doing("writing the log");
-        report_block(&p->t, now, &p->g, v, p->latency_us, &p->set, &p->follow);
+        report_block(&p->t, now, &p->g, v, p->latency_us, &p->set, &p->follow, &p->finger);
         char detail[80];
         snprintf(detail, sizeof detail, "Kills %u, score %u", p->g.kills, p->g.score);
         write_status(p->status, "green", "Running", detail);
@@ -213,6 +254,7 @@ static const char *loop(program *p, char *why, size_t n) {
                 overlay_take_down(&p->card);
                 camera_forget();
                 anchor_hide();
+                (void)motion_write(p->moved, p->moved_before); /* landed, most likely */
             }
             continue;
         }
@@ -221,6 +263,7 @@ static const char *loop(program *p, char *why, size_t n) {
             snprintf(why, n, "no overlay memory");
             return "Start failed";
         }
+        core_step();
     }
     return NULL;
 }
@@ -291,7 +334,7 @@ static const char *open_video(program *p, char *why, size_t n) {
         tg_popup_write_card(p->card.hdr, p->card.px, TEST_W, 0);
     }
     const char *trouble = NULL;
-    while (drone_open(2, 30, why, n) != 0) {
+    while (drone_open(SOURCE_SCALE, SOURCE_FPS, why, n) != 0) {
         /* anything else than a silent channel does not get better by waiting */
         const bool silent = strstr(why, "no video") != NULL;
         if (stopping() || !silent || now_us() - since >= limit) {
@@ -311,6 +354,8 @@ int main(void) {
     char lock[300], card_path[300], card_lock[300], why[200] = "see game.log";
     snprintf(lock, sizeof lock, "%s/game.lock", run);
     snprintf(p.status, sizeof p.status, "%s/status", run);
+    snprintf(p.moved, sizeof p.moved, "%s/motion.log", run);
+    snprintf(p.moved_before, sizeof p.moved_before, "%s/motion.prev.log", run);
     snprintf(card_path, sizeof card_path, "%s/%s", root, TG_FILE_OVERLAY);
     snprintf(card_lock, sizeof card_lock, "%s/%s", root, TG_FILE_OVERLAY_LOCK);
     mkdir(run, 0755);
@@ -340,7 +385,9 @@ int main(void) {
     /* what is on the screen goes first: giving the rest back takes a moment */
     host_doing("ending");
     const bool failed = trouble && !stopping();
+    core_leave();
     camera_stop();
+    source_stop();
     anchor_hide();
     if (failed) {
         overlay_take_down(&p.card);
@@ -349,6 +396,7 @@ int main(void) {
     }
     anchor_stop();
     if (*p.best_file && game_note_best(&p.g)) keep_best(&p); /* a round broken off counts too */
+    (void)motion_write(p.moved, p.moved_before);
     sound_close();
     if (failed) sleep(8); /* long enough to read it on Home */
     overlay_close(&p.card);

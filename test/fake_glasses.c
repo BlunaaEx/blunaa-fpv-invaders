@@ -2,7 +2,8 @@
 /*
  * Host stand-in for the goggles' UI (dji_glasses): hands DJI's function the OSD messages of a flight
  * controller, 12 times a second, as Betaflight does. With LD_PRELOAD the mod's part comes in between.
- * fake_glasses SECONDS; fails if a message did not arrive as it was.
+ * fake_glasses SECONDS [switches]: with the radio's trigger, pulled every other second, and the switch
+ * for the weapon, moved every three; fails if a message did not arrive as it was.
  */
 #include <math.h>
 #include <stdint.h>
@@ -43,6 +44,10 @@ int main(int argc, char **argv) {
         write_at(9, 4, text);
         snprintf(text, sizeof text, "\x60%03d", i * 2 % 360);
         write_at(0, 20, text);
+        for (int k = 0; k < 4 && argc > 2; k++) {
+            snprintf(text, sizeof text, "%5d", (k < 2 ? i / 12 % 2 : i / 36 % 2) ? 1000 : -1000);
+            write_at(12 + k, 40, text);
+        }
         message("\x04", 1);
         usleep(83000);
     }

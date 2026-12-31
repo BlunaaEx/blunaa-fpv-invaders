@@ -10,6 +10,7 @@
 #include "host.h"
 #include "record.h"
 #include "report.h"
+#include "source.h"
 #include "tilt.h"
 #include "tilt_note.h"
 
@@ -26,6 +27,18 @@ int stopping(void) { return 0; }
 void anchor_report(void) { vlog("anchor: here"); }
 const char *env_or(const char *name, const char *fallback) { return getenv(name) ? getenv(name) : fallback; }
 void probe_audio(const char *cards, const char *dir) { vlog("audio: %s %s", cards, dir); }
+
+static source_state from;
+source_state source_report(void) { return from; }
+static core_times camera_used = { 1000000, 2000000 }, player_used = { 500000, 100000 };
+static bool told = true;
+int camera_tid(void) { return 7; }
+int core_tid(void) { return 8; }
+bool core_used(int tid, core_times *t) {
+    *t = tid == 7 ? camera_used : player_used;
+    return told;
+}
+core_state core_how(void) { return CORE_REAL_TIME; }
 
 static tilt_counts_t flight;
 tilt_counts_t tilt_counts(void) { return flight; }
@@ -123,6 +136,7 @@ static void test_block(void) {
                 .frames = 300,
                 .tracked = 280,
                 .since = 100,
+                .age_us = 1250000,
                 .follow_us = 500000,
                 .draw_us = 900000,
                 .send_us = 400000,
@@ -137,11 +151,20 @@ static void test_block(void) {
     record_when(set.record);
     *logged = 0;
     static follower f;
+    trigger finger = { .pulls = 5, .swaps = 2 };
     f.level.now = (horizon){ 134, 0 };
-    report_block(&t, 4400000, &g, &v, 42000, &set, &f);
+    report_block(&t, 4400000, &g, &v, 42000, &set, &f, &finger);
     assert(strstr(logged, "tilt: used 0, OSD messages 0, readings 0, pitch 0, roll 0, heading 0 in the OSD"));
     assert(strstr(logged, "horizon: from the drone 0, 134 px below the crosshair, lean 0 degrees"));
     assert(!strstr(logged, "horizon: pitch"));
+    assert(strstr(logged,
+                  "source: automatic, pictures from the service, 12.5 ms on the screen when taken over; "
+                  "the service has them not measured (0 found on both), changed 0 times\n"));
+    assert(!strstr(logged, "core: ")); /* only from the second time on: it is a difference */
+    assert(strstr(logged,
+                  "trigger: by a switch 0, in the OSD 0, weapon by a switch 0; pulled 5 times, weapon "
+                  "changed 2; notes thrown away 0"));
+    assert(!finger.pulls && !finger.swaps);
     assert(strstr(
         logged, "ground: used 1, looked for 0 times, found 0, patches taken 0, moved the monster by 0.0 px"));
     assert(strstr(logged, "light: used 1, blue 0, green 0, red 0 of 16; walking 0"));
@@ -163,7 +186,15 @@ static void test_block(void) {
            !t.worst_us);
     setenv("FPV_BLACKBOX", "nothing.log", 1);
     *logged = 0;
-    flight = (tilt_counts_t){ .on = true, .notes = 55, .messages = 900, .has = TILT_PITCH | TILT_ROLL };
+    flight = (tilt_counts_t){ .on = true,
+                              .notes = 55,
+                              .messages = 900,
+                              .has = TILT_PITCH | TILT_ROLL | TILT_TRIGGER | TILT_GUNS,
+                              .refused = 3 };
+    set.trigger = 1;
+    from = (source_state){ .display = true, .measured = true, .late_us = 8300, .pairs = 40, .switches = 1 };
+    camera_used = (core_times){ 1600000, 2900000 };
+    player_used = (core_times){ 700000, 150000 };
     f.level = (horizon_state){ .now = { -20, .35f },
                                .real = true,
                                .last = { .pitch = -.2618f, .roll = .3491f },
@@ -171,10 +202,16 @@ static void test_block(void) {
                                .gain = 1.21f,
                                .turn_seen = 1.32f };
     /* no picture since: nothing is divided by 0 */
-    report_block(&t, 9400000, &g, &v, 42000, &set, &f);
+    report_block(&t, 9400000, &g, &v, 42000, &set, &f, &finger);
     assert(strstr(logged, "0 ms per frame") && strstr(logged, "battery temperature unknown"));
     assert(
         strstr(logged, "tilt: used 1, OSD messages 900, readings 55, pitch 1, roll 1, heading 0 in the OSD"));
+    assert(strstr(logged,
+                  "pictures from the display, 0.0 ms on the screen when taken over; the service has them "
+                  "8.3 ms after the display (40 found on both), changed 1 times"));
+    assert(strstr(logged, "trigger: by a switch 1, in the OSD 1, weapon by a switch 1;") &&
+           strstr(logged, "notes thrown away 3"));
+    assert(!strstr(logged, "core: ")); /* no picture since the last time */
     assert(strstr(logged, "horizon: from the drone 1, -20 px below the crosshair, lean 20 degrees"));
     assert(strstr(logged,
                   "horizon: pitch -15.0, roll 20.0; readings 60 ms late; the tracker sees 1.21 of a tilt, "
@@ -183,6 +220,21 @@ static void test_block(void) {
                   "looked for 90 times, found 80, patches taken 7, moved the monster by 1.5 px a picture"));
     assert(!f.under.looked && !f.under.found && f.under.moved == 0); /* counted afresh */
     for (size_t i = 0; i < sizeof MARKED / sizeof *MARKED; i++) assert(!strstr(logged, MARKED[i]));
+    /* 100 pictures later: what the threads worked and waited for each */
+    *logged = 0;
+    camera_used = (core_times){ 2200000, 3800000 };
+    player_used = (core_times){ 1000000, 250000 };
+    t.since = 100;
+    snprintf(from.trouble, sizeof from.trouble, "why");
+    report_block(&t, 14400000, &g, &v, 42000, &set, &f, &finger);
+    assert(strstr(logged,
+                  "core: real time; per picture: following worked 6.0 ms and waited 9.0, drawing worked "
+                  "3.0 and waited 1.0"));
+    assert(strstr(logged, "changed 1 times; no display: why"));
+    *logged = 0;
+    told = false;
+    report_block(&t, 19400000, &g, &v, 42000, &set, &f, &finger);
+    assert(strstr(logged, "core: real time; work and waiting are not told by the kernel"));
 }
 
 int main(void) {

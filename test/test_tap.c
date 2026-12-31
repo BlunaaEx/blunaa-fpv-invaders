@@ -395,6 +395,7 @@ int main(void) {
     test_changes();
     test_switches();
     test_way();
-    puts("tap: numbers, switches, both ways Betaflight writes, DJI's message untouched, notes to the game ok");
+    puts(
+        "tap: numbers, switches, both ways Betaflight writes, DJI's message untouched, notes to the game ok");
     return 0;
 }

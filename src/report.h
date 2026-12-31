@@ -12,9 +12,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "camera.h"
+#include "core.h"
 #include "frame.h"
 #include "game.h"
 #include "settings.h"
+#include "trigger.h"
 
 #define REPORT_US       5000000u   /* time between two blocks */
 #define REPORT_CLOSE_US 600000000u /* for this long; after that a long game writes less to the flash: */
@@ -31,8 +33,10 @@ typedef struct {
     float fastest;                        /* the largest shift from one picture to the next, tracker px */
     unsigned long folded;                 /* pictures folded into a newer one */
     uint64_t follow_us, draw_us, send_us; /* time spent */
+    int64_t age_us;                       /* sum: how old the pictures were when they were taken over */
     uint64_t worst_us, worst_part[3];     /* the longest drawing plus sending: drawing, plane, card */
     float biggest;                        /* the largest monster shown, px */
+    core_times follower, player;          /* what the two threads had used at the last block */
 } tally;
 
 /* The game before a step, to see afterwards what happened in it. */
@@ -48,7 +52,7 @@ void report_events(const snapshot *was, const game *g, int card_w, int card_h);
 
 /* The block of lines; starts the counters "since the last block" afresh. */
 void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint64_t latency_us,
-                  const settings *set, follower *f);
+                  const settings *set, follower *f, trigger *finger);
 
 /* Pictures the display has shown on its UI plane since it was switched on, from its own list
  * (/proc/display/plane): new ones and repeated ones. false: not to be read. */

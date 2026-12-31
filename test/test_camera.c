@@ -10,7 +10,9 @@
 #include <unistd.h>
 #include "bridge.h"
 #include "camera.h"
+#include "core.h"
 #include "scene.h"
+#include "source.h"
 
 #define FW        720
 #define FH        540
@@ -24,10 +26,15 @@ uint64_t now_us(void) {
     return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
 }
 
+void vlog(const char *fmt, ...) { (void)fmt; }
+
 static int made;         /* pictures the fake drone has handed out */
 static int lose_at = -1; /* the video is reported lost while waiting for this picture */
-int drone_next(dframe_t *out, int ms) {
+static int64_t age;      /* how long each has been on the screen when it is handed out, us */
+static int asked;        /* the source the camera side asks for */
+int source_next(dframe_t *out, int ms, int want, int64_t *shown) {
     (void)ms;
+    asked = want;
     static uint64_t next;
     const uint64_t t = now_us();
     if (next > t) usleep((useconds_t)(next - t));
@@ -41,6 +48,7 @@ int drone_next(dframe_t *out, int ms) {
     scene(data, FW, FH, (float)(PAN * made), 0, 0, 1);
     made++;
     *out = (dframe_t){ data, FW * FH * 3 / 2, FW, FH, now_us() };
+    *shown = (int64_t)out->pts_us - age;
     return 1;
 }
 
@@ -76,7 +84,7 @@ static void test_fold(void) {
 
 /* The video is lost while the camera side waits for a picture: that picture starts afresh. */
 static void test_forget_while_waiting(void) {
-    camera_configure(0, 1);
+    camera_configure(0, 1, SOURCE_AUTO);
     sighting s;
     for (int i = 0; i < 3; i++) assert(camera_next(&s) && s.kind == 1);
     assert(s.known); /* without a thread: looks itself */
@@ -89,8 +97,9 @@ static void test_forget_while_waiting(void) {
 
 /* A game that needs 80 ms a picture, while the camera delivers every 33 ms. */
 static void test_slow_game(void) {
-    camera_configure(0, 1);
+    camera_configure(0, 1, SOURCE_AUTO);
     assert(camera_start_thread());
+    core_want(true); /* whether or not it is granted here */
     float moved = 0;
     uint64_t age = 0;
     unsigned seen = 0, folded = 0, unknown = 0;
@@ -159,7 +168,25 @@ static void test_picture(void) {
     assert(!camera_picture(old.at, &q) && !camera_picture(0, &q));
 }
 
+/* How long the display had been showing a picture goes with it; what cannot be is cut off. */
+static void test_age(void) {
+    sighting s;
+    camera_configure(0, 1, SOURCE_SERVICE);
+    age = 12000;
+    assert(camera_next(&s) && asked == SOURCE_SERVICE && s.age_us >= 12000 && s.age_us < 40000);
+    age = -9000; /* it is not on the screen yet */
+    assert(camera_next(&s) && s.age_us >= -9000 && s.age_us < 0);
+    age = 5000000;
+    assert(camera_next(&s) && s.age_us == 200000);
+    age = -5000000;
+    assert(camera_next(&s) && s.age_us == -200000);
+    age = 0;
+    assert(camera_tid() == 0);
+}
+
 int main(void) {
+    test_age();
+    camera_forget();
     test_picture();
     test_since();
     test_fold();

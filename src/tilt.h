@@ -16,7 +16,8 @@ bool tilt_latest(attitude *a);
 
 /* Two switches of the radio, as the flight controller writes them into its OSD (Betaflight's element
  * "RC channels", set osd_rcchannels = trigger, trigger, guns, guns). */
-#define SWITCHES_OLD_US 1500000u /* no OSD for so long: they are not known any more (it may stand still for a second) */
+#define SWITCHES_OLD_US \
+    1500000u /* no OSD for so long: they are not known any more (it may stand still for a second) */
 typedef struct {
     bool there, two;   /* they are in the OSD; the second is another switch than the first */
     int trigger, guns; /* -1000 .. 1000 */

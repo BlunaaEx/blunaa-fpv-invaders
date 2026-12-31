@@ -192,14 +192,19 @@ typedef struct {
     bool tilted;     /* it comes from the drone's pitch and roll, not from the assumption that it hovers */
     bool show_level; /* draw it, to check the setting "Camera angle" */
     bool small_gun;
-    bool calm;        /* "Fewer flashes": nothing large flashes several times a second */
-    int level;        /* G_EASY.. */
-    bool soft;        /* glide into a remembered place instead of jumping there */
-    bool coarse;      /* large monsters are drawn from the nearest source pixel */
-    bool on_plane;    /* the living monster is shown on a display plane of its own (anchor.h) */
-    float max_share;  /* largest size a monster is shown and aimed at, as a share of the
+    bool calm;       /* "Fewer flashes": nothing large flashes several times a second */
+    int level;       /* G_EASY.. */
+    bool soft;       /* glide into a remembered place instead of jumping there */
+    bool coarse;     /* large monsters are drawn from the nearest source pixel */
+    bool on_plane;   /* the living monster is shown on a display plane of its own (anchor.h) */
+    float max_share; /* largest size a monster is shown and aimed at, as a share of the
                                       * card's height; 0: no limit */
-    bool walking;     /* setting: the monsters walk a few steps now and then */
+    bool walking;    /* setting: the monsters walk a few steps now and then */
+    /* the radio's switches (trigger.h) */
+    bool by_hand;     /* the player shoots, when `pulled`; false: the game does by itself */
+    bool pulled;      /* the trigger is held */
+    bool own_weapon;  /* a kill does not bring the next weapon */
+    bool swap;        /* the next weapon, please: done and taken back by the next step */
     uint8_t shade[3]; /* the light around the living monster, as its own; all 0: not used */
     int turning;      /* setting: 1 faces the way the drone flies, -1 away from it, 0 never */
     /* turned views */
@@ -286,6 +291,7 @@ void game_late(const game *g, const g_monster *a, motion newer, float remain, in
 bool game_ball(const game *g, const g_ball *b, uint64_t now, int card_w, int card_h, float *x, float *y,
                float *size);
 
-/* One step of the rules at time `now`: turn, forget, spawn, attacks, pick-ups, reload, aim and shoot. */
+/* One step of the rules at time `now`: turn, forget, spawn, attacks, pick-ups, reload, aim and shoot.
+ * Shooting is automatic unless by_hand is set. */
 void game_step(game *g, uint64_t now, int card_w, int card_h);
 #endif

@@ -9,7 +9,7 @@
  * folded into it (sighting_fold), so no movement is lost and the game never draws from an old one;
  * where folding is not allowed, the camera side waits.
  *
- * drone_open() and drone_close() stay with the caller.
+ * drone_open() stays with the caller; which of the two sources the pictures come from is up to source.c.
  */
 #ifndef FPV_INVADERS_CAMERA_H
 #define FPV_INVADERS_CAMERA_H
@@ -42,6 +42,7 @@ typedef struct {
     uint64_t at, track_us;  /* when the picture was taken over; how long looking took */
     bool rough;             /* step is only the shift of the whole picture (track.h) */
     unsigned folded;        /* earlier pictures whose movement is included in step */
+    int age_us;             /* how long the display had been showing the picture at `at`; < 0: not yet */
 } sighting;
 
 /* A sighting nobody has taken yet, and a newer one: makes `waiting` stand for both, so that the game
@@ -63,8 +64,8 @@ static inline bool sighting_fold(sighting *waiting, const sighting *next) {
     return true;
 }
 
-/* Settings, may change at any time. lens: correction in %; memory: remember views. */
-void camera_configure(int lens, int memory);
+/* Settings, may change at any time. lens: correction in %; memory: remember views; from: SOURCE_*. */
+void camera_configure(int lens, int memory, int from);
 /* The next picture starts afresh: the video was lost. */
 void camera_forget(void);
 /* Starts the camera thread. false: it could not be started; camera_next then looks itself. */
@@ -79,6 +80,8 @@ bool camera_picture(uint64_t at, picture *out);
 void camera_on_picture(void (*fn)(void));
 /* The next sighting. false: stopping, nothing to take (only with the thread). */
 bool camera_next(sighting *s);
+/* The camera thread's id, 0 without one. Any thread. */
+int camera_tid(void);
 /* Ends and joins the camera thread, if there is one. */
 void camera_stop(void);
 #endif
