@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Trouble with tinkerglass itself
+    url: https://github.com/tinkerglass-org/tinkerglass/issues
+    about: Connecting, installing, start at power-on, other mods

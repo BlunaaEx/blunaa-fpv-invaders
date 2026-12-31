@@ -35,6 +35,11 @@ srcs() { for s in "$@"; do printf '%s/src/%s.c ' "$M" "$s"; done; }
 echo "== game"
 check game $(objs game $RENDER) -lm
 
+echo "== flashing"
+# without the sanitizers: it draws thousands of pictures
+$CC -std=gnu11 -O2 -Wall -Wextra -Werror -I "$M/src" -I "$M/test" -I "$TG/device/sdk" "$M/test/test_flash.c" $(srcs game $RENDER) -lm -o t_flash
+./t_flash
+
 echo "== what is heard"
 check events $(objs game) -lm
 
@@ -42,7 +47,7 @@ echo "== sighting to world"
 check frame $(objs frame game track) -lm
 
 echo "== switch-off"
-check host $(objs host)
+check host $(objs host) -lpthread
 
 echo "== camera thread"
 check camera $(objs camera track) -lm -lpthread
@@ -80,6 +85,9 @@ check plane -lpthread
 
 echo "== late correction and own plane"
 check anchor $(objs anchor game $RENDER) -lm -lpthread
+
+echo "== damaged files"
+check fuzz $(objs report settings best game mixer record dvr $RENDER) -lm -lpthread
 
 echo "== log"
 check report $(objs report settings game layers $SOUND $RENDER) -lm -lpthread
@@ -129,6 +137,7 @@ fail() { echo "FAIL program: $*"; cat run/game.log 2>/dev/null || true; exit 1; 
 n=0
 fresh() { n=$((n + 1)); mkdir -p "$B/s$n/root/display" "$B/s$n/run"; cd "$B/s$n"; }
 start() { FAKE_DRONE=$1 "$B/app" & APP_PID=$!; }
+# until: a hit reddens the edges of the card for a moment, for one
 await() { i=0; until eval "$1"; do i=$((i + 1)); [ $i -lt 150 ] || fail "timeout: $1"; sleep 0.1; done; }
 stop() { "$B/app"; wait "$APP_PID" || fail "exit code after switch-off"; APP_PID=
          [ ! -e root/display/overlay ] && [ ! -L root/display/overlay ] && [ ! -e run/status ] || fail "left files behind"; }
@@ -145,7 +154,7 @@ planes() {
 fresh; start ""
 await 'test -s root/display/overlay && grep -q tone=green run/status'
 await 'grep -q ", card 1440x1080" run/game.log'     # drawing the art takes a while on a slow machine
-sleep 0.5; "$B/check_overlay" root/display/overlay 1440
+sleep 0.5; await '"$B/check_overlay" root/display/overlay 1440 2>/dev/null'
 stop; echo "program: start, overlay, switch-off ok"
 
 start ""                                            # same directory: the log before is kept
@@ -170,7 +179,7 @@ export FPV_SND_CARDS=cards FPV_SND_DIR=snd; start ""
 await 'test -s root/display/overlay && grep -q "test card 640x360" run/game.log'
 await '"$B/check_overlay" root/display/overlay testcard 2>/dev/null'      # drawn once the art is ready
 await 'grep -q ", card 1440x1080" run/game.log'
-sleep 0.5; "$B/check_overlay" root/display/overlay 1440
+sleep 0.5; await '"$B/check_overlay" root/display/overlay 1440 2>/dev/null'
 await 'grep -q "value=Running" run/status && grep -q "detail=Kills 0, score 0" run/status'
 grep -q "picture 720x540, brightness 110" run/game.log || fail "heartbeat line"
 await 'grep -q "audio:.*USB-Audio.*nodes: pcmC1D0p" run/game.log'
@@ -180,7 +189,7 @@ stop; FPV_TESTCARD_MS=300; echo "program: test card first, then the game, counte
 fresh; start pan
 await 'test -s root/display/overlay'
 await 'grep -q "monsters [1-9]" run/game.log'
-"$B/check_overlay" root/display/overlay 1440 tracked
+await '"$B/check_overlay" root/display/overlay 1440 tracked 2>/dev/null'
 grep -q "tracked [1-9]" run/game.log || fail "nothing tracked"
 grep -q "ms per frame" run/game.log || fail "no timing"
 # tinkerglass marks a line with one of these words as an error or a warning: the regular lines of a
@@ -191,7 +200,7 @@ stop; echo "program: moving picture is followed, monsters appear ok"
 
 fresh; start resize
 await 'test -s root/display/overlay && grep -q "frame 960x540, card 1920x1080" run/game.log'
-sleep 0.5; "$B/check_overlay" root/display/overlay 1920
+sleep 0.5; await '"$B/check_overlay" root/display/overlay 1920 2>/dev/null'
 stop; echo "program: change of video size ok"
 
 fresh; start silent
@@ -218,7 +227,7 @@ if RAM=$(mktemp -d /dev/shm/fpv_run_XXXXXX 2>/dev/null); then
     fresh; FPV_RAM=$RAM; start pan
     await 'grep -q "card: kept in memory" run/game.log && grep -q "monsters [1-9]" run/game.log'
     [ -L root/display/overlay ] && [ -s "$RAM/blunaa_fpv_invaders.card" ] || fail "the card is not in memory"
-    "$B/check_overlay" root/display/overlay 1440 tracked
+    await '"$B/check_overlay" root/display/overlay 1440 tracked 2>/dev/null'
     stop; FPV_RAM=none
     rmdir "$RAM" || fail "left the card in memory"
     echo "program: card in memory, removed at the end ok"
@@ -233,13 +242,25 @@ rc=0; wait "$APP_PID" || rc=$?; APP_PID=
 [ $rc = 1 ] && [ ! -e run/status ] && [ ! -e root/display/overlay ] || fail "dead service: rc=$rc"
 echo "program: media service died ok"
 
-fresh; printf 'threads=0\npredict=0\nmemory=0\nlate=0\nplane=0\nsmall_gun=1\nlens=3\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
+fresh; printf 'threads=0\npredict=0\nmemory=0\nlate=0\nplane=0\nsmall_gun=1\nlens=3\ncalm=true\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
 await 'grep -q "monsters [1-9]" run/game.log'
-grep -q "switches: predict 0, memory 0, threads 0, late 0, plane 0, small gun 1, lens 3 %" run/game.log || fail "switches"
+grep -q "switches: predict 0, memory 0, threads 0, late 0, plane 0, small gun 1, fewer flashes 1, lens 3 %" run/game.log || fail "switches"
 grep -q "views 1, recognised 0" run/game.log || fail "memory switch"
 await 'grep -q "settings: predict 0, display delay 10 ms, soft correction 1, coarse large monsters 0" run/game.log'
 unset TG_CONFIG_FILE
 stop; echo "program: all switches off, one thread ok"
+
+# a crash leaves its reason in the log, and the next start works
+fresh; start pan
+await 'grep -q "monsters [1-9]" run/game.log'
+kill -SEGV "$APP_PID"
+rc=0; wait "$APP_PID" || rc=$?; APP_PID=
+[ $rc = 139 ] || fail "crash: exit code $rc"
+grep -q "crash: signal 11 (memory)" run/game.log && grep -q "crash: at " run/game.log || fail "crash not logged"
+start pan
+await 'grep -q "crash: signal 11" run/game.prev.log 2>/dev/null && grep -q "monsters [1-9]" run/game.log'
+cp run/game.prev.log "$B/crash.log"
+stop; echo "program: a crash is logged, the next start works ok"
 
 fresh; FPV_TESTCARD_MS=300
 FAKE_DRONE=pan TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan" & APP_PID=$!
@@ -261,6 +282,7 @@ LD_LIBRARY_PATH="$B/hal" "$B/app"; wait "$APP_PID" || fail "plane: exit code aft
 grep -q "plane: given back, dji_arhome started again" run/game.log || fail "giving back not logged"
 ! grep -qE "$marked" run/game.log || fail "plane: a regular log line reads as an error"
 grep -q "screen: .*UI at place 2" run/game.log || grep -q "UI is above" run/game.log || fail "the UI's place is not logged"
+cp run/game.log "$B/plane.log"
 echo "program: takes the plane, shows the monster, gives everything back ok"
 
 # 2026-12-31: the goggles' UI was where the plane went, and all of it was gone from the screen. Now
@@ -280,7 +302,7 @@ planes 1 > planes.x; mv planes.x planes
 await 'grep -q "plane: given back, the goggles. UI needs its place" run/game.log'
 [ ! -e run/arhome.stopped ] || fail "arhome left stopped"
 await 'grep -q "anchor: late correction 1 .*plane 1, open 0" run/game.log'
-"$B/check_overlay" root/display/overlay 1440 tracked
+await '"$B/check_overlay" root/display/overlay 1440 tracked 2>/dev/null'
 LD_LIBRARY_PATH="$B/hal" "$B/app"; wait "$APP_PID" || fail "UI in the way: exit code"; APP_PID=
 echo "program: the goggles' UI stays in sight, whoever has its place ok"
 
@@ -374,7 +396,12 @@ fi
 
 echo "== manifest"
 python3 "$M/test/test_manifest.py"
+python3 "$M/test/test_project.py"
+python3 "$M/test/test_read_report.py" "$B/plane.log" "$B/crash.log"
 sh "$M/test/test_start_release.sh"
+cp "$TG/host/cli/src/build.ts" build.ts
+python3 "$M/tools/patch_build.py" build.ts
+grep -q 'copyFileSync(dst, join(out, "fpv_invaders.symbols"))' build.ts
 if command -v node >/dev/null && [ -d "$TG/node_modules" ]; then
     (cd "$TG" && node --import tsx "$M/test/test_manifest.mts" "$TG" "$M")
     T="$TG/host/core/src/report.blunaa_test.ts"      # a copy beside the original, for its imports

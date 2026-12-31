@@ -5,8 +5,26 @@ the numbers [Semantic Versioning](https://semver.org/): a new first number when 
 differently for the player, the second for new functions, the third for corrections.
 Mod and documents carry the same version.
 
+## 3.4.0 - 2026-12-31
+Not tested on goggles yet.
+
+### Added
+- Setting "Fewer flashes": no white flash on a hit monster, the muzzle flame of the fast weapons no longer flickers, slower blinking, at most two shown hits a second. A test measures what flashes more than three times a second: without the setting up to 9 % of the picture, with it up to 3 % and below the limit of the web accessibility guidelines (a quarter of any 10 degree field). README and release notes warn of flashing pictures.
+- Results at game over: kills, round, dodged shots, time.
+- Rounds: once all 18 kinds have been there, they come again stronger, up to the fifth round. "ROUND 2" announces it.
+- Sounds come from the side where the monster is, on the headphones and in the recording.
+- A hit monster stands still for a blink, longer after a strong shot, and bursts after that.
+- If the program crashes, its log says why, in which thread and where. `tools/read_report.py` sums up a support report.
+- Tests with thousands of damaged music, settings and system files, a weekly check against tinkerglass's newest state, pictures in the README, a form for problems, `SECURITY.md`.
+
+### Changed
+- While the picture is lost, or after a gap in the video, nothing can hit you: attacks are broken off, fireballs stop in the air, and for 1.5 seconds after that no monster attacks.
+- Game over is shown for 6 instead of 4 seconds.
+- The word HEALTH is as large as the weapon's name.
+- `tools/patch_report.py` also knows the report of tinkerglass's next version.
+
 ## 3.3.0 - 2026-12-31
-Not tested on goggles yet. First official release on GitHub. Pictures and rules are those of 3.2.2.
+First official release on GitHub. Not tested on goggles when it was released. Pictures and rules are those of 3.2.2.
 
 ### Added
 - 34 more sounds of Freedoom. Every kind of monster now has a voice of its own when it appears and when it is killed (soldiers share three, imps two, which change from round to round). Monsters cry out when they are hit, at most every 0.9 seconds, and five kinds are heard before they attack.

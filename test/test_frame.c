@@ -10,16 +10,17 @@
 #define W 1440
 #define H 1080
 
-static int played[32], plays;
-void sound_play(int which) {
+static int played[32], sides[32], plays;
+void sound_play(int which, int side) {
     assert(plays < 32);
+    sides[plays] = side;
     played[plays++] = which;
 }
 /* the recording gets the same sounds, with the time of the picture they belong to */
 static uint64_t recorded_at;
 static int recorded;
-void record_play(int which, uint64_t now) {
-    assert(plays && played[plays - 1] == which);
+void record_play(int which, int side, uint64_t now) {
+    assert(plays && played[plays - 1] == which && sides[plays - 1] == side);
     recorded_at = now;
     recorded++;
 }

@@ -21,6 +21,16 @@ cppcheck, shellcheck, ruff, codespell.
 - A change the player notices gets a line in `CHANGELOG.md`.
 - A new version changes `mod.json` (name, version, menu label), `README.md`, `CHANGELOG.md`, `docs/RELEASE_NOTES.md` and the status paper in `docs/` together. `test/test_manifest.py` checks it.
 
+## Moving to a newer tinkerglass
+
+The mod is built for one state of tinkerglass, 0.4.0. `tinkerglass_main.yml` tries the newest state every week. When a new version of tinkerglass is out:
+
+1. Is that check green? If not, its first red step says what changed.
+2. Put the version's commit into `build.yml` (twice), and the commit of its `mod-build.yaml` and `mod-release.yml` into `modpack.yml` and `release.yml` (the same one). `test/test_manifest.py` compares them.
+3. Its web app no longer takes mods from a bundle, only from releases and ZIP files. In `build.yml` build it with `--core-only` as the job `page` of the weekly check does; it is then only needed for a report with the game's logs.
+4. Rewrite "Install" in `README.md` and `docs/RELEASE_NOTES.md`: there is no "Just try it" any more. `VITE_TG_SOURCE: preview` was for that and can go.
+5. Try it on goggles before it is published: installing, starting, the display plane, sound, switching off, uninstalling.
+
 ## Rules for the code
 
 **Structure**

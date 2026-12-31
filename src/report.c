@@ -38,8 +38,9 @@ void report_events(const snapshot *was, const game *g, int card_w, int card_h) {
     if (g->health < was->health) vlog("hurt: health %d -> %d", was->health, g->health);
     if (g->dodged > was->dodged) vlog("dodged: a bullet, health %d", g->health);
     if (g->over_at && !was->over_at)
-        vlog("game over: kills %u, score %u, best %u%s", g->kills, g->score, g->best[g->easiest],
-             g->beaten ? " (new)" : "");
+        vlog("game over: kills %u, score %u, best %u%s; round %d, dodged %u, %u s", g->kills, g->score,
+             g->best[g->easiest], g->beaten ? " (new)" : "", game_round(g) + 1, g->dodged,
+             (unsigned)(g->played / 1000000u));
     else if (!g->over_at && was->over_at)
         vlog("new game: difficulty %d", g->level);
 }

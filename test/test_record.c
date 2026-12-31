@@ -142,10 +142,10 @@ static void test_places(void) {
         assert(tape_open(&t, "PLACES") && t.channels == 1);
         assert(!strcmp(t.name, pass ? "PLACES_2.wav" : "PLACES.wav")); /* never over an earlier one */
         t.start = zero;
-        t.todo[0] = (note){ PK_S_SHOTGUN, zero - 5 }; /* counts as the beginning */
-        t.todo[1] = (note){ PK_S_BOOM, zero + 1000000 };
-        t.todo[2] = (note){ PK_S_ITEM, zero + 1000000 };
-        t.todo[3] = (note){ PK_S_BOOM, zero + 2345678 };
+        t.todo[0] = (note){ PK_S_SHOTGUN, 0, zero - 5 }; /* counts as the beginning */
+        t.todo[1] = (note){ PK_S_BOOM, 0, zero + 1000000 };
+        t.todo[2] = (note){ PK_S_ITEM, 0, zero + 1000000 };
+        t.todo[3] = (note){ PK_S_BOOM, 0, zero + 2345678 };
         t.waiting = 4;
         if (pass) /* in uneven steps */
             for (uint64_t to = 77; to < (uint64_t)3 * RATE; to += 3001) assert(tape_roll(&t, to));
@@ -168,7 +168,7 @@ static void test_places(void) {
     } SHOULD[] = { { PK_S_SHOTGUN, 0 }, { PK_S_BOOM, 48000 }, { PK_S_ITEM, 48000 }, { PK_S_BOOM, 112592 } };
     for (int i = 0; i < 4; i++) {
         mix_effects one = { 0 };
-        effects_start(&one, SHOULD[i].which);
+        effects_start(&one, SHOULD[i].which, 0);
         effects_add(&one, hand + 2 * SHOULD[i].at, (int)(3L * RATE - SHOULD[i].at), RATE, EFFECT_GAIN);
     }
     for (int i = BEEP; i < 3 * RATE; i++)
@@ -196,8 +196,8 @@ static void game_for(int ms, const char *video) {
             plays = 0;
         }
         if (i % 25 == 0) {
-            record_play(PK_S_BOOM, now);
-            played[plays++] = (note){ PK_S_BOOM, now };
+            record_play(PK_S_BOOM, 0, now);
+            played[plays++] = (note){ PK_S_BOOM, 0, now };
         }
         if (video && i % 10 == 0) grow(video);
         usleep(10000);
@@ -215,7 +215,7 @@ static void test_thread(void) {
     const char *video = "c/DCIM/100MEDIA/DJI_0001.MOV";
     wav("m.wav", 1, 1, 16, 48000, 20000, 4000);
     heard_at = 0;
-    record_play(PK_S_BOOM, 1); /* before opening: ignored */
+    record_play(PK_S_BOOM, 0, 1); /* before opening: ignored */
     assert(!record_mark(1));
     record_close();
 
@@ -223,8 +223,8 @@ static void test_thread(void) {
     record_open("c", "m.wav");
     game_for(700, NULL);
     assert(record_report().card && !record_report().filming && !exists("c/FPV_INVADERS") && !marks);
-    record_play(-1, 1);
-    record_play(PK_SOUNDS, 1);
+    record_play(-1, 0, 1);
+    record_play(PK_SOUNDS, 0, 1);
     /* a video begins: so does the sound, with one picture; the video ends: so does the sound */
     game_for(1500, video);
     record_state s = record_report();
@@ -355,7 +355,7 @@ static void test_notes(void) {
     noted = 0;
     state.dropped = 0;
     assert(record_mark(100) && !record_mark(200));
-    for (int i = 0; i < NOTES + 3; i++) record_play(PK_S_ITEM, 100);
+    for (int i = 0; i < NOTES + 3; i++) record_play(PK_S_ITEM, 0, 100);
     assert(noted == NOTES && record_report().dropped == 3);
     armed = false;
     start = 0;

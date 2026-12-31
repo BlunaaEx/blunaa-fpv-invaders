@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/* Draws four moments of the game with the game's own renderer, for make_pictures.py.
+ * pictures DIRECTORY: writes 1.raw .. 4.raw, 1440x1080 pixels, straight-alpha BGRA. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "game.h"
+#include "render.h"
+
+#define W   1440
+#define H   1080
+#define NOW 100000000u
+
+static g_monster monster(int kind, float x, float y, float size) {
+    return (g_monster){ .x = x,
+                        .y = y,
+                        .size = size,
+                        .born = 1000000,
+                        .hp = 9,
+                        .max_hp = 9,
+                        .kind = kind,
+                        .next_attack = (uint64_t)-1,
+                        .used = true };
+}
+
+static game scene(int which) {
+    game g;
+    game_init(&g, 1);
+    g.tracking = true;
+    g.next_spawn = (uint64_t)-1;
+    g.small_gun = true;
+    switch (which) {
+    case 0: /* an imp in the sights */
+        g.a[0] = monster(4, 700, 560, 330);
+        g.target = 0;
+        g.aim_since = NOW - 200000;
+        g.score = 1700, g.kills = 4;
+        g.weapon = 4, g.ammo = 31; /* the plasma rifle */
+        break;
+    case 1: /* its fireball is on the way */
+        g.a[0] = monster(12, 420, 520, 400);
+        g.a[0].attack_at = NOW - 350000;
+        g.ball[0] = (g_ball){ 420, 500, 860, 560, NOW - 1450000, true, false, 0 };
+        g.score = 4300, g.kills = 11, g.health = 63;
+        g.weapon = 6, g.ammo = 2; /* the railgun */
+        break;
+    case 2: /* hit: it bursts, a pick-up is waiting */
+        g.a[0] = monster(8, 735, 500, 380);
+        g.a[0].hit_at = g.a[0].shown_hit = g.a[0].died = NOW - 330000;
+        g.a[0].blown = true;
+        g.shot_at = NOW - 330000;
+        g.drop[0] = (g_drop){ .x = 1050,
+                              .y = 690,
+                              .size = 90,
+                              .first = 90,
+                              .born = NOW - 3000000,
+                              .used = true,
+                              .pool = G_ROCKETS };
+        g.score = 2900, g.kills = 8, g.health = 81;
+        g.weapon = 3, g.ammo = 3; /* the rocket launcher */
+        break;
+    default: /* game over */
+        g.a[0] = monster(13, 1010, 470, 420);
+        g.score = 7250, g.kills = 21, g.spawned = 22, g.dodged = 9, g.health = 0;
+        g.played = 324000000u;
+        g.over_at = NOW - 1500000;
+        g.best[G_NORMAL] = 7250, g.beaten = true;
+    }
+    return g;
+}
+
+int main(int argc, char **argv) {
+    static uint32_t px[W * H];
+    if (argc != 2) return 2;
+    for (int i = 0; i < 4; i++) {
+        const game g = scene(i);
+        char path[400];
+        snprintf(path, sizeof path, "%s/%d.raw", argv[1], i + 1);
+        game_canvas_reset();
+        game_draw(&g, NOW, px, W, H);
+        FILE *f = fopen(path, "wb");
+        if (!f || fwrite(px, sizeof px, 1, f) != 1 || fclose(f) != 0) return 1;
+    }
+    return 0;
+}

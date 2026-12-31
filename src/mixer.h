@@ -19,15 +19,18 @@
 typedef struct {
     struct {
         int sound;
-        uint64_t pos; /* 32.32 samples of the clip */
+        int left, right; /* loudness on each side, of 256 */
+        uint64_t pos;    /* 32.32 samples of the clip */
         bool used;
         unsigned age;
     } v[MIX_VOICES];
     unsigned age, played, stolen; /* the last two: since the start, for the log */
 } mix_effects;
 
-/* starts a sound (PK_S_*) on a free voice, or on the one that has played longest */
-void effects_start(mix_effects *e, int which);
+/* Starts a sound (PK_S_*) on a free voice, or on the one that has played longest. side: where it is
+ * heard, -100 left .. 0 middle .. 100 right; the near ear hears it in full, the far ear less, never
+ * nothing: that is unpleasant in headphones. */
+void effects_start(mix_effects *e, int which, int side);
 void effects_stop(mix_effects *e); /* all of them; the counters stay */
 bool effects_heard(const mix_effects *e);
 /* Adds n pairs at `rate` to sum and moves on. gain: of one 8 bit step. */

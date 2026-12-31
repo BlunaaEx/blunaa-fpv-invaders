@@ -29,7 +29,7 @@ One program, `fpv_invaders`, in C. All sources are in `src/`; each header says w
 | Output | `overlay.c`, `card_write.h`, `plane.c`, `sound.c`, `record.c` | the overlay card file, the display plane, PCM sound, the sound file | rules |
 | Sound helpers | `mixer.c`, `dvr.c` | mixing effects and music; whether DJI's recorder is running | devices, threads |
 | Program | `main.c`, `host.c`, `settings.c`, `report.c`, `best.c` | start, loop, shut-down; signals, status; settings; log; highest scores | |
-| Shared | `views.h`, `clock.h` | the three view numbers used by world and art; the clock | |
+| Shared | `views.h`, `clock.h`, `thread.h` | the three view numbers used by world and art; the clock; names for the threads | |
 
 ## Coordinates and time
 
@@ -62,7 +62,15 @@ One program, `fpv_invaders`, in C. All sources are in `src/`; each header says w
 - Monsters: `art_view(kind, view, frame)` draws a source picture as cubes into 256 x 256 px when first needed and keeps the last 32. The log tells how many were built and the slowest.
 - Weapons are blitted from the coded pictures, scaled by `ART_GUN_SCALE` (card px per gun pixel at 1080 lines).
 - The world only notes what happened (`game.events`, `PK_S_*`); `frame.c` turns it into sounds. Which sounds a kind of monster has is in its row of `G_KIND`; variants are chosen by counting (`voice`), not by `chance`, so sounds never change how a game goes. `test_events.c` checks that every sound is used.
+- Each event has a side, -100 left to 100 right: where the monster is on the card, 0 for what is your own. The far ear hears a sound from the edge at three eighths of its strength.
 - `mixer.c` plays eight at once. When all are in use, a sound that is playing twice or more takes its own oldest voice, any other the oldest of all.
+
+## Rules that depend on time (`game.c`)
+
+- Rounds: `game_round` counts from what has appeared (`spawned / G_KINDS`), nothing else remembers it. Hit points grow by half with each, attacks come a tenth sooner, both until the fifth (`G_ROUNDS`).
+- Lost picture: `tracking` false, or more than `G_GAP_US` since the last step: `hold_fire` breaks attacks off and moves the start of a fireball's flight on, so that it hangs in the air. `G_FIND_US` later monsters attack again.
+- Hit stop: after `hit_at` a monster is drawn as it was then for `stop_us` (`game_still`); a killed one bursts only afterwards. Only the drawing stands still, the world goes on.
+- "Fewer flashes" (`calm`): `shown_hit` is the last hit that may be shown, at most every `G_CALM_US`. `test/test_flash.c` measures the share of the picture that flashes more than three times a second.
 
 ## Keeping the monster in place until the last moment (`anchor.c`, `plane.c`)
 
@@ -98,6 +106,8 @@ Two layers are put together for the card, tile by tile (32 x 32 px), and only ch
 
 One line per event and a block every 5 s (after ten minutes every 20 s), kept as `game.log`; earlier runs are `game.prev.log`, `game.prev2.log` to `game.prev5.log`. The directory is on the goggles' flash, so a log that has grown past 256 KB loses its middle (`log_to` in `host.c`) and keeps its beginning and end. tinkerglass colours lines by the words they contain; see the top of `report.h` before wording a new one.
 
+A crash (`host_log_crashes`) writes two lines and lets the program end as it would have: the signal, the address, the thread and what it was doing (`host_doing`), then the places in the program that were being run, as offsets from its beginning. `llvm-symbolizer --obj=fpv_invaders.symbols 0x16a4` turns them into file and line. The file belongs to one build: Actions → "Test, build and publish web app" → the run of that version → artifact `symbols`, kept for 90 days. Written with nothing but `write`, because nothing else may be used there.
+
 ## Tests
 
 | What | Where |
@@ -108,7 +118,12 @@ One line per event and a block every 5 s (after ten minutes every 20 s), kept as
 | tracking, fast loops, settings, prediction, capture | the other `test/test_*.c` |
 | the whole program with a fake camera, also under the thread sanitizer | `test/run.sh` |
 | display plane and late correction, with a stand-in display library | `test/test_plane.c`, `test/test_anchor.c`, `test/fake_hal.c` |
-| log | `test/test_report.c` |
+| log | `test/test_report.c`, `test/test_host.c` (crashes, shortening) |
+| how much flashes | `test/test_flash.c` |
+| damaged files | `test/test_fuzz.c`; with libFuzzer: `test/fuzz.sh` |
+| manifest, workflows, pictures, links | `test/test_manifest.py`, `test/test_project.py` |
+| support report | `test/test_report.mts`, `test/test_read_report.py` |
+| tinkerglass's newest state, once a week | `.github/workflows/tinkerglass_main.yml` |
 | sound: mixing, headphones, recording | `test/test_mixer.c`, `test/test_sound.c`, `test/test_record.c`, `test/check_sound.py` |
 | layout, static analysis, spelling | `test/lint.sh` |
 | same pixels and rules as an earlier commit (run by hand) | `tools/compare_golden.sh` |

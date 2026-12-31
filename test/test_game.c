@@ -288,7 +288,8 @@ static void test_weapons(void) {
         for (int k = 0; k < G_MONSTERS; k++) {
             g_monster *a = &g.a[k];
             if (!a->used) continue;
-            assert(a->kind == i % G_KINDS && a->hp == G_KIND[a->kind].hp && a->max_hp == a->hp);
+            assert(a->kind == i % G_KINDS && a->max_hp == a->hp &&
+                   a->hp == G_KIND[a->kind].hp * (i < G_KINDS ? 2 : 3) / 2);
             kinds |= 1u << a->kind;
             found++;
             a->used = false;
@@ -435,6 +436,150 @@ static void test_pickups(void) {
     g.drop[0] = (g_drop){ .x = 100, .y = 900, .size = 100, .first = 100, .born = now, .used = true };
     run_for(&g, &now, G_DROP_US);
     assert(!g.drop[0].used);
+}
+
+/* Each round of all the kinds is harder than the one before, up to a point, and brings more. */
+static void test_rounds(void) {
+    game g;
+    game_init(&g, 3);
+    assert(game_round(&g) == 0 && !g.round_at);
+    uint64_t now = 1000000;
+    int before = 0;
+    for (int round = 0; round < G_ROUNDS + 2; round++) {
+        g.a[0].used = false;
+        g.spawned = (unsigned)(round * G_KINDS);
+        g.next_spawn = 1;
+        g.occupied = false;
+        game_step(&g, now += STEP, W, H);
+        assert(g.spawned == (unsigned)(round * G_KINDS + 1) && game_round(&g) == round);
+        g_monster *a = &g.a[0];
+        assert(a->used && a->kind == 0 && a->hp == a->max_hp);
+        assert(round < G_ROUNDS ? a->hp > before : a->hp == before);
+        before = a->hp;
+        assert(round ? g.round_at == now : !g.round_at); /* the first one is not announced */
+        /* the points go with the hit points */
+        a->x = W / 2, a->y = H / 2, a->size = 300, a->hp = 1, a->next_attack = G_NEVER;
+        const unsigned score = g.score;
+        for (int i = 0; i < 100 && !a->died; i++) game_step(&g, now += STEP, W, H);
+        assert(a->died && g.score - score == (unsigned)(G_POINTS * before / 3));
+        now += G_DEATH_US;
+        game_step(&g, now, W, H);
+    }
+    /* attacks come sooner */
+    uint64_t pause[2];
+    for (int late = 0; late < 2; late++) {
+        one(&g, 100, 100, 150);
+        g.spawned = late ? 4 * G_KINDS + 1 : 1;
+        g.health = G_HEALTH;
+        g.a[0].next_attack = 0;
+        now = 1000000;
+        game_step(&g, now, W, H);
+        while (g.a[0].attack_at) game_step(&g, now += STEP, W, H);
+        pause[late] = g.a[0].next_attack - now;
+    }
+    assert(pause[1] < pause[0] && pause[1] > pause[0] / 2);
+}
+
+/* While the picture is not being followed nobody can dodge: no attack goes on, fireballs hang in the
+ * air, and afterwards there is time to find one's way. */
+static void test_lost(void) {
+    game g;
+    uint64_t now = 1000000;
+    for (int kind = 0; kind < G_KINDS; kind++) {
+        one(&g, 100, 100, 400);
+        g.a[0].kind = kind;
+        g.a[0].next_attack = 0;
+        game_step(&g, now += STEP, W, H);
+        assert(g.a[0].attack_at == now);
+        g.tracking = false;
+        run_for(&g, &now, 20000000u);
+        assert(g.health == G_HEALTH && !g.a[0].attack_at && !g.ball[0].used && !g.dodged);
+        g.tracking = true;
+        run_for(&g, &now, G_FIND_US - 2 * STEP);
+        assert(!g.a[0].attack_at);
+        run_for(&g, &now, 3 * STEP);
+        assert(g.a[0].attack_at);
+    }
+    /* the same after a gap in the video, although the picture is followed */
+    one(&g, 100, 100, 400);
+    g.a[0].next_attack = 0;
+    game_step(&g, now += STEP, W, H);
+    assert(g.a[0].attack_at == now);
+    game_step(&g, now += 5000000, W, H);
+    assert(!g.a[0].attack_at && g.health == G_HEALTH && !g.dodged);
+    one(&g, 100, 100, 150);
+    /* to a little beside the crosshair, as they fly: the gun would shoot it down otherwise */
+    g.ball[0] = (g_ball){ 1200, 300, 720 + .14f * H, 540, now, true, false, PK_S_FIREBALL_HIT };
+    run_for(&g, &now, G_BALL_US / 4);
+    float x[2], y[2], size[2];
+    assert(game_ball(&g, &g.ball[0], now, W, H, &x[0], &y[0], &size[0]));
+    g.tracking = false;
+    run_for(&g, &now, 3 * G_BALL_US);
+    assert(game_ball(&g, &g.ball[0], now, W, H, &x[1], &y[1], &size[1]));
+    assert(fabsf(x[0] - x[1]) < .01f && fabsf(y[0] - y[1]) < .01f && g.health == G_HEALTH);
+    g.tracking = true;
+    run_for(&g, &now, G_BALL_US);
+    assert(!g.ball[0].used && g.health == G_HEALTH - 20);
+}
+
+/* A hit monster stands still for a moment, longer after a strong shot, and bursts only then. */
+static void test_hit_stop(void) {
+    game g;
+    uint64_t stop[2];
+    for (int strong = 0; strong < 2; strong++) {
+        one(&g, 720, 540, 300);
+        g.weapon = strong ? 6 : 2; /* the railgun, the chaingun */
+        g.ammo = 3;
+        g.a[0].hp = g.a[0].max_hp = 1000;
+        uint64_t now = 1000000;
+        while (!g.hits) game_step(&g, now += STEP, W, H);
+        const g_monster *a = &g.a[0];
+        stop[strong] = a->stop_us;
+        assert(a->hit_at == now && game_still(a, now) == now);
+        assert(game_still(a, now + a->stop_us - 1) == now &&
+               game_still(a, now + a->stop_us) == now + a->stop_us);
+        const float bob = draw_bob(a, 0, now);
+        assert(draw_bob(a, 0, now + a->stop_us - 1) == bob &&
+               draw_bob(a, 0, now + a->stop_us + 90000) != bob);
+        assert(draw_frame(a, 0, now) == draw_frame(a, 0, now + a->stop_us - 1));
+    }
+    assert(stop[0] >= 30000 && stop[0] < stop[1] && stop[1] <= 120000);
+    /* killed: the whole monster first, then what becomes of it; gone when the slot is given up */
+    g_monster dead = peaceful(720, 540, 300, 0);
+    dead.hit_at = dead.shown_hit = dead.died = 5000000;
+    dead.stop_us = stop[1];
+    uint32_t *px = calloc(W * H, 4), *later = calloc(W * H, 4);
+    draw_monster((surface){ px, W, H, NULL }, &dead, 0, dead.died + stop[1] - 1, ART_FRONT, false);
+    g_monster alive = dead;
+    alive.died = 0;
+    draw_monster((surface){ later, W, H, NULL }, &alive, 0, dead.died + stop[1] - 1, ART_FRONT, false);
+    assert(!memcmp(px, later, (size_t)W * H * 4));
+    memset(px, 0, (size_t)W * H * 4);
+    draw_monster((surface){ px, W, H, NULL }, &dead, 0, dead.died + stop[1], ART_FRONT, false);
+    assert(memcmp(px, later, (size_t)W * H * 4) != 0);
+    memset(px, 0, (size_t)W * H * 4);
+    draw_monster((surface){ px, W, H, NULL }, &dead, 0, dead.died + G_DEATH_US, ART_FRONT, false);
+    for (int i = 0; i < W * H; i++) assert(!px[i]);
+    free(px);
+    free(later);
+}
+
+/* the time played, without the times in which there was no video */
+static void test_played(void) {
+    game g;
+    uint64_t now = 1000000;
+    one(&g, 100, 100, 150);
+    game_step(&g, now, W, H);
+    run_for(&g, &now, 5000000u);
+    const uint64_t before = g.played;
+    assert(before > 4900000u && before < 5100000u);
+    game_step(&g, now += 60000000u, W, H);
+    assert(g.played == before);
+    g.over_at = now;
+    run_for(&g, &now, G_OVER_US / 2);
+    assert(g.played == before && g.over_at); /* stands still while it is shown */
+    run_for(&g, &now, G_OVER_US);
+    assert(!g.over_at && g.played < G_OVER_US);
 }
 
 /* the highest score is kept for the easiest level a round was played at */
@@ -677,7 +822,7 @@ static void test_layers(void) {
 static void test_hud_fields(void) {
     enum { CROSS = 2 }; /* game_redrawn: 1 is the gun */
 #define FIELD(f) (1u << (2 + (f)))
-    enum { STEPS = 20 };
+    enum { STEPS = 24 };
     uint32_t *a = malloc((size_t)W * H * 4), *seen[STEPS], *b = malloc((size_t)W * H * 4);
     game g, at[STEPS];
     unsigned redone[STEPS];
@@ -722,6 +867,18 @@ static void test_hud_fields(void) {
             break;
         case 18: g.marked_at = now - G_MARK_US; break; /* the square is gone, the word is not */
         case 19: g.marked_at = now - G_NOTE_US; break;
+        case 20: /* the second round begins: ROUND 2 */
+            g.unlocked_at = 0;
+            g.spawned = G_KINDS + 1;
+            g.round_at = now - 1000;
+            break;
+        case 21: g.round_at = now - G_ROUND_US; break;
+        case 22: /* game over with results: 3:07 */
+            g.over_at = now;
+            g.kills = 18;
+            g.played = 187000000u;
+            break;
+        case 23: g.over_at = 0; break;
         case 13:
             g.weapon = 12;
             g.ammo = 0;
@@ -753,6 +910,15 @@ static void test_hud_fields(void) {
             assert(seen[17][p] == 0xFFFFFFFFu && seen[18][p] == seen[16][p]);
         }
     assert(redone[18] == 0 && (redone[17] & FIELD(HUD_CENTRE)) && (redone[19] & FIELD(HUD_CENTRE)));
+    assert(redone[20] == FIELD(HUD_CENTRE) && redone[21] == FIELD(HUD_CENTRE) &&
+           memcmp(seen[20], seen[21], (size_t)W * H * 4) != 0);
+    /* the results are above the crosshair and do not touch it */
+    int written = 0;
+    for (int y = 354; y < 450; y++)
+        for (int x = W / 2 - 200; x < W / 2 + 200; x++) written += seen[22][y * W + x] == COL_AMBER;
+    assert(written > 100);
+    for (int y = 480; y < 600; y++)
+        for (int x = W / 2 - 60; x < W / 2 + 60; x++) assert(seen[22][y * W + x] == seen[23][y * W + x]);
     assert((redone[16] & FIELD(HUD_CENTRE)) && memcmp(seen[15], seen[16], (size_t)W * H * 4));
     for (int i = 0; i < STEPS; i++) {
         game_canvas_reset();
@@ -926,6 +1092,10 @@ int main(void) {
     test_attacks();
     test_pickups();
     test_best();
+    test_rounds();
+    test_lost();
+    test_hit_stop();
+    test_played();
     test_pictures();
     puts("game: spawn, camera motion, aim, shot, reload, weapons, monsters, attacks, pick-ups, HUD and "
          "clipping ok");

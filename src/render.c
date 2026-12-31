@@ -166,6 +166,8 @@ static readout keys_of(const game *g, uint64_t now, bool busy, part_key key[PART
     r.banner = g->unlocked_at && now - g->unlocked_at < G_BANNER_US;
     if (g->marked_at && now - g->marked_at < G_NOTE_US)
         r.note = NOTE_SOUND;
+    else if (g->round_at && now - g->round_at < G_ROUND_US)
+        r.note = NOTE_ROUND; /* which one changes only while none is shown */
     else if (g->took_at && now - g->took_at < G_NOTE_US)
         r.note = g->took_health ? NOTE_HEALTH : NOTE_AMMO;
     else if (g->dodged_at && now - g->dodged_at < G_NOTE_US)

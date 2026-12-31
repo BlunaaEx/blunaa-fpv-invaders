@@ -277,7 +277,7 @@ void gfx_sprite_coarse(surface s, surface src, float x0, float y0, float w, floa
 }
 
 /* strokes on a 4 x 6 grid: two digits are one point, '|' lifts the pen */
-static const char *const GLYPH[36] = {
+static const char *const GLYPH[37] = {
     "10 30 41 45 36 16 05 01 10|14 32",
     "11 20 26|16 36",
     "01 10 30 41 42 06 46",
@@ -314,9 +314,10 @@ static const char *const GLYPH[36] = {
     "00 46|40 06",
     "00 23 40|23 26",
     "00 40 06 46",
+    "21 22|24 25", /* : */
 };
 
-/* glyph order: 0-9 then A-Z */
+/* glyph order: 0-9, A-Z, then the colon */
 float gfx_text_width(const char *t, float height) {
     const size_t n = strlen(t);
     return n ? (float)n * height - height / 3 : 0; /* glyph 2/3 of the height, gap 1/3 */
@@ -327,7 +328,10 @@ void gfx_text(surface s, float x, float y, float height, const char *t, uint32_t
     for (; *t; t++) {
         const float left = x;
         x += height;
-        const int k = *t >= '0' && *t <= '9' ? *t - '0' : *t >= 'A' && *t <= 'Z' ? *t - 'A' + 10 : -1;
+        const int k = *t >= '0' && *t <= '9'   ? *t - '0'
+                      : *t >= 'A' && *t <= 'Z' ? *t - 'A' + 10
+                      : *t == ':'              ? 36
+                                               : -1;
         if (k < 0) continue;
         pt last = { 0, 0 };
         int pen = 0;

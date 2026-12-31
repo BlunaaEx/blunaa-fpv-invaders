@@ -84,7 +84,7 @@ static void test_volume(void) {
     assert(!audible());
     add_music(sum, PERIOD, 48000);
     assert(sum[2] == 0);
-    effects_start(&effects, PK_S_BOOM);
+    effects_start(&effects, PK_S_BOOM, 0);
     assert(audible());
     sound_volume(0);
     assert(!audible());
@@ -126,16 +126,16 @@ int main(void) {
     refuse = 0;
 
     /* the thread */
-    sound_play(PK_S_BOOM); /* before opening: ignored */
+    sound_play(PK_S_BOOM, 0); /* before opening: ignored */
     sound_close();
     set(&written, 0);
     set(&loud, 0);
     logged[0] = 0;
     sound_open("cards", ".", "nothing.wav");
     assert(strstr(logged, "no music file at nothing.wav"));
-    sound_play(PK_S_BOOM);
-    sound_play(-1);
-    sound_play(PK_SOUNDS);
+    sound_play(PK_S_BOOM, 0);
+    sound_play(-1, 0);
+    sound_play(PK_SOUNDS, 0);
     wait_for(&written, 3);
     assert(get(&loud) > 0);
     set(&gap, 1);          /* the card ran dry: prepared again */
@@ -143,7 +143,7 @@ int main(void) {
     sound_stats s = sound_report();
     assert(s.played == 1 && s.opens == 1 && s.underruns == 1 && s.errors == 0);
     const int before = get(&written);
-    sound_play(PK_S_ITEM); /* and taken again for the next */
+    sound_play(PK_S_ITEM, 0); /* and taken again for the next */
     wait_for(&written, before + 2);
     set(&unplug, 1);
     for (int i = 0; i < 3000 && !sound_report().errors; i++) usleep(2000);
@@ -151,7 +151,7 @@ int main(void) {
     set(&unplug, 0);
     text("cards", ""); /* no card: silent */
     const int now = get(&written);
-    sound_play(PK_S_ITEM);
+    sound_play(PK_S_ITEM, 0);
     usleep(50000);
     assert(get(&written) == now);
     sound_close();

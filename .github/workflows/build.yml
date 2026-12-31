@@ -1,7 +1,7 @@
 name: Test, build and publish web app
 on:
   push:
-    branches: [main]
+    branches: [main, "next/**"] # next/...: a version in the making; only main is published
   pull_request:
   workflow_dispatch:
 permissions:
@@ -66,12 +66,19 @@ jobs:
           cp -r ../mod/mod.json ../mod/src mods/blunaa_fpv_invaders/
           ids=$(cd mods && ls | grep -vE '^(template|crashtest)$' | paste -sd,)
           python3 ../mod/tools/patch_report.py host/core/src/report.ts
+          python3 ../mod/tools/patch_build.py host/cli/src/build.ts
           ./tg dev build --no-cache --only="$ids"
           ./tg web --build --bundle="$(ls out/tinkerglass-*.zip)" --base="/${GITHUB_REPOSITORY#*/}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: bundle
           path: platform/out/tinkerglass-*.zip
+      # the program of the published page with its symbols, to look up a crash (docs/ARCHITECTURE.md)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: symbols
+          path: platform/out/fpv_invaders.symbols
+          if-no-files-found: error
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         if: github.event_name != 'pull_request'
         with:

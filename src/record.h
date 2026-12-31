@@ -38,8 +38,9 @@ void record_music(bool on);
 /* To be asked for each picture, before its sounds are played. true: a sound file begins with this
  * picture, it has to show the mark. */
 bool record_mark(uint64_t now);
-/* a sound (PK_S_*) that belongs to the picture of time `now`; never waits for the card */
-void record_play(int which, uint64_t now);
+/* A sound (PK_S_*) that belongs to the picture of time `now`; never waits for the card. side: as for
+ * sound_play; heard in stereo files only. */
+void record_play(int which, int side, uint64_t now);
 
 record_state record_report(void);
 void record_close(void); /* finishes the file */

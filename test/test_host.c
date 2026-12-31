@@ -2,6 +2,7 @@
 /* Host test: the switch-off signals the running program, whatever number the lock file shows. */
 #include <assert.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,7 @@
 #include <unistd.h>
 #include "bridge.h"
 #include "host.h"
+#include "thread.h"
 
 #define LOCK "test.lock"
 
@@ -41,6 +43,12 @@ static pid_t holder(int old) {
 static void ended_by_switch_off(pid_t pid) {
     int st;
     assert(waitpid(pid, &st, 0) == pid && WIFSIGNALED(st) && WTERMSIG(st) == SIGTERM);
+}
+
+static void *crash_there(void *number) {
+    thread_name("other");
+    raise(*(const int *)number);
+    return NULL;
 }
 
 /* A log of a long game keeps its beginning and its end and stays small; every line stays whole. */
@@ -88,6 +96,47 @@ static void test_log(void) {
     remove("test.log");
 }
 
+/* A crash leaves its reason in the log, and the program still ends by it. */
+static void test_crash(void) {
+    static const struct {
+        int number;
+        const char *said;
+    } KIND[] = { { SIGSEGV, "signal 11 (memory)" },
+                 { SIGABRT, "signal 6 (gave up)" },
+                 { SIGFPE, "signal 8," } };
+    for (int thread = 0; thread < 2; thread++)
+        for (int i = 0; i < 3; i++) {
+            const pid_t child = fork();
+            assert(child >= 0);
+            if (!child) {
+                if (!log_to("crash.log")) _exit(9);
+                host_log_crashes();
+                vlog("the line before");
+                host_doing("being tested");
+                pthread_t other;
+                if (!thread)
+                    raise(KIND[i].number);
+                else if (pthread_create(&other, NULL, crash_there, (void *)&KIND[i].number) == 0)
+                    pthread_join(other, NULL);
+                _exit(8);
+            }
+            int status;
+            assert(waitpid(child, &status, 0) == child);
+            assert(WIFSIGNALED(status) && WTERMSIG(status) == KIND[i].number);
+            char text[2000] = "";
+            FILE *f = fopen("crash.log", "r");
+            assert(f && fread(text, 1, sizeof text - 1, f) > 0);
+            fclose(f);
+            assert(!strncmp(text, "the line before\ncrash: ", 23) && strstr(text, KIND[i].said));
+            assert(strstr(text, "\ncrash: at ") && text[strlen(text) - 1] == '\n');
+            if (thread)
+                assert(strstr(text, "thread other") && !strstr(text, "while"));
+            else
+                assert(strstr(text, "while being tested"));
+        }
+    remove("crash.log");
+}
+
 int main(void) {
     remove(LOCK);
     const pid_t bystander = fork();
@@ -111,7 +160,8 @@ int main(void) {
     kill(bystander, SIGKILL);
     waitpid(bystander, NULL, 0);
     remove(LOCK);
+    test_crash();
     test_log(); /* last: from here on vlog goes to that file */
-    puts("host: switch-off and log ok");
+    puts("host: switch-off, crash and log ok");
     return 0;
 }

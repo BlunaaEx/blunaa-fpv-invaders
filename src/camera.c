@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 #include "bridge.h"
+#include "thread.h"
 
 static int g_lens, g_memory = 1, g_forget; /* set by the main thread */
 static int g_done;                         /* camera_stop was called */
@@ -135,6 +136,7 @@ static void box_wait(int while_full) {
 
 static void *camera_thread(void *arg) {
     (void)arg;
+    thread_name("camera");
     while (!ending()) {
         sighting s;
         look(&s);

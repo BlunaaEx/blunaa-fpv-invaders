@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include "bridge.h"
 #include "mixer.h"
+#include "thread.h"
 
 #ifndef SND_IOCTL
 #define SND_IOCTL(fd, req, arg) ioctl(fd, req, arg)
@@ -182,6 +183,7 @@ static bool put_period(int fd, const int16_t *buf, int frames) {
  * the other; after two seconds of silence it is given up. */
 static void *run(void *arg) {
     (void)arg;
+    thread_name("sound");
     static int16_t buf[PERIOD * 2];
     static int32_t sum[PERIOD * 2];
     int fd = -1, rate = 0, channels = 0, quiet = 0;
@@ -261,11 +263,11 @@ void sound_music(bool on) {
     pthread_mutex_unlock(&mu);
 }
 
-void sound_play(int which) {
+void sound_play(int which, int side) {
     if (!running || which < 0 || which >= PK_SOUNDS || __atomic_load_n(&volume, __ATOMIC_RELAXED) <= 0)
         return;
     pthread_mutex_lock(&mu);
-    effects_start(&effects, which);
+    effects_start(&effects, which, side);
     pthread_cond_signal(&cv);
     pthread_mutex_unlock(&mu);
 }

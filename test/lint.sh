@@ -14,8 +14,8 @@ done
 own() { for f in "$@"; do grep -qxF "$f" .clang-format-ignore || echo "$f"; done; }
 
 echo "== layout"
-if [ "${1:-}" = --fix ]; then own src/*.[ch] test/*.[ch] | xargs clang-format -i; fi
-own src/*.[ch] test/*.[ch] | xargs clang-format --dry-run -Werror
+if [ "${1:-}" = --fix ]; then own src/*.[ch] test/*.[ch] tools/*.c | xargs clang-format -i; fi
+own src/*.[ch] test/*.[ch] tools/*.c | xargs clang-format --dry-run -Werror
 
 echo "== clang-tidy"
 for f in $(own src/*.c); do
@@ -36,5 +36,6 @@ echo "== shell, python, spelling"
 shellcheck --severity=warning test/*.sh tools/*.sh
 ruff check --quiet tools test
 ruff format --quiet --check tools test
-codespell src/*.h src/[a-o]*.c src/plane.c src/[q-z]*.c test tools .github README.md CHANGELOG.md CONTRIBUTING.md docs/ARCHITECTURE.md
+codespell src/*.h src/[a-o]*.c src/plane.c src/[q-z]*.c test tools .github README.md CHANGELOG.md \
+    CONTRIBUTING.md SECURITY.md docs/ARCHITECTURE.md docs/RELEASE_NOTES.md
 echo "LINT PASSED"

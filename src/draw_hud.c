@@ -4,14 +4,15 @@
 #include <math.h>
 #include <string.h>
 
-/* decimal digits of v; out needs 11 bytes */
-static void number(char *out, unsigned v) {
+/* decimal digits of v; out needs 11 bytes. Returns how many. */
+static int number(char *out, unsigned v) {
     char d[12];
     int n = 0;
     do d[n++] = (char)('0' + v % 10), v /= 10;
     while (v);
     for (int i = 0; i < n; i++) out[i] = d[n - 1 - i];
     out[n] = 0;
+    return n;
 }
 
 /* glass panel with cut corners */
@@ -109,7 +110,7 @@ static void field_health(surface s, const game *g) {
     box(s, 62, fh - 164, 60, 60, 0xFFE8EEF4u); /* the first aid sign */
     box(s, 84, fh - 156, 16, 44, COL_RED);
     box(s, 70, fh - 142, 44, 16, COL_RED);
-    gfx_text(s, 144, fh - 184, 16, "HEALTH", COL_DIM | 0xFF000000u);
+    gfx_text(s, 144, fh - 185, 18, "HEALTH", COL_DIM | 0xFF000000u);
     number(n, (unsigned)g->health);
     gfx_text(s, 144, fh - 156, 56, n, life);
     box(s, 60, fh - 84, 312, 24, COL_EMPTY);
@@ -142,13 +143,38 @@ static void field_weapon(surface s, const game *g, int bar) {
     }
 }
 
+/* a word on the left of a column of the panel at x, its value at the column's right end */
+static void result(surface s, float x, float y, const char *word, const char *value) {
+    gfx_text(s, x, y, 18, word, COL_WHITE);
+    gfx_text(s, x + 168 - gfx_text_width(value, 18), y, 18, value, COL_AMBER);
+}
+
+/* what was achieved, below the score */
+static void results(surface s, const game *g, float top) {
+    const float left = (float)s.w / 2 - 210;
+    char n[24];
+    panel(s, left, top, 420, 96);
+    number(n, g->kills);
+    result(s, left + 20, top + 20, "KILLS", n);
+    number(n, (unsigned)game_round(g) + 1);
+    result(s, left + 232, top + 20, "ROUND", n);
+    number(n, g->dodged);
+    result(s, left + 20, top + 58, "DODGED", n);
+    const unsigned seconds = (unsigned)(g->played / 1000000u);
+    char *p = n + number(n, seconds / 60);
+    *p++ = ':';
+    if (seconds % 60 < 10) *p++ = '0';
+    number(p, seconds % 60);
+    result(s, left + 232, top + 58, "TIME", n);
+}
+
 /* game over, the new weapon's name, what was picked up */
 static void field_centre(surface s, const game *g, bool banner, int note) {
     const float fw = (float)s.w, fh = (float)s.h;
     const g_weapon *arm = &G_ARMS[g->weapon];
     char n[12];
     if (g->over_at) {
-        const float top = fh / 2 - 230;
+        const float top = fh / 2 - 336; /* both panels end above the crosshair */
         panel(s, fw / 2 - 210, top, 420, 136);
         middle(s, fw / 2, top + 14, 40, "GAME OVER", COL_RED);
         number(n, g->score);
@@ -156,13 +182,19 @@ static void field_centre(surface s, const game *g, bool banner, int note) {
         char best[16] = "BEST ";
         number(best + 5, g->best[g->easiest]);
         middle(s, fw / 2, top + 100, 20, g->beaten ? "NEW BEST" : best, g->beaten ? COL_GREEN : COL_WHITE);
+        results(s, g, top + 150);
     } else if (banner) {
         panel(s, fw / 2 - 210, 140, 420, 96);
         middle(s, fw / 2, 154, 26, "NEW WEAPON", COL_WHITE);
         middle(s, fw / 2, 192, 26, arm->name, arm->colour);
     }
     static const char *const NOTE[] = { "", "AMMO", "HEALTH", "DODGED", "SOUND REC" };
-    if (note) middle(s, fw / 2, fh / 2 + 110, 28, NOTE[note], COL_GREEN);
+    if (note == NOTE_ROUND) {
+        char round[20] = "ROUND ";
+        number(round + 6, (unsigned)game_round(g) + 1);
+        middle(s, fw / 2, fh / 2 + 110, 36, round, COL_AMBER);
+    } else if (note)
+        middle(s, fw / 2, fh / 2 + 110, 28, NOTE[note], COL_GREEN);
 }
 
 void draw_hud_field(surface s, const game *g, int field, int bar, bool banner, int note) {

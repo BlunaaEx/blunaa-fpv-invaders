@@ -71,6 +71,7 @@ static void apply_settings(program *p, uint64_t now) {
     camera_configure(set->lens, set->memory);
     g->k1 = (float)set->lens / 100.0f;
     g->small_gun = set->small_gun;
+    g->calm = set->calm;
     g->level = set->difficulty;
     g->turning = set->turning;
     g->max_share = set->monster_size < 100 ? (float)set->monster_size / 100.0f : 0;
@@ -116,15 +117,19 @@ static void play(program *p, const sighting *v, uint64_t now, int w, int h) {
                    ahead = p->latency_us + delay;
     if (record_mark(now)) g->marked_at = now; /* a sound file begins with this picture */
     const snapshot was = report_look(g);
+    host_doing("applying the rules");
     frame_update(g, &p->follow, v, now, p->last_at ? v->at - p->last_at : 0, ahead, k, w, h);
     report_events(&was, g, w, h);
     keep_best(p);
 
     anchor_before_draw(g, now, v->at, ahead, delay, k, w, h);
+    host_doing("drawing");
     game_draw(g, now, p->card.px, w, h);
     const uint64_t drawn = now_us();
+    host_doing("writing the plane");
     const bool on_plane = anchor_after_draw(g, now);
     const uint64_t placed = now_us();
+    host_doing("writing the card");
     card_write_tiles(p->card.hdr, p->card.px, game_changed());
     const uint64_t done = now_us();
 
@@ -170,6 +175,7 @@ static bool one_picture(program *p, const sighting *v) {
     p->last_at = v->at;
 
     if (now - p->t.beat >= (now - p->t.first < REPORT_CLOSE_US ? REPORT_US : REPORT_LATER_US)) {
+        host_doing("writing the log");
         report_block(&p->t, now, &p->g, v, p->latency_us, &p->set);
         char detail[80];
         snprintf(detail, sizeof detail, "Kills %u, score %u", p->g.kills, p->g.score);
@@ -184,7 +190,9 @@ static const char *loop(program *p, char *why, size_t n) {
     int silent = 0;
     while (!stopping()) {
         sighting v;
+        host_doing("waiting for a picture");
         if (!camera_next(&v)) break;
+        host_doing("working on a picture");
         if (v.kind < 0) {
             snprintf(why, n, "media service died");
             return "Stopped";
@@ -228,8 +236,10 @@ static void begin(program *p, const char *run) {
     sound_open(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"), music_file);
     record_open(env_or("FPV_SDCARD", "/mnt/media_rw/sdcard0"), music_file);
     const bool threaded = p->set.threads && camera_start_thread();
-    vlog("switches: predict %d, memory %d, threads %d, late %d, plane %d, small gun %d, lens %d %%",
-         p->set.predict, p->set.memory, threaded, p->set.late, p->set.plane, p->set.small_gun, p->set.lens);
+    vlog("switches: predict %d, memory %d, threads %d, late %d, plane %d, small gun %d, fewer flashes %d, "
+         "lens %d %%",
+         p->set.predict, p->set.memory, threaded, p->set.late, p->set.plane, p->set.small_gun, p->set.calm,
+         p->set.lens);
 }
 
 /* The name of a log: 0 this run's, 1 the one before, up to LOGS_KEPT. */
@@ -296,6 +306,7 @@ int main(void) {
     if (!take_or_stop(lock)) return 0; /* the menu's switch-off */
     if (!open_log(run)) return 1;
     host_catch_signals();
+    host_log_crashes();
     layers_start(root, env_or("FPV_DISPLAY", "/proc/display/plane"));
     anchor_start(run);
 
@@ -306,14 +317,17 @@ int main(void) {
     else {
         vlog("card: kept %s",
              overlay_use_memory(&p.card, env_or("FPV_RAM", "/dev")) ? "in memory" : "on the flash");
+        host_doing("looking for the video");
         trouble = open_video(&p, why, sizeof why);
     }
     if (!trouble) {
+        host_doing("starting the game");
         begin(&p, run);
         trouble = loop(&p, why, sizeof why);
     }
 
     /* what is on the screen goes first: giving the rest back takes a moment */
+    host_doing("ending");
     const bool failed = trouble && !stopping();
     camera_stop();
     anchor_hide();

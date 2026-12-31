@@ -1,7 +1,10 @@
-**Blunaa - FPV Invaders 3.3.0**: an AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) mod. Monsters appear in the drone's live picture and stay where they are while you fly. First official release.
+**Blunaa - FPV Invaders 3.4.0**: an AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) mod. Monsters appear in the drone's live picture and stay where they are while you fly.
 
 > [!WARNING]
 > **Alpha. This version has passed its tests on the computer but has not run on goggles yet.** In 3.2.1, which did, the goggles' readouts and menu could vanish while the game ran. That is corrected since 3.2.2, but not yet confirmed on goggles. Use it first as a try, on the table, without propellers.
+
+> [!CAUTION]
+> **Flashing pictures.** They can trigger seizures in people with photosensitive epilepsy. Anyone who has ever had one from flickering light should not play, or ask a doctor first. The setting "Fewer flashes" takes most of it away; it is not a medical safeguard.
 
 ## What you need
 - DJI Goggles 3 with firmware **01.00.1600**. Do not update them: 01.00.1700 is not supported by tinkerglass 0.4.0.
@@ -9,7 +12,7 @@
 - A computer with Chrome or Edge and a USB cable. For sound in the goggles: a USB-C sound adapter.
 
 ## Install
-**With tinkerglass 0.4.0, the current version:** nothing from the list of files below. Open **https://blunaaex.github.io/blunaa-fpv-invaders/app/**, connect the goggles, switch Developer mode on, tick *Blunaa - FPV Invaders v3.3.0* and choose **Just try it (until restart)**. How to keep it on the goggles, and what to know before: [README](https://github.com/BlunaaEx/blunaa-fpv-invaders/tree/v3.3.0#install).
+**With tinkerglass 0.4.0, the current version:** nothing from the list of files below. Open **https://blunaaex.github.io/blunaa-fpv-invaders/app/**, connect the goggles, switch Developer mode on, tick *Blunaa - FPV Invaders v3.4.0* and choose **Just try it (until restart)**. How to keep it on the goggles, and what to know before: [README](https://github.com/BlunaaEx/blunaa-fpv-invaders/tree/v3.4.0#install).
 
 **`tinkerglass-mod.zip`** is for `dev.tinkerglass.org` and for tinkerglass versions after 0.4.0. **Those install for good, there is no try any more.**
 
@@ -17,12 +20,15 @@ The page above always has the newest state of the repository, which can be newer
 
 ## What is in it
 - 18 kinds of monsters from easy to hard, 13 weapons, three levels of difficulty with a best score each.
-- New in 3.3.0: 34 more sounds. Every kind of monster has its own voice; you hear when you hit one and when some of them are about to attack.
+- New in 3.4.0:
+  - Rounds that get harder, results at game over, sounds from the side where the monster is, hits that are felt.
+  - Nothing can hit you while the game has lost the picture.
+  - The setting "Fewer flashes".
+  - After a crash the log says where it happened.
 - Music of your own (WAV file, uploaded in the app). None is included.
 - The game's sound as a WAV file beside DJI's video recording, to be joined afterwards.
-- The log on the goggles' flash no longer grows without limit.
 
-All changes: [CHANGELOG](https://github.com/BlunaaEx/blunaa-fpv-invaders/blob/v3.3.0/CHANGELOG.md).
+All changes: [CHANGELOG](https://github.com/BlunaaEx/blunaa-fpv-invaders/blob/v3.4.0/CHANGELOG.md).
 
 ## Safety
 - The game covers part of the picture and draws your eyes away from flying. In flight only where nobody can be hurt, with a spotter, and as your local rules allow.
@@ -37,6 +43,6 @@ All changes: [CHANGELOG](https://github.com/BlunaaEx/blunaa-fpv-invaders/blob/v3
 - Monsters can drift, above all in the dark and before plain walls.
 
 ## Licences
-AGPL-3.0-or-later with an attribution term (`NOTICE`). Pictures and sounds come from Freedoom (BSD-3-Clause), fr0gzero-Goggle (MIT), Xonotic (GPL-2.0-or-later) and loafbrr_1 (CC0). All texts are in **`licences.zip`**; the source code is this repository at the tag `v3.3.0`. Not affiliated with DJI, tinkerglass, fr0gzero, Freedoom or Xonotic.
+AGPL-3.0-or-later with an attribution term (`NOTICE`). Pictures and sounds come from Freedoom (BSD-3-Clause), fr0gzero-Goggle (MIT), Xonotic (GPL-2.0-or-later) and loafbrr_1 (CC0). All texts are in **`licences.zip`**; the source code is this repository at the tag `v3.4.0`. Not affiliated with DJI, tinkerglass, fr0gzero, Freedoom or Xonotic.
 
 Something does not work? In the app: **Download report** before restarting the goggles, and open an [issue](https://github.com/BlunaaEx/blunaa-fpv-invaders/issues). The report also holds logs of tinkerglass and other mods; look through it before you attach it.

@@ -21,8 +21,8 @@ typedef struct {
 /* starts the player thread; cards: /proc/asound/cards, dir: /dev/snd,
  * music_file: WAV (16 bit PCM, mono or stereo), may be missing */
 void sound_open(const char *cards, const char *dir, const char *music_file);
-/* never blocks; which: PK_S_* */
-void sound_play(int which);
+/* never blocks; which: PK_S_*; side: -100 left .. 0 middle .. 100 right */
+void sound_play(int which, int side);
 /* 0 off, 1 low, 2 medium (the start value), 3 high */
 void sound_volume(int step);
 void sound_music(bool on);

@@ -10,6 +10,14 @@
 /* SIGTERM and SIGINT make stopping() true. */
 void host_catch_signals(void);
 
+/* From now on a crash leaves its reason in the log before the program ends as it would have: the signal,
+ * the thread, what that was doing, and places in the program as offsets from its beginning. */
+void host_log_crashes(void);
+
+/* What the main thread is doing, for host_log_crashes; a text that stays. The other threads have names
+ * (thread.h). */
+void host_doing(const char *what);
+
 /* The environment variable, or fallback when it is unset or empty. */
 const char *env_or(const char *name, const char *fallback);
 

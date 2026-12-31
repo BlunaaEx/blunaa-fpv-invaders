@@ -176,6 +176,42 @@ static void test_reload(void) {
     }
 }
 
+/* The monster is heard from where it is, everything of your own in the middle. */
+static void test_sides(void) {
+    game g;
+    game_init(&g, 4);
+    uint64_t now = 1000000;
+    int left = 0, right = 0;
+    for (int i = 0; i < 40; i++) {
+        g.a[0].used = false;
+        g.next_spawn = 1;
+        g.occupied = false;
+        game_step(&g, now += STEP, W, H);
+        const g_monster *a = &g.a[0];
+        assert(a->used && g.nevents == 2 && g.sides[0] == g.sides[1]);
+        const float side = (a->x - W / 2.0f) / (W / 2.0f) * 100;
+        assert(side - (float)g.sides[0] < 1 && (float)g.sides[0] - side < 1);
+        left += g.sides[0] < -30;
+        right += g.sides[0] > 30;
+    }
+    assert(left > 3 && right > 3);
+    /* it attacks from the left edge and beyond: never further than all the way to the left */
+    for (int out = 0; out < 2; out++) {
+        one(&g, 6, 1000, false);
+        g.a[0].x = out ? -300 : 0;
+        g.a[0].next_attack = 0;
+        int heard_left = 0;
+        for (int i = 0; i < 20; i++) {
+            game_step(&g, now += STEP, W, H);
+            for (int k = 0; k < g.nevents; k++) {
+                assert(g.sides[k] == (g.events[k] == PK_S_ACT_DEMON ? -100 : 0));
+                heard_left += g.sides[k] == -100;
+            }
+        }
+        assert(heard_left == !out); /* out of the picture it does not attack */
+    }
+}
+
 /* Dying: louder when the last hit was far more than needed; a new best score is heard. */
 static void test_death(void) {
     for (int strong = 0; strong < 2; strong++)
@@ -213,7 +249,7 @@ static void test_all(void) {
                     g.a[k].y = H / 2;
                     if (g.a[k].size < 330) g.a[k].size = 330;
                 }
-            if (g.kills < G_KINDS * 2 && !g.over_at && g.health < 40) g.health = 40;
+            if (i % 10000 < 8000 && !g.over_at && g.health < 40) g.health = 40;
             if (seed == 3 && i % 5000 == 0) g.pool[G_CELLS] = g.ammo = 0;
             step(&g, &now);
             if (n > 4000) {
@@ -237,6 +273,7 @@ int main(void) {
     test_pain();
     test_attacks();
     test_reload();
+    test_sides();
     test_death();
     test_all();
     printf("events: voices, pain, attacks, reload, death; all %d sounds used, at most %d of %d in a step\n",

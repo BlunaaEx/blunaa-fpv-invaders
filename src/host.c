@@ -9,7 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
+#include <ucontext.h>
 #include <unistd.h>
 #include "bridge.h"
 #include "clock.h"
@@ -30,6 +33,91 @@ void host_catch_signals(void) {
 }
 
 uint64_t now_us(void) { return clock_us(); }
+
+/* ---- a crash ---------------------------------------------------------------------------------- */
+
+static const char *volatile doing = "starting"; /* the main thread */
+void host_doing(const char *what) { doing = what; }
+
+/* the first byte of the program in memory, set by the linker */
+extern const char __executable_start[] __attribute__((weak));
+
+/* Only what is allowed in a signal handler: no stdio, no locks, no memory. */
+static void say(const char *t) {
+    size_t n = 0;
+    while (t[n]) n++;
+    if (write(STDERR_FILENO, t, n) < 0) return; /* nothing else can be done */
+}
+
+static void say_number(uintptr_t v, unsigned base) {
+    char t[24];
+    int at = sizeof t - 1;
+    t[at] = 0;
+    do t[--at] = "0123456789abcdef"[v % base], v /= base;
+    while (v);
+    if (base == 16) say("0x");
+    say(t + at);
+}
+
+/* a place in the program as its offset, which is the same in every run; one in a library as it is */
+static void say_place(uintptr_t at) {
+    const uintptr_t start = (uintptr_t)__executable_start;
+    const bool ours = start && at >= start && at - start < 16u << 20;
+    say(ours ? " +" : " ");
+    say_number(ours ? at - start : at, 16);
+}
+
+#ifdef __aarch64__
+/* The callers, by the chain of frame pointers on the stack. It is followed only upwards and in small
+ * steps: a broken one must not lead astray. */
+static void say_callers(uintptr_t frame) {
+    for (int i = 0; i < 16 && frame && frame % sizeof frame == 0; i++) {
+        const uintptr_t *const f = (const uintptr_t *)frame; /* NOLINT(performance-no-int-to-ptr) */
+        if (f[1]) say_place(f[1]);
+        if (f[0] <= frame || f[0] - frame > 1u << 20) break;
+        frame = f[0];
+    }
+}
+#endif
+
+static void on_crash(int number, siginfo_t *info, void *context) {
+    const ucontext_t *const c = context;
+    char thread[17] = "";
+    prctl(PR_GET_NAME, thread);
+    say("crash: signal ");
+    say_number((uintptr_t)number, 10);
+    say(number == SIGSEGV || number == SIGBUS ? " (memory)" : number == SIGABRT ? " (gave up)" : "");
+    say(", address ");
+    say_number((uintptr_t)info->si_addr, 16);
+    say(", thread ");
+    say(thread);
+    if (syscall(SYS_gettid) == getpid()) {
+        say(", while ");
+        say(doing);
+    }
+    say("\ncrash: at");
+#if defined __aarch64__
+    say_place(c->uc_mcontext.pc);
+    say_place(c->uc_mcontext.regs[30]);
+    say_callers(c->uc_mcontext.regs[29]);
+#elif defined __x86_64__
+    say_place((uintptr_t)c->uc_mcontext.gregs[16]); /* REG_RIP */
+#else
+    (void)c;
+#endif
+    say("\n");
+    /* SA_RESETHAND: the signal now does what it always did, so that the system sees the crash */
+    raise(number);
+}
+
+void host_log_crashes(void) {
+    static char stack[64 * 1024]; /* its own: the crash may be a full stack */
+    const stack_t other = { .ss_sp = stack, .ss_size = sizeof stack };
+    sigaltstack(&other, NULL);
+    struct sigaction sa = { .sa_sigaction = on_crash, .sa_flags = SA_SIGINFO | SA_RESETHAND | SA_ONSTACK };
+    static const int SIGNALS[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+    for (size_t i = 0; i < sizeof SIGNALS / sizeof *SIGNALS; i++) sigaction(SIGNALS[i], &sa, NULL);
+}
 
 /* ---- the log --------------------------------------------------------------------------------- */
 

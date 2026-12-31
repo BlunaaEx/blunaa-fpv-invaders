@@ -37,6 +37,7 @@ static const entry TABLE[] = {
     { "measured_delay", AT(measured_delay), 1, 0, 0, NULL },
     { "soft", AT(soft), 1, 0, 0, NULL },
     { "small_gun", AT(small_gun), 0, 0, 0, NULL },
+    { "calm", AT(calm), 0, 0, 0, NULL },
     { "coarse", AT(coarse), 0, 0, 0, NULL },
     { "music", AT(music), 1, 0, 0, NULL },
     { "difficulty", AT(difficulty), 1, 0, 0, DIFFICULTY },

@@ -6,7 +6,7 @@
 #include "art.h"
 
 float draw_bob(const g_monster *a, int slot, uint64_t now) {
-    return sinf((float)(now % 6283185u) / 260000.0f + (float)slot * 2) * a->size * .04f;
+    return sinf((float)(game_still(a, now) % 6283185u) / 260000.0f + (float)slot * 2) * a->size * .04f;
 }
 
 /* a filled rectangle, clipped, over what is there; used for the flying cubes */
@@ -47,18 +47,19 @@ static float noise(unsigned n) {
 }
 
 int draw_frame(const g_monster *a, int slot, uint64_t now) {
+    now = game_still(a, now);
     if (a->attack_at && now >= a->attack_at) {
         const int k = (int)((now - a->attack_at) * 3 / G_ATTACK_US);
         return 5 + (k > 2 ? 2 : k);
     }
     if (a->hit_at && now - a->hit_at < 200000u) return 4;
-    return (int)((now / 110000u + (uint64_t)slot * 3) % 4);
+    return (int)((now / (a->calm ? 280000u : 110000u) + (uint64_t)slot * 3) % 4);
 }
 
-/* The dead monster: blown into its cubes, or burning up from the feet. */
+/* The dead monster: blown into its cubes, or burning up from the feet, once the hit stop is over. */
 static void death(surface s, const g_monster *a, int slot, uint64_t now, int view) {
     static uint32_t cell[PK_GRID * PK_GRID];
-    const float t = (float)(now - a->died) / G_DEATH_US;
+    const float t = (float)(now - a->died - a->stop_us) / (float)(G_DEATH_US - a->stop_us);
     if (t >= 1) return;
     art_cells(a->kind, view, 4, cell);
     const float side = a->size * 1.1f, c = side * ART_CUBE / ART_SIDE, mid = PK_GRID / 2.0f;
@@ -96,12 +97,12 @@ static void death(surface s, const g_monster *a, int slot, uint64_t now, int vie
 
 /* a few cubes that break off where it was hit */
 static void pieces(surface s, const g_monster *a, int slot, uint64_t now) {
-    const float t = (float)(now - a->hit_at) / HIT_SHOW_US;
+    const float t = (float)(now - a->shown_hit) / HIT_SHOW_US;
     if (t >= 1) return;
     const float c = a->size * 1.1f * ART_CUBE / ART_SIDE;
     const unsigned alpha = (unsigned)(255 * (1 - t * t)) << 24;
     for (unsigned k = 0; k < 12; k++) {
-        const unsigned n = k * 31u + (unsigned)slot * 7919u + (unsigned)(a->hit_at / 1000u);
+        const unsigned n = k * 31u + (unsigned)slot * 7919u + (unsigned)(a->shown_hit / 1000u);
         const float u = a->x + (noise(n) - .5f) * a->size * (.3f + t * 1.1f);
         const float v = a->y + (noise(n + 1) - .6f) * a->size * (.3f + t * .7f) + t * t * a->size * .5f;
         rect(s, u, v, c * 1.5f, c * 1.5f, alpha | (k % 3 ? 0x00B01820u : 0x00FF5030u));
@@ -111,19 +112,19 @@ static void pieces(surface s, const g_monster *a, int slot, uint64_t now) {
 
 void draw_monster_bobbed(surface s, const g_monster *a, int slot, uint64_t now, int view, bool coarse,
                          float bob) {
-    if (a->died) {
+    if (a->died && now - a->died >= a->stop_us) {
         death(s, a, slot, now, view);
         return;
     }
     float size = a->size * 1.1f;
     if (now - a->born < G_GROW_US) size *= (float)(now - a->born) / (float)G_GROW_US;
-    const bool flash = a->hit_at && now - a->hit_at < 120000u; /* white for 120 ms */
+    const bool flash = !a->calm && a->shown_hit && now - a->shown_hit < 120000u; /* white for 120 ms */
     (coarse && size > 2 * ART_SIDE ? gfx_sprite_coarse : gfx_sprite)(
         s, art_view(a->kind, view, draw_frame(a, slot, now)), a->x - size / 2, a->y + bob - size / 2, size,
         size, flash ? 160 : 0);
     if (now - a->born < ART_SPAWN_US)
         stamp(s, PK_TFOG + (int)((now - a->born) * PK_TFOG_N / ART_SPAWN_US), a->x, a->y, a->size / 45.0f);
-    if (a->hit_at && now >= a->hit_at) pieces(s, a, slot, now);
+    if (a->shown_hit && now >= a->shown_hit) pieces(s, a, slot, now);
     /* hit points above the head, one bar */
     const float bar = a->size * .7f, top = a->y - a->size * .64f;
     const float left = a->max_hp ? bar * (float)a->hp / (float)a->max_hp : 0;
@@ -141,7 +142,8 @@ void draw_things(surface s, const game *g, uint64_t now) {
     for (int i = 0; i < G_DROPS; i++) {
         const g_drop *d = &g->drop[i];
         if (!d->used) continue;
-        if (now - d->born > G_DROP_US - 2000000u && (now / 150000u) & 1) continue; /* blinks before it goes */
+        const uint64_t blink = g->calm ? 400000u : 150000u; /* before it goes */
+        if (now - d->born > G_DROP_US - 2000000u && (now / blink) & 1) continue;
         const int n = d->health ? PK_HEALTH : PK_AMMO_SHELL + d->pool;
         const surface p = art_picture(n, NULL, NULL);
         float x = d->x, y = d->y;
@@ -157,7 +159,8 @@ void draw_things(surface s, const game *g, uint64_t now) {
     for (int i = 0; i < G_BALLS; i++) {
         float x, y, size;
         if (!game_ball(g, &g->ball[i], now, s.w, s.h, &x, &y, &size)) continue;
-        const int n = (g->ball[i].blue ? PK_PLASMABALL : PK_FIREBALL) + (int)((now / 90000u) % 2);
+        const int n =
+            (g->ball[i].blue ? PK_PLASMABALL : PK_FIREBALL) + (g->calm ? 0 : (int)((now / 90000u) % 2));
         const surface p = art_picture(n, NULL, NULL);
         gfx_glow(s, x, y, size * .9f, g->ball[i].blue ? 0xB04DA3FFu : 0xB0FF7B1Au);
         if (p.px) stamp(s, n, x, y, size / (float)p.w);
@@ -204,6 +207,13 @@ void draw_arrow(surface s, const g_monster *a) {
     gfx_poly(s, v, 4, COL_RED, COL_RED);
 }
 
+/* "Fewer flashes": a gun that fires several times a second holds still in its firing pose, without
+ * muzzle flash, glow or kick, from the first shot until after the last. */
+static bool steady(const game *g, const g_weapon *arm) { return g->calm && arm->shot_us < 400000u; }
+static uint64_t firing_time(const game *g, const g_weapon *arm) {
+    return steady(g, arm) ? arm->shot_us + 60000u : FIRING_US;
+}
+
 static bool raising(const game *g, uint64_t now) {
     return g->unlocked_at && now - g->unlocked_at < RAISE_US + RISE_US;
 }
@@ -213,7 +223,7 @@ bool draw_gun_moves(const game *g, uint64_t now) {
     if (g->reload_at || arm->melee || raising(g, now)) return true;
     if (!g->shots) return false;
     const uint64_t t = now - g->shot_at;
-    return t < FIRING_US || (PK_GUN[g->weapon].n[ART_PUMP] && t < arm->shot_us);
+    return t < firing_time(g, arm) || (PK_GUN[g->weapon].n[ART_PUMP] && t < arm->shot_us);
 }
 
 /* the muzzle: the top of the flash, or of the gun when it has none */
@@ -266,12 +276,12 @@ void draw_gun(surface s, const game *g, uint64_t now) {
     int which = g->weapon;
     uint64_t t = g->shots ? now - g->shot_at : (uint64_t)-1;
     float down = 0; /* card px below the edge */
-    bool firing = g->shots && t < FIRING_US;
+    bool firing = g->shots && t < firing_time(g, &G_ARMS[which]);
     if (raising(g, now)) {
         const uint64_t r = now - g->unlocked_at;
         if (r < RAISE_US) {
             which = (g->weapon + G_WEAPONS - 1) % G_WEAPONS;
-            firing = t < FIRING_US;
+            firing = t < firing_time(g, &G_ARMS[which]);
         } /* the kill */
         else {
             firing = false;
@@ -280,10 +290,11 @@ void draw_gun(surface s, const game *g, uint64_t now) {
         }
     }
     const g_weapon *arm = &G_ARMS[which];
+    const bool still = steady(g, arm);
     float k = ART_GUN_SCALE * (float)s.h / 1080.0f * (g->small_gun ? 2.0f / 3 : 1);
     if (which == 12) k *= .55f; /* the big saw of Freedoom: smaller, so it hides no readout */
     const int pumps = PK_GUN[which].n[ART_PUMP];
-    int group = ART_IDLE, frame = arm->melee ? (int)((now / 80000u) % 2) : 0;
+    int group = ART_IDLE, frame = arm->melee && !still ? (int)((now / 80000u) % 2) : 0;
     if (g->reload_at && which == g->weapon) {
         const float f = fminf((float)(now - g->reload_at) / (float)arm->reload_us, .999f);
         if (pumps) {
@@ -294,23 +305,25 @@ void draw_gun(surface s, const game *g, uint64_t now) {
     } else if (arm->melee) {
         if (g->shots && t < 250000u) {
             group = ART_FIRE;
-            down = (now / 40000u) & 1 ? 10 : 0;
+            down = !still && (now / 40000u) & 1 ? 10 : 0;
         }
     } else if (firing) {
         group = ART_FIRE;
-        frame = (int)(g->shots % 2);
-        down = 30 * (1 - (float)t / FIRING_US); /* kick back */
+        if (!still) {
+            frame = (int)(g->shots % 2);
+            down = 30 * (1 - (float)t / FIRING_US); /* kick back */
+        }
     } else if (pumps && g->shots && t < arm->shot_us) {
         group = ART_PUMP;
         frame = (int)((t - FIRING_US) * (uint64_t)pumps / (arm->shot_us - FIRING_US));
     }
     const float cx = (float)s.w / 2, h = (float)s.h + down;
     int x = 0, y = 0;
-    if (firing && !arm->melee) shot_effect(s, which, t, k);
+    if (firing && !arm->melee && (!still || which == 5)) shot_effect(s, which, still ? 0 : t, k);
     surface p = art_gun(which, group, frame, &x, &y);
     if (!p.px) p = art_gun(which, ART_IDLE, 0, &x, &y);
     if (p.px) gfx_sprite_coarse(s, p, cx + (float)x * k, h + (float)y * k, (float)p.w * k, (float)p.h * k, 0);
-    if (firing && !arm->melee) {
+    if (firing && !arm->melee && !still) {
         const surface f =
             art_gun(which, ART_FLASH, (int)(t * PK_GUN[which].n[ART_FLASH] / FIRING_US), &x, &y);
         if (f.px) {

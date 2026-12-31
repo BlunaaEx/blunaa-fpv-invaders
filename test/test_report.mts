@@ -1,23 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The patched support report carries the game's log. argv: <patched report.ts>
+// Reports of format 1 (tinkerglass 0.4.0) ask the goggles' shell, those of format 2 read the file.
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 
 const { collectReport } = await import(pathToFileURL(process.argv[2]!).href);
+const files: Record<string, string> = { ".log": "Frames 1\n", ".prev.log": "Frames 0\n", ".prev5.log": "Frames 5\n" };
+const find = (text: string, has: boolean) =>
+  has ? Object.entries(files).find(([end]) => text.includes(`/run/blunaa_fpv_invaders/game${end}`))?.[1] : undefined;
 const goggles = (has: boolean) => ({
-  sh: async (cmd: string) =>
-    !has ? { code: 1, out: "" }
-    : cmd.includes("blunaa_fpv_invaders/game.log") ? { code: 0, out: "Frames 1\n" }
-    : cmd.includes("blunaa_fpv_invaders/game.prev.log") ? { code: 0, out: "Frames 0\n" }
-    : cmd.includes("blunaa_fpv_invaders/game.prev5.log") ? { code: 0, out: "Frames 5\n" } : { code: 1, out: "" },
+  sh: async (cmd: string) => ({ code: find(cmd, has) ? 0 : 1, out: find(cmd, has) ?? "" }),
+  log: async () => "",
+  readFile: async (path: string) => {
+    const text = find(path, has);
+    return text ? new TextEncoder().encode(text) : null;
+  },
 });
 const o = { client: "test", firmware: null, status: null };
+const lines = (log: string | string[] | undefined) => (typeof log === "string" ? log.replace(/\n$/, "").split("\n") : log);
 const r = await collectReport(goggles(true), o);
-assert.equal(r.logs["blunaa_fpv_invaders/game.log"], "Frames 1\n");
-assert.equal(r.logs["blunaa_fpv_invaders/game.prev.log"], "Frames 0\n");
-assert.equal(r.logs["blunaa_fpv_invaders/game.prev5.log"], "Frames 5\n");
-assert.equal(r.logs["blunaa_fpv_invaders/game.prev2.log"], undefined);
+const of = (report: { logs: Record<string, string | string[]> }, back: string) => lines(report.logs[`blunaa_fpv_invaders/game${back}.log`]);
+assert.deepEqual(of(r, ""), ["Frames 1"]);
+assert.deepEqual(of(r, ".prev"), ["Frames 0"]);
+assert.deepEqual(of(r, ".prev5"), ["Frames 5"]);
+assert.equal(of(r, ".prev2"), undefined);
 const none = await collectReport(goggles(false), o);
-assert.equal(none.logs["blunaa_fpv_invaders/game.log"], undefined);
-assert.equal(none.logs["blunaa_fpv_invaders/game.prev.log"], undefined);
-console.log("report: the game logs of this run and the five before are included");
+assert.equal(of(none, ""), undefined);
+assert.equal(of(none, ".prev"), undefined);
+console.log(`report: the game logs of this run and the five before are included (format ${r.report ?? 1})`);

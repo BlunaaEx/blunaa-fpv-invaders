@@ -1,0 +1,75 @@
+name: Against tinkerglass's newest state
+# The mod is built and tested for a fixed state of tinkerglass. This looks once a week whether it
+# would still work with the newest one, before that becomes a release. It publishes nothing, and a
+# failure here says nothing about the version people install: read which step it was, then adapt.
+# GitHub switches a schedule off after 60 days without a change in the repository; switch it on again
+# under Actions, or press "Run workflow".
+on:
+  schedule:
+    - cron: "23 4 * * 1" # Mondays, UTC
+  workflow_dispatch:
+  push:
+    branches: ["next/**"] # a version in the making
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: mod
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: tinkerglass-org/tinkerglass
+          ref: main
+          path: platform
+          persist-credentials: false
+      - name: Which state it is
+        run: git -C platform log -1 --format='tinkerglass %H of %ci' | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          package_json_file: platform/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Install tinkerglass packages
+        working-directory: platform
+        run: pnpm install --frozen-lockfile
+      - name: tinkerglass's own check of the mod
+        working-directory: platform
+        run: node bin/tg.js dev check --dir=../mod --target=g3 --strict
+      - name: Host tests, manifest and report with its headers and tools
+        if: ${{ !cancelled() }}
+        run: TG="$PWD/platform" mod/test/run.sh
+  page:
+    # from the next version on, tinkerglass's web app takes the mod from the release archive; a page of
+    # our own is then only needed for a report that holds the game's logs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: mod
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: tinkerglass-org/tinkerglass
+          ref: main
+          path: platform
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          package_json_file: platform/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Web app with the game's logs in the report
+        working-directory: platform
+        run: |
+          pnpm install --frozen-lockfile
+          python3 ../mod/tools/patch_report.py host/core/src/report.ts
+          ./tg dev build --core-only
+          ./tg web --build --bundle="$(ls out/tinkerglass-*.zip)" --base="/${GITHUB_REPOSITORY#*/}"
+  archive:
+    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-build.yaml@main

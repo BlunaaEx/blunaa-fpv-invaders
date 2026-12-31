@@ -20,6 +20,7 @@
 #include "dvr.h"
 #include "mixer.h"
 #include "sound.h"
+#include "thread.h"
 
 #define RATE    48000
 #define FOLDER  "FPV_INVADERS"
@@ -45,7 +46,7 @@
 #endif
 
 typedef struct {
-    int which;
+    int which, side;
     uint64_t at;
 } note;
 
@@ -188,7 +189,7 @@ static bool tape_roll(tape *t, uint64_t until) {
                 if (at - t->frames < n) n = at - t->frames;
                 break;
             }
-            effects_start(&t->heard, t->todo[due].which);
+            effects_start(&t->heard, t->todo[due].which, t->todo[due].side);
         }
         t->waiting -= due;
         memmove(t->todo, t->todo + due, (size_t)t->waiting * sizeof *t->todo);
@@ -312,6 +313,7 @@ static void look(dvr *d, tape *t, int *was) {
 
 static void *run(void *arg) {
     (void)arg;
+    thread_name("recording");
     static tape t; /* large */
     dvr d = { 0 };
     int was = RECORD_OFF;
@@ -365,12 +367,12 @@ bool record_mark(uint64_t now) {
     return begins;
 }
 
-void record_play(int which, uint64_t now) {
+void record_play(int which, int side, uint64_t now) {
     if (which < 0 || which >= PK_SOUNDS) return;
     pthread_mutex_lock(&mu);
     if (start) {
         if (noted < NOTES)
-            notes[noted++] = (note){ which, now };
+            notes[noted++] = (note){ which, side, now };
         else
             state.dropped++;
     }

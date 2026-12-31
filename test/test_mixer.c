@@ -105,7 +105,7 @@ static void test_effects(void) {
     assert(!effects_heard(&e));
     for (int gain = 20; gain <= 40; gain *= 2) {
         effects_stop(&e);
-        effects_start(&e, PK_S_SHOTGUN);
+        effects_start(&e, PK_S_SHOTGUN, 0);
         assert(effects_heard(&e));
         memset(sum, 0, sizeof sum);
         effects_add(&e, sum, N, 48000, gain);
@@ -118,26 +118,45 @@ static void test_effects(void) {
         else
             for (int i = 0; i < N; i++) assert(out[i] == 2 * half[i]);
     }
+    /* from the side: the near ear hears it as from the middle, the far ear less but never nothing */
+    static int32_t middle[2 * N];
+    for (int side = 0; side <= 100; side += 25)
+        for (int way = -1; way <= 1; way += 2) {
+            effects_stop(&e);
+            effects_start(&e, PK_S_SHOTGUN, side * way);
+            memset(sum, 0, sizeof sum);
+            effects_add(&e, sum, N, 48000, 60);
+            if (!side) memcpy(middle, sum, sizeof middle);
+            const int far = way > 0 ? 0 : 1;
+            double full = 0, less = 0;
+            for (int i = 0; i < N; i++) {
+                assert(sum[2 * i + !far] == middle[2 * i]);
+                full += abs(middle[2 * i]);
+                less += abs(sum[2 * i + far]);
+            }
+            assert(fabs(less / full - (1 - .625 * side / 100)) < .01);
+        }
     /* a voice ends with its clip */
     for (int i = 0; i < 200; i++) effects_add(&e, sum, N, 48000, 1);
     assert(!effects_heard(&e));
     /* more sounds than voices: the oldest makes way */
-    for (int i = 0; i < MIX_VOICES + 2; i++) effects_start(&e, i);
-    assert(e.stolen == 2 && e.played == 2 + MIX_VOICES + 2);
+    const unsigned before = e.played;
+    for (int i = 0; i < MIX_VOICES + 2; i++) effects_start(&e, i, 0);
+    assert(e.stolen == 2 && e.played == before + MIX_VOICES + 2);
     for (int i = 0; i < MIX_VOICES; i++) assert(e.v[i].sound >= 2);
     /* but a fast gun only cuts off itself, never the older cry of a monster */
     effects_stop(&e);
-    effects_start(&e, PK_S_SEE_BARON);
-    for (int i = 0; i < 5 * MIX_VOICES; i++) effects_start(&e, PK_S_LIGHTNING);
+    effects_start(&e, PK_S_SEE_BARON, 0);
+    for (int i = 0; i < 5 * MIX_VOICES; i++) effects_start(&e, PK_S_LIGHTNING, 0);
     int cries = 0;
     for (int i = 0; i < MIX_VOICES; i++) cries += e.v[i].used && e.v[i].sound == PK_S_SEE_BARON;
     assert(cries == 1);
-    effects_start(&e, PK_S_DIE_BARON); /* and makes room for the next one */
-    for (int i = 0; i < 5 * MIX_VOICES; i++) effects_start(&e, PK_S_LIGHTNING);
+    effects_start(&e, PK_S_DIE_BARON, 0); /* and makes room for the next one */
+    for (int i = 0; i < 5 * MIX_VOICES; i++) effects_start(&e, PK_S_LIGHTNING, 0);
     for (int i = 0; i < MIX_VOICES; i++) cries += e.v[i].used && e.v[i].sound == PK_S_DIE_BARON;
     assert(cries == 2);
     effects_stop(&e);
-    for (int i = 0; i < MIX_VOICES; i++) effects_start(&e, PK_S_BOOM);
+    for (int i = 0; i < MIX_VOICES; i++) effects_start(&e, PK_S_BOOM, 0);
     /* loud ones together stay within the limit */
     memset(sum, 0, sizeof sum);
     effects_add(&e, sum, N, 48000, 80);

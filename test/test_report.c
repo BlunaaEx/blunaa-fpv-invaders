@@ -89,12 +89,14 @@ static void test_events(void) {
     g.ammo = 2;
     g.over_at = 7000000;
     g.score = 100;
+    g.spawned = G_KINDS + 1;
+    g.played = 187900000u;
     g.took_at = 7000000;
     report_events(&was, &g, 1440, 1080);
     assert(strstr(logged, "kill: SERGEANT, burst, size 200 px, 2000 ms after it appeared"));
     assert(strstr(logged, "weapon: SHOTGUN -> SUPER SHOTGUN (2 of 13), magazine 2"));
     assert(strstr(logged, "pick-up: ammunition") &&
-           strstr(logged, "game over: kills 1, score 100, best 0\n"));
+           strstr(logged, "game over: kills 1, score 100, best 0; round 2, dodged 0, 187 s\n"));
     *logged = 0;
     was = report_look(&g);
     g.over_at = 0, g.dodged = 1;

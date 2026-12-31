@@ -15,6 +15,7 @@ typedef struct {
     int plane;          /* 0, 1: the monster on a display plane of its own (anchor.h) */
     int soft;           /* 0, 1: glide into remembered places, steady the look-ahead */
     int small_gun;      /* 0, 1 */
+    int calm;           /* 0, 1: fewer flashes */
     int coarse;         /* 0, 1: large monsters take the nearest source pixel */
     int music;          /* 0, 1: play music.wav */
     int record;         /* RECORD_* (record.h): when the sound is kept as a file */

@@ -19,10 +19,14 @@ static int voice_for(const mix_effects *e, int which) {
     return owned >= 2 ? own : oldest;
 }
 
-void effects_start(mix_effects *e, int which) {
+#define FAR_EAR 160 /* of 256: how much less it hears of a sound all the way on the other side */
+
+void effects_start(mix_effects *e, int which, int side) {
     const int slot = voice_for(e, which);
     if (e->v[slot].used) e->stolen++;
     e->v[slot].sound = which;
+    e->v[slot].left = 256 - (side > 0 ? FAR_EAR * side / 100 : 0);
+    e->v[slot].right = 256 - (side < 0 ? FAR_EAR * -side / 100 : 0);
     e->v[slot].pos = 0;
     e->v[slot].used = true;
     e->v[slot].age = ++e->age;
@@ -49,8 +53,8 @@ void effects_add(mix_effects *e, int32_t *sum, int n, int rate, int gain) {
                 break;
             }
             const int x = (PK_PCM[c->at + at] - 128) * gain;
-            sum[2 * i] += x;
-            sum[2 * i + 1] += x;
+            sum[2 * i] += x * e->v[v].left / 256;
+            sum[2 * i + 1] += x * e->v[v].right / 256;
         }
     }
 }
