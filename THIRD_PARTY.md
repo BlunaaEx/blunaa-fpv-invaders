@@ -1,6 +1,6 @@
 # Material of others in this repository
 
-Blunaa's own code is AGPL-3.0-or-later with the term in `NOTICE`. The files below carry material of others, which stays under its own licence. Written 29.12.2026; not legal advice.
+Blunaa's own code is AGPL-3.0-or-later with the term in `NOTICE`. The files below carry material of others, which stays under its own licence. Written 29.12.2026, last changed 31.12.2026; not legal advice.
 
 `src/pack_data.c` and `src/pack.h` are written by `tools/pack_assets.py` from these sources:
 
@@ -12,7 +12,7 @@ Blunaa's own code is AGPL-3.0-or-later with the term in `NOTICE`. The files belo
 | within those: lightning gun, railgun | [Xonotic](https://github.com/xonotic/xonotic-data.pk3dir), © the Xonotic contributors, rendered and recoloured by fr0gOS | GPL-2.0-or-later (`LICENSES/XONOTIC.txt`), used here as GPL-3.0 (`LICENSES/GPL-3.0.txt`) |
 | within those: chainsaw | "Chainsaw" by loafbrr_1, [OpenGameArt](https://opengameart.org/content/chainsaw) | CC0 |
 
-Changes made here: monsters scaled to at most 48 pixels and drawn as cubes; sounds cut to 1.6 s; pictures re-coded.
+Changes made here: monsters scaled to at most 48 pixels and drawn as cubes; sounds cut to 1.6 s and faded out there, some made louder or quieter; pictures re-coded.
 
 The frog of fr0gOS and its marks are not used. The frame order of the monsters follows `ar_doom.inc` of fr0gOS.
 

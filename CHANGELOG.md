@@ -5,6 +5,24 @@ the numbers [Semantic Versioning](https://semver.org/): a new first number when 
 differently for the player, the second for new functions, the third for corrections.
 Mod and documents carry the same version.
 
+## 3.3.0 - 2026-12-31
+Not tested on goggles yet. First official release on GitHub. Pictures and rules are those of 3.2.2.
+
+### Added
+- 34 more sounds of Freedoom. Every kind of monster now has a voice of its own when it appears and when it is killed (soldiers share three, imps two, which change from round to round). Monsters cry out when they are hit, at most every 0.9 seconds, and five kinds are heard before they attack.
+- Shots and hits fit the monster: rockets for the cyberdemon, plasma for the arachnotron, flames for the archvile, shotguns for sergeant, gunner and spider.
+- The super shotgun is heard being opened, loaded and shut; the chainsaw starts up; an empty weapon clicks; bursting monsters, a violent end of your own and a new best score have their sounds.
+- `test/soak.sh`, a long run that watches memory, open files and the log. A test for the goggles' battery going empty in the middle of a game.
+- The release carries notes (`docs/RELEASE_NOTES.md`) and the licence texts.
+
+### Changed
+- The game's log stays below about 330 KB, however long the game: its middle is taken out. After ten minutes the regular lines come every 20 instead of every 5 seconds. Both spare the goggles' flash.
+- Quiet and loud sounds among the new ones were brought closer together.
+
+### Fixed
+- Sounds longer than 1.6 seconds broke off; they fade out now.
+- Fast weapons took all eight voices and cut off the monsters. Now they give up their own oldest sound first.
+
 ## 3.2.2 - 2026-12-31
 Not tested on goggles yet.
 

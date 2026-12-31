@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "bridge.h"
 #include "clock.h"
@@ -30,16 +31,71 @@ void host_catch_signals(void) {
 
 uint64_t now_us(void) { return clock_us(); }
 
+/* ---- the log --------------------------------------------------------------------------------- */
+
+/* Where the log stops growing. It is on the goggles' flash and a flight may be long; the beginning
+ * (versions, settings, what was found) and the latest part say most. */
+#define LOG_MOST (256 * 1024)
+#define LOG_PART (64 * 1024) /* kept of each */
+
+static bool log_file;     /* stderr is the file of log_to */
+static long log_unlooked; /* bytes written since its size was last looked at */
+static long log_missing;  /* taken out of it so far, bytes */
+static off_t log_head;    /* where its beginning ends, once something has been taken out */
+
+bool log_to(const char *path) {
+    /* "w+": log_shorten reads it too */
+    if (!freopen(path, "w+", stderr)) return false;
+    setvbuf(stderr, NULL, _IOLBF, 0);
+    const int fd = fileno(stderr), flags = fcntl(fd, F_GETFL);
+    /* always at the end, wherever that has moved to; a log that cannot be shortened is still one */
+    log_file = flags >= 0 && fcntl(fd, F_SETFL, flags | O_APPEND) == 0;
+    log_unlooked = log_missing = 0;
+    log_head = 0;
+    return true;
+}
+
+/* Takes the middle out of a log that has become too long. Called with stderr locked. */
+static void log_shorten(void) {
+    static char part[LOG_PART + 1];
+    const int fd = fileno(stderr);
+    struct stat st;
+    if (fflush(stderr) || fstat(fd, &st) || st.st_size <= LOG_MOST) return;
+    /* whole lines: the beginning ends with one, the end starts with one */
+    ssize_t n;
+    if (!log_head) {
+        n = pread(fd, part, LOG_PART, 0);
+        while (n > 0 && part[n - 1] != '\n') n--;
+        log_head = n > 0 ? n : 0;
+    }
+    n = pread(fd, part, LOG_PART, st.st_size - LOG_PART);
+    if (!log_head || n <= 0) return;
+    part[n] = 0;
+    const char *tail = strchr(part, '\n');
+    if (!tail || ftruncate(fd, log_head)) return;
+    tail++;
+    log_missing += (long)(st.st_size - log_head - (part + n - tail));
+    fprintf(stderr, "... %ld bytes left out here ...\n", log_missing);
+    fwrite(tail, 1, (size_t)(part + n - tail), stderr);
+    fflush(stderr);
+}
+
 /* one line to stderr, which main points at game.log */
 void vlog(const char *fmt, ...) {
     va_list a;
     va_start(a, fmt);
     flockfile(stderr); /* several threads log: whole lines */
-    vfprintf(stderr, fmt, a);
+    const int n = vfprintf(stderr, fmt, a);
     fputc('\n', stderr);
+    if (log_file && n > 0 && (log_unlooked += n + 1) >= LOG_PART) {
+        log_unlooked = 0;
+        log_shorten();
+    }
     funlockfile(stderr);
     va_end(a);
 }
+
+/* ---- helpers --------------------------------------------------------------------------------- */
 
 const char *env_or(const char *name, const char *fallback) {
     const char *v = getenv(name);

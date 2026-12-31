@@ -61,7 +61,8 @@ One program, `fpv_invaders`, in C. All sources are in `src/`; each header says w
 - `tools/pack_assets.py <freedoom> <fr0gzero-Goggle> <repo>` writes `src/pack_data.c` and `src/pack.h`; do not edit them by hand. Sources and licences: `THIRD_PARTY.md`.
 - Monsters: `art_view(kind, view, frame)` draws a source picture as cubes into 256 x 256 px when first needed and keeps the last 32. The log tells how many were built and the slowest.
 - Weapons are blitted from the coded pictures, scaled by `ART_GUN_SCALE` (card px per gun pixel at 1080 lines).
-- The world only notes what happened (`game.events`, `PK_S_*`); `frame.c` turns it into sounds.
+- The world only notes what happened (`game.events`, `PK_S_*`); `frame.c` turns it into sounds. Which sounds a kind of monster has is in its row of `G_KIND`; variants are chosen by counting (`voice`), not by `chance`, so sounds never change how a game goes. `test_events.c` checks that every sound is used.
+- `mixer.c` plays eight at once. When all are in use, a sound that is playing twice or more takes its own oldest voice, any other the oldest of all.
 
 ## Keeping the monster in place until the last moment (`anchor.c`, `plane.c`)
 
@@ -95,7 +96,7 @@ Two layers are put together for the card, tile by tile (32 x 32 px), and only ch
 
 ## Log (`report.c`)
 
-One line per event and a block every 5 s, kept as `game.log`; earlier runs are `game.prev.log`, `game.prev2.log` to `game.prev5.log`. tinkerglass colours lines by the words they contain; see the top of `report.h` before wording a new one.
+One line per event and a block every 5 s (after ten minutes every 20 s), kept as `game.log`; earlier runs are `game.prev.log`, `game.prev2.log` to `game.prev5.log`. The directory is on the goggles' flash, so a log that has grown past 256 KB loses its middle (`log_to` in `host.c`) and keeps its beginning and end. tinkerglass colours lines by the words they contain; see the top of `report.h` before wording a new one.
 
 ## Tests
 

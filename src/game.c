@@ -24,24 +24,44 @@ const g_weapon G_ARMS[G_WEAPONS] = {           /* the order of GUNS in tools/pac
 const int G_POOL_FULL[G_POOLS] = { 32, 200, 20, 200 };
 
 const g_kind G_KIND[G_KINDS] = {               /* the order of MONSTERS in tools/pack_assets.py */
-    { "ZOMBIE",          3, G_BULLET_SHOT, 1.00f, PK_S_SEE_HUMAN, PK_S_DIE_HUMAN },
-    { "SERGEANT",        3, G_BULLET_SHOT, 1.00f, PK_S_SEE_HUMAN, PK_S_DIE_HUMAN },
-    { "TROOPER",         4, G_BULLET_SHOT, 1.00f, PK_S_SEE_HUMAN, PK_S_DIE_HUMAN },
-    { "GUNNER",          4, G_BULLET_SHOT, 1.05f, PK_S_SEE_HUMAN, PK_S_DIE_HUMAN },
-    { "IMP",             5, G_BALL,        1.05f, PK_S_SEE_IMP,   PK_S_DIE_IMP },
-    { "LOST SOUL",       4, G_BITE,        0.80f, PK_S_SEE_CACO,  PK_S_BOOM },
-    { "PINKY",           8, G_BITE,        1.10f, PK_S_SEE_DEMON, PK_S_DIE_DEMON },
-    { "SPECTRE",         8, G_BITE,        1.10f, PK_S_SEE_DEMON, PK_S_DIE_DEMON },
-    { "CACODEMON",      10, G_BALL,        1.20f, PK_S_SEE_CACO,  PK_S_DIE_CACO },
-    { "KNIGHT",         12, G_BALL,        1.20f, PK_S_SEE_BARON, PK_S_DIE_BARON },
-    { "PAIN ELEMENTAL", 10, G_BALL,        1.20f, PK_S_SEE_CACO,  PK_S_DIE_CACO },
-    { "REVENANT",       10, G_BALL,        1.25f, PK_S_SEE_SKEL,  PK_S_DIE_SKEL },
-    { "ARACHNOTRON",    14, G_BALL,        1.35f, PK_S_SEE_SPIDER, PK_S_DIE_SPIDER },
-    { "BARON",          18, G_BALL,        1.35f, PK_S_SEE_BARON, PK_S_DIE_BARON },
-    { "MANCUBUS",       16, G_BALL,        1.45f, PK_S_SEE_BOSS,  PK_S_DIE_BOSS },
-    { "ARCHVILE",       16, G_BALL,        1.30f, PK_S_SEE_SKEL,  PK_S_DIE_SKEL },
-    { "CYBERDEMON",     30, G_BALL,        1.60f, PK_S_SEE_BOSS,  PK_S_DIE_BOSS },
-    { "SPIDER",         30, G_BULLET_SHOT, 1.70f, PK_S_SEE_SPIDER, PK_S_DIE_SPIDER },
+    /* name, hit points, attack, size, voices: see, die,
+     *     pain, act, shot, hit */
+    { "ZOMBIE",          3, G_BULLET_SHOT, 1.00f, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_GUN, G_QUIET },
+    { "SERGEANT",        3, G_BULLET_SHOT, 1.00f, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_SHOTGUN, G_QUIET },
+    { "TROOPER",         4, G_BULLET_SHOT, 1.00f, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_GUN, G_QUIET },
+    { "GUNNER",          4, G_BULLET_SHOT, 1.05f, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_SHOTGUN, G_QUIET },
+    { "IMP",             5, G_BALL,        1.05f, 2, PK_S_SEE_IMP_1, PK_S_DIE_IMP_1,
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+    { "LOST SOUL",       4, G_BITE,        0.80f, 1, PK_S_ACT_SOUL, PK_S_DIE_SOUL,
+      PK_S_PAIN_DEMON, PK_S_ACT_SOUL, G_QUIET, PK_S_BITE },
+    { "PINKY",           8, G_BITE,        1.10f, 1, PK_S_SEE_DEMON, PK_S_DIE_DEMON,
+      PK_S_PAIN_DEMON, PK_S_ACT_DEMON, G_QUIET, PK_S_BITE },
+    { "SPECTRE",         8, G_BITE,        1.10f, 1, PK_S_SEE_DEMON, PK_S_DIE_DEMON,
+      PK_S_PAIN_DEMON, PK_S_ACT_DEMON, G_QUIET, PK_S_BITE },
+    { "CACODEMON",      10, G_BALL,        1.20f, 1, PK_S_SEE_CACO, PK_S_DIE_CACO,
+      PK_S_PAIN_DEMON, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+    { "KNIGHT",         12, G_BALL,        1.20f, 1, PK_S_SEE_KNIGHT, PK_S_DIE_KNIGHT,
+      PK_S_PAIN_DEMON, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+    { "PAIN ELEMENTAL", 10, G_BALL,        1.20f, 1, PK_S_SEE_PAIN, PK_S_DIE_PAIN,
+      PK_S_PAIN_PAIN, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+    { "REVENANT",       10, G_BALL,        1.25f, 1, PK_S_SEE_SKEL, PK_S_DIE_SKEL,
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_ACT_SKEL, PK_S_BLAST },
+    { "ARACHNOTRON",    14, G_BALL,        1.35f, 1, PK_S_SEE_ARACH, PK_S_DIE_ARACH,
+      PK_S_PAIN_DEMON, G_QUIET, PK_S_PLASMA, PK_S_FIREBALL_HIT },
+    { "BARON",          18, G_BALL,        1.35f, 1, PK_S_SEE_BARON, PK_S_DIE_BARON,
+      PK_S_PAIN_DEMON, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+    { "MANCUBUS",       16, G_BALL,        1.45f, 1, PK_S_SEE_MANCUBUS, PK_S_DIE_MANCUBUS,
+      PK_S_PAIN_MANCUBUS, PK_S_ACT_MANCUBUS, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+    { "ARCHVILE",       16, G_BALL,        1.30f, 1, PK_S_SEE_VILE, PK_S_DIE_VILE,
+      PK_S_PAIN_VILE, PK_S_ACT_VILE, PK_S_FLAME, PK_S_FLAME_HIT },
+    { "CYBERDEMON",     30, G_BALL,        1.60f, 1, PK_S_SEE_CYBER, PK_S_DIE_CYBER,
+      PK_S_PAIN_DEMON, G_QUIET, PK_S_ROCKET, PK_S_BLAST },
+    { "SPIDER",         30, G_BULLET_SHOT, 1.70f, 1, PK_S_SEE_SPIDER, PK_S_DIE_SPIDER,
+      PK_S_PAIN_DEMON, G_QUIET, PK_S_SHOTGUN, G_QUIET },
 };
 // clang-format on
 
@@ -52,7 +72,14 @@ const g_level G_LEVEL[G_LEVELS] = {
 };
 
 static void event(game *g, int sound) {
-    if (g->nevents < G_EVENTS) g->events[g->nevents++] = (uint8_t)sound;
+    if (sound != G_QUIET && g->nevents < G_EVENTS) g->events[g->nevents++] = (uint8_t)sound;
+}
+
+/* `first` or a later one of the voices of its kind: soldiers next to each other sound different, and
+ * the same soldier does so in the next round. Not by chance(), whose calls are part of the rules. */
+static int voice(const game *g, const g_monster *a, int first) {
+    const unsigned round = g->spawned ? (g->spawned - 1) / G_KINDS : 0;
+    return first + (int)(((unsigned)a->kind + round) % (unsigned)G_KIND[a->kind].voices);
 }
 
 /* A weapon is in your hands: its magazine is filled, and the pool holds at least that much, so that
@@ -74,7 +101,7 @@ static void next_weapon(game *g, uint64_t now) {
     take_weapon(g, (g->weapon + 1) % G_WEAPONS);
     g->unlocked_at = now;
     g->target = -1;
-    event(g, PK_S_WEAPON_UP);
+    event(g, G_ARMS[g->weapon].melee ? PK_S_SAW_UP : PK_S_WEAPON_UP);
 }
 
 /* a new game: full health and ammunition, the first weapon, the first monster */
@@ -262,7 +289,7 @@ static void spawn(game *g, uint64_t now, int w, int h) {
                           .next_attack = now + 2500000u };
         g->spawned++;
         event(g, PK_S_TELEPORT);
-        event(g, k->see);
+        event(g, voice(g, a, k->see));
     }
 }
 
@@ -372,11 +399,12 @@ static void hurt(game *g, uint64_t now, int damage) {
         event(g, PK_S_HURT);
         return;
     }
+    event(g, g->health <= G_OVERKILL ? PK_S_DEAD_LOUD : PK_S_DEAD);
     g->health = 0;
     g->over_at = now;
     g->target = -1;
-    event(g, PK_S_DEAD);
     g->beaten = game_note_best(g);
+    if (g->beaten) event(g, PK_S_BEST);
 }
 
 /* The monster comes closer. Its size in every remembered view grows with it: put back into one, it
@@ -389,7 +417,7 @@ static void approach(g_monster *a, float factor) {
 /* A bullet flies to where you were when the gun was raised: it misses if the picture has moved on far
  * enough since, by flying or turning. */
 static void shoot_at_you(game *g, uint64_t now, const g_monster *a, int card_h) {
-    event(g, PK_S_GUN);
+    event(g, G_KIND[a->kind].shot);
     if (hypotf(a->x - a->aim_x, a->y - a->aim_y) <= G_LEVEL[g->level].dodge * (float)card_h) {
         hurt(g, now, 8);
         return;
@@ -410,8 +438,9 @@ static void throw_ball(game *g, uint64_t now, const g_monster *a, int card_w, in
                                .y1 = h / 2,
                                .born = now,
                                .used = true,
-                               .blue = G_KIND[a->kind].scale >= 1.2f };
-        event(g, PK_S_FIREBALL);
+                               .blue = G_KIND[a->kind].scale >= 1.2f,
+                               .hit = G_KIND[a->kind].hit };
+        event(g, G_KIND[a->kind].shot);
         return;
     }
 }
@@ -431,12 +460,13 @@ static void act(game *g, uint64_t now, g_monster *a, float passed, int card_w, i
         a->struck = false;
         a->aim_x = a->x;
         a->aim_y = a->y;
+        event(g, k->act);
         return;
     }
     if (!a->struck && now - a->attack_at >= (k->attack == G_BULLET_SHOT ? G_BULLET_US : G_ATTACK_US / 2)) {
         a->struck = true;
         if (k->attack == G_BITE) {
-            event(g, PK_S_BITE);
+            event(g, k->hit);
             hurt(g, now, 15);
         } else if (k->attack == G_BULLET_SHOT)
             shoot_at_you(g, now, a, card_h);
@@ -458,7 +488,7 @@ static void balls_step(game *g, uint64_t now, int card_w, int card_h) {
         const bool shown = game_ball(g, b, now, card_w, card_h, &x, &y, &size);
         b->used = false;
         if (shown && hypotf(x - (float)card_w / 2, y - (float)card_h / 2) < .15f * (float)card_h) {
-            event(g, PK_S_FIREBALL_HIT);
+            event(g, b->hit);
             hurt(g, now, 20);
         }
     }
@@ -578,7 +608,13 @@ static void shoot(game *g, uint64_t now, int at, int card_h) {
     g->hits++;
     a->hit_at = now;
     a->hp -= arm->damage;
-    if (a->hp > 0) return;
+    if (a->hp > 0) {
+        if (!a->cried_at || now - a->cried_at >= G_PAIN_US) {
+            a->cried_at = now;
+            event(g, G_KIND[a->kind].pain);
+        }
+        return;
+    }
     a->hp = 0;
     a->died = now;
     a->attack_at = 0;
@@ -587,7 +623,8 @@ static void shoot(game *g, uint64_t now, int at, int card_h) {
     g->score += (unsigned)(G_POINTS * G_KIND[a->kind].hp / 3);
     const int healed = g->health + G_LEVEL[g->level].heal;
     g->health = healed > G_HEALTH ? G_HEALTH : healed;
-    event(g, G_KIND[a->kind].die);
+    event(g, voice(g, a, G_KIND[a->kind].die));
+    if (a->blown) event(g, PK_S_GIBS);
     if (arm->sound == PK_S_ROCKET || arm->sound == PK_S_BFG) event(g, PK_S_BOOM);
     leave_drop(g, now, a, card_h);
     next_weapon(g, now);
@@ -598,7 +635,12 @@ static void shoot(game *g, uint64_t now, int at, int card_h) {
 static void reload(game *g, uint64_t now) {
     const g_weapon *arm = &G_ARMS[g->weapon];
     if (!arm->mag) return;
+    const bool breaks = g->weapon == G_BREAKS; /* open, two shells in, shut */
     if (g->reload_at) {
+        if (breaks && !g->loaded && now - g->reload_at >= arm->reload_us / 2) {
+            g->loaded = true;
+            event(g, PK_S_BREAK_LOAD);
+        }
         if (now - g->reload_at < arm->reload_us) return;
         const int n = g->pool[arm->pool] / arm->cost < arm->mag ? g->pool[arm->pool] / arm->cost : arm->mag;
         g->ammo = n;
@@ -607,8 +649,10 @@ static void reload(game *g, uint64_t now) {
         event(g, PK_S_BREAK_SHUT);
     } else if (!g->ammo && g->pool[arm->pool] >= arm->cost) {
         g->reload_at = now;
-        event(g, PK_S_PUMP);
+        g->loaded = false;
+        event(g, breaks ? PK_S_BREAK_OPEN : PK_S_PUMP);
     } else if (!g->ammo) {
+        event(g, PK_S_EMPTY);
         next_weapon(g, now);
     }
 }
@@ -648,7 +692,7 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
         if (ready(g, now)) {
             fire(g, now);
             g->ball[ball].used = false;
-            event(g, PK_S_FIREBALL_HIT);
+            event(g, g->ball[ball].hit);
         }
         return;
     }

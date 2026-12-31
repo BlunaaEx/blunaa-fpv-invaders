@@ -104,7 +104,7 @@ static void test_sounds(void) {
     follower f = { 0 };
     sighting v = still();
     uint64_t now = 1000000;
-    int shots = 0, pump = 0, shut = 0;
+    int shots = 0, pump = 0, shut = 0, cries = 0;
     for (int i = 0; i < 400; i++, now += 33000) {
         frame_update(&g, &f, &v, now, 33000, 0, 6, W, H);
         for (int k = 0; k < plays; k++)
@@ -112,13 +112,15 @@ static void test_sounds(void) {
                 pump++;
             else if (played[k] == PK_S_BREAK_SHUT)
                 shut++;
+            else if (played[k] == PK_S_PAIN_HUMAN)
+                cries++;
             else {
                 assert(played[k] == PK_S_SHOTGUN);
                 shots++;
             }
         plays = 0;
     }
-    assert((unsigned)shots == g.shots && shots > G_ARMS[0].mag && pump >= 1 && shut >= 1);
+    assert((unsigned)shots == g.shots && shots > G_ARMS[0].mag && pump >= 1 && shut >= 1 && cries > 1);
 
     /* the saw idles while it has nothing to cut */
     one(&g, 100, 100);

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Writes src/pack_data.c and src/pack.h: the pictures and sounds of 3.0.0 as C arrays.
+"""Writes src/pack_data.c and src/pack.h: the pictures and sounds as C arrays.
 
 usage: pack_assets.py <freedoom checkout> <fr0gzero-Goggle checkout> <repo>
 
@@ -297,6 +297,8 @@ def strips():
 
 
 # ---- sounds: 8 bit mono, at most 1.6 s -----------------------------------------------------------
+# name, file, and for some the loudness wanted (see evened). Voices named _1, _2, ... are variants of
+# one another and have to stay together: the game picks one by counting on from the first.
 SOUNDS = [
     ("SHOTGUN", "dsshotgn"),
     ("SUPER", "dsdshtgn"),
@@ -306,51 +308,107 @@ SOUNDS = [
     ("LIGHTNING", "dsfirsht"),
     ("RAIL", "dsbfg"),
     ("BFG", "dsbfg"),
+    ("SAW_UP", "dssawup"),
     ("SAW_IDLE", "dssawidl"),
     ("SAW_CUT", "dssawhit"),
     ("PUMP", "dssgcock"),
     ("BREAK_OPEN", "dsdbopn"),
-    ("BREAK_LOAD", "dsdbload"),
+    ("BREAK_LOAD", "dsdbload", 25),
     ("BREAK_SHUT", "dsdbcls"),
     ("WEAPON_UP", "dswpnup"),
+    ("EMPTY", "dsnoway"),
     ("BOOM", "dsrxplod"),
+    ("BLAST", "dsbarexp", 60),
+    ("GIBS", "dsslop"),
     ("FIREBALL", "dsfirsht"),
     ("FIREBALL_HIT", "dsfirxpl"),
+    ("FLAME", "dsflamst", 60),
+    ("FLAME_HIT", "dsflame"),
     ("TELEPORT", "dstelept"),
     ("ITEM", "dsitemup"),
+    ("BEST", "dsgetpow", 50),
     ("HURT", "dsplpain"),
     ("DEAD", "dspldeth"),
-    ("EMPTY", "dsnoway"),
+    ("DEAD_LOUD", "dspdiehi"),
     ("BITE", "dsclaw"),
-    ("SEE_HUMAN", "dsposit1"),
-    ("SEE_IMP", "dsbgsit1"),
+    # monsters: seen, attacking, hurt, killed
+    ("SEE_HUMAN_1", "dsposit1"),
+    ("SEE_HUMAN_2", "dsposit2"),
+    ("SEE_HUMAN_3", "dsposit3"),
+    ("SEE_IMP_1", "dsbgsit1"),
+    ("SEE_IMP_2", "dsbgsit2"),
     ("SEE_DEMON", "dssgtsit"),
     ("SEE_CACO", "dscacsit"),
-    ("SEE_BARON", "dsbrssit"),
+    ("SEE_KNIGHT", "dskntsit"),
+    ("SEE_PAIN", "dspesit", 40),
     ("SEE_SKEL", "dsskesit"),
-    ("SEE_BOSS", "dscybsit"),
+    ("SEE_ARACH", "dsbspsit"),
+    ("SEE_BARON", "dsbrssit"),
+    ("SEE_MANCUBUS", "dsmansit", 40),
+    ("SEE_VILE", "dsvilsit"),
+    ("SEE_CYBER", "dscybsit"),
     ("SEE_SPIDER", "dsspisit"),
-    ("DIE_HUMAN", "dspodth1"),
-    ("DIE_IMP", "dsbgdth1"),
+    ("ACT_SOUL", "dssklatk"),
+    ("ACT_DEMON", "dssgtatk", 55),
+    ("ACT_SKEL", "dsskeatk", 60),
+    ("ACT_MANCUBUS", "dsmanatk", 40),
+    ("ACT_VILE", "dsvilatk", 40),
+    ("PAIN_HUMAN", "dspopain"),
+    ("PAIN_DEMON", "dsdmpain", 50),
+    ("PAIN_PAIN", "dspepain", 35),
+    ("PAIN_MANCUBUS", "dsmnpain", 50),
+    ("PAIN_VILE", "dsvipain", 40),
+    ("DIE_HUMAN_1", "dspodth1"),
+    ("DIE_HUMAN_2", "dspodth2"),
+    ("DIE_HUMAN_3", "dspodth3"),
+    ("DIE_IMP_1", "dsbgdth1"),
+    ("DIE_IMP_2", "dsbgdth2"),
+    ("DIE_SOUL", "dsskldth"),
     ("DIE_DEMON", "dssgtdth"),
     ("DIE_CACO", "dscacdth"),
-    ("DIE_BARON", "dsbrsdth"),
+    ("DIE_KNIGHT", "dskntdth"),
+    ("DIE_PAIN", "dspedth", 60),
     ("DIE_SKEL", "dsskedth"),
-    ("DIE_BOSS", "dscybdth"),
+    ("DIE_ARACH", "dsbspdth"),
+    ("DIE_BARON", "dsbrsdth"),
+    ("DIE_MANCUBUS", "dsmandth", 40),
+    ("DIE_VILE", "dsvildth"),
+    ("DIE_CYBER", "dscybdth"),
     ("DIE_SPIDER", "dsspidth"),
 ]
+LONGEST, FADE = 1.6, 0.15  # seconds
 PCM, CLIPS = bytearray(), []
 
 
+def loudest(x, rate):
+    """The loudness of the loudest 50 ms, 0 to 128."""
+    n = rate // 20
+    return max((sum(v * v for v in x[i : i + n]) / n) ** 0.5 for i in range(0, len(x), n))
+
+
+def evened(x, rate, wanted):
+    """Louder or quieter until the loudest 50 ms are `wanted`; at most 1 sample in 200 is cut off."""
+    peaks = sorted(map(abs, x))
+    gain = min(wanted / loudest(x, rate), 127 / max(1, peaks[len(x) - 1 - len(x) // 200]))
+    return [max(-128, min(127, round(v * gain))) for v in x]
+
+
 def sounds():
-    for _, name in SOUNDS:
-        path = FREE / "sounds" / f"{name}.wav"
-        with wave.open(str(path)) as f:
-            assert f.getnchannels() == 1 and f.getsampwidth() == 1, name
-            rate = f.getframerate()
-            data = f.readframes(min(f.getnframes(), int(rate * 1.6)))
-        CLIPS.append((len(PCM), len(data), rate))
-        PCM.extend(data)
+    clips = {}  # a file used twice is kept once
+    for name, file, *wanted in SOUNDS:
+        if (file, *wanted) not in clips:
+            with wave.open(str(FREE / "sounds" / f"{file}.wav")) as f:
+                assert f.getnchannels() == 1 and f.getsampwidth() == 1, name
+                rate, whole = f.getframerate(), f.getnframes()
+                x = [v - 128 for v in f.readframes(min(whole, int(rate * LONGEST)))]
+            if wanted:
+                x = evened(x, rate, wanted[0])
+            if len(x) < whole:  # cut short: fade out instead of breaking off
+                n = int(rate * FADE)
+                x[-n:] = [round(v * (n - i) / n) for i, v in enumerate(x[-n:])]
+            clips[(file, *wanted)] = (len(PCM), len(x), rate)
+            PCM.extend(v + 128 for v in x)
+        CLIPS.append(clips[(file, *wanted)])
 
 
 # ---- writing -------------------------------------------------------------------------------------
@@ -392,7 +450,7 @@ for k, v in NAMES.items():
 h += f"#define PK_IMAGE_N {len(IMAGES)}\n"
 h += "/* per gun and group (idle, fire, flash, pump): first picture and number of pictures */\n"
 h += "typedef struct { uint16_t first[4]; uint8_t n[4]; } pk_gun;\nextern const pk_gun PK_GUN[PK_GUNS];\n"
-h += "enum {\n" + "".join(f"    PK_S_{n},\n" for n, _ in SOUNDS) + "    PK_SOUNDS\n};\n#endif\n"
+h += "enum {\n" + "".join(f"    PK_S_{n},\n" for n, *_ in SOUNDS) + "    PK_SOUNDS\n};\n#endif\n"
 c = HEAD + '#include "pack.h"\n\n'
 c += "const pk_image PK_IMAGES[] = {\n" + rows(IMAGES, 4, "{%d,%d,%d,%d,%d,%d},") + "};\n"
 c += "const uint32_t PK_PALETTE[] = {\n" + rows(PALETTE, 10, "0x%08X,") + "};\n"

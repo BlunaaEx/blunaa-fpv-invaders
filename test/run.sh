@@ -35,6 +35,9 @@ srcs() { for s in "$@"; do printf '%s/src/%s.c ' "$M" "$s"; done; }
 echo "== game"
 check game $(objs game $RENDER) -lm
 
+echo "== what is heard"
+check events $(objs game) -lm
+
 echo "== sighting to world"
 check frame $(objs frame game track) -lm
 
@@ -300,6 +303,22 @@ await 'grep -q "anchor: late correction 1 .*plane 1, open 1 (in all: [1-9]" run/
 LD_LIBRARY_PATH="$B/hal" TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan"; wait "$APP_PID" || fail "plane: thread sanitizer"; APP_PID=
 ! grep -q "ThreadSanitizer" run/game.log || fail "plane: thread sanitizer report"
 echo "program: plane with two threads, no data race reported ok"
+
+# the goggles' battery is pulled in the middle of a game: what is left behind (all of it on flash)
+# does not disturb, and the next start puts it right
+fresh; planes 2 > planes
+LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan "$B/app" & APP_PID=$!
+await 'grep -q "anchor: late correction 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
+kill -9 "$APP_PID"; wait "$APP_PID" 2>/dev/null || true; APP_PID=
+[ -e run/arhome.stopped ] && [ -e run/status ] && [ -e root/display/overlay ] || fail "nothing left behind: nothing tested"
+mv run/game.log first.log # or it would be taken for the next one's
+LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan "$B/app" & APP_PID=$!
+await 'grep -q "anchor: late correction 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
+awk '/dji_arhome started again/ { back = NR } /plane: GFX1 taken/ { taken = NR } END { exit !(back && back < taken) }' run/game.log ||
+    fail "arhome not started again first"
+LD_LIBRARY_PATH="$B/hal" "$B/app"; wait "$APP_PID" || fail "after a power cut: exit code"; APP_PID=
+[ ! -e run/arhome.stopped ] && [ ! -e run/status ] && [ ! -e root/display/overlay ] || fail "left files behind"
+echo "program: power cut in the middle of a game, next start ok"
 
 # music: a file beside the log is named in it
 fresh; mkdir data; echo "normal 500" > data/best.txt; TG_DATA_DIR=data; export TG_DATA_DIR

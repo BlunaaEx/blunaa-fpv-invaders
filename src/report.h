@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * What the game writes to its log (game.log) for later analysis: one line per event as it happens
- * and a block of lines every five seconds.
+ * and a block of lines every five seconds, after ten minutes every twenty.
  *
  * tinkerglass shows a line red when it holds "error", "fail", "refus" or "cannot", and yellow for
  * "warn", "weak", "stale" or "retry". So the regular lines use these words only when something is
@@ -15,7 +15,9 @@
 #include "game.h"
 #include "settings.h"
 
-#define REPORT_US 5000000u /* time between two blocks */
+#define REPORT_US       5000000u   /* time between two blocks */
+#define REPORT_CLOSE_US 600000000u /* for this long; after that a long game writes less to the flash: */
+#define REPORT_LATER_US 20000000u  /* ... time between two blocks then */
 
 /* counters of the main loop */
 typedef struct {

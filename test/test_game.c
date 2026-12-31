@@ -192,7 +192,7 @@ static void test_shoot(void) {
     assert(g.shots == 0);
     now += G_AIM_US;
     game_step(&g, now, W, H);
-    assert(g.shots == 1 && g.ammo == 7 && g.a[0].hp == 6 && g.nevents == 1 && g.events[0] == PK_S_SHOTGUN);
+    assert(g.shots == 1 && g.ammo == 7 && g.a[0].hp == 6);
     game_step(&g, now + G_ARMS[0].shot_us - 1, W, H);
     assert(g.shots == 1);
     for (int i = 1; i < 3; i++) game_step(&g, now + (uint64_t)i * G_ARMS[0].shot_us, W, H);
@@ -375,7 +375,7 @@ static void test_attacks(void) {
     }
     /* a fireball under the crosshair is shot down */
     one(&g, 100, 100, 150);
-    g.ball[0] = (g_ball){ W / 2, H / 2, W / 2, H / 2, now - G_BALL_US / 2, true, false };
+    g.ball[0] = (g_ball){ W / 2, H / 2, W / 2, H / 2, now - G_BALL_US / 2, true, false, PK_S_FIREBALL_HIT };
     game_step(&g, now += STEP, W, H);
     assert(!g.ball[0].used && g.shots == 1 && g.health == G_HEALTH);
 
@@ -418,7 +418,7 @@ static void test_pickups(void) {
     };
     run_for(&g, &now, 500000u + G_COLLECT_US + 3 * STEP);
     assert(!g.drop[0].used && g.took_at);
-    g.ball[0] = (g_ball){ 620, 540, 620, 540, now, true, false };
+    g.ball[0] = (g_ball){ 620, 540, 620, 540, now, true, false, PK_S_FIREBALL_HIT };
     float bx, by, bs;
     assert(game_ball(&g, &g.ball[0], now, W, H, &bx, &by, &bs) && fabsf(bx - 720) < .01f && by == 540);
     /* health is taken by flying up to it */
@@ -505,8 +505,8 @@ static void test_pictures(void) {
     }
     /* things, the red edge and the end */
     one(&g, 720, 540, 200);
-    g.ball[0] = (g_ball){ 100, 100, 720, 540, 1000000, true, false };
-    g.ball[1] = (g_ball){ 1430, 10, 720, 540, 1000000, true, true };
+    g.ball[0] = (g_ball){ 100, 100, 720, 540, 1000000, true, false, PK_S_FIREBALL_HIT };
+    g.ball[1] = (g_ball){ 1430, 10, 720, 540, 1000000, true, true, PK_S_FIREBALL_HIT };
     for (int i = 0; i < G_DROPS; i++)
         g.drop[i] = (g_drop){ .x = 1400 - i * 700,
                               .y = 1070,

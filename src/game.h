@@ -33,6 +33,8 @@
 #define G_WEAPONS      PK_GUNS    /* after each kill the next one */
 #define G_BANNER_US    2000000u   /* how long a new weapon's name is shown */
 #define G_HEALTH       100
+#define G_OVERKILL     (-10)     /* health that would be this low or lower: a louder death cry */
+#define G_BREAKS       1         /* the weapon that is broken open to be loaded: the super shotgun */
 #define G_OVER_US      4000000u  /* "GAME OVER", then a new game */
 #define G_BALLS        3         /* fireballs in the air at once */
 #define G_BALL_US      2000000u  /* from the monster to you */
@@ -43,7 +45,9 @@
 #define G_BULLET_US    450000u /* a gun is aimed this long before it goes off: the time to get out of the way */
 #define G_NOTE_US      900000u /* how long "HEALTH", "AMMO", "DODGED" and "SOUND REC" are shown */
 #define G_MARK_US      200000u /* how long the white square at the start of a sound recording is */
-#define G_EVENTS       8       /* sounds of one step */
+#define G_PAIN_US      900000u /* a monster cries out at most this often: guns fire up to 11 times a second */
+#define G_EVENTS       12      /* sounds of one step */
+#define G_QUIET        (-1)    /* in place of a PK_S_*: no sound */
 /* the monsters turn while the drone flies sideways; speeds in card widths per second */
 #define G_TURN_ON        .12f      /* faster than this: show a turned view */
 #define G_TURN_OFF       .05f      /* slower than this: front view again */
@@ -77,12 +81,17 @@ typedef struct {
 } g_level;
 extern const g_level G_LEVEL[G_LEVELS];
 
-/* One kind of monster. */
+/* One kind of monster. The sounds are PK_S_* or G_QUIET; `see` and `die` are the first of `voices`
+ * variants that follow one another. */
 typedef struct {
     const char *name;
     int hp, attack; /* G_BALL.. */
     float scale;    /* size compared with a zombie */
-    int see, die;   /* PK_S_* */
+    int voices;     /* how many variants of see and die there are, 1: no choice */
+    int see, die;   /* it appears; it is killed */
+    int pain;       /* it is hit and lives on */
+    int act;        /* it begins to attack */
+    int shot, hit;  /* its gun goes off or its fireball leaves; its bite or fireball reaches you */
 } g_kind;
 extern const g_kind G_KIND[G_KINDS];
 
@@ -92,6 +101,7 @@ typedef struct {
     float ox, oy, os; /* soft correction: still to be made up, added to x, y, size when shown */
     uint64_t born, hit_at, died, away; /* when it appeared, was last hit, was killed, left the card; 0: not */
     uint64_t attack_at, next_attack;   /* when the running attack began, 0 none; when the next one does */
+    uint64_t cried_at;                 /* when it last cried out in pain, 0: not yet */
     float aim_x, aim_y;                /* where the monster was when it began to attack, px */
     bool struck;                       /* the running attack has done its work */
     bool blown;                        /* killed by an explosion: it bursts into pieces */
@@ -109,6 +119,7 @@ typedef struct {
     float x0, y0, x1, y1;
     uint64_t born;
     bool used, blue;
+    int hit; /* PK_S_*: it reaches you or is shot down */
 } g_ball;
 /* Something to collect. */
 typedef struct {
@@ -124,6 +135,7 @@ typedef struct {
     int target;                                         /* monster under the crosshair, -1 none */
     uint64_t aim_since, shot_at, reload_at, next_spawn; /* reload_at 0: not reloading */
     int ammo, weapon;                                   /* shots left in the magazine; index into G_ARMS */
+    bool loaded;                                        /* reloading: the shells are in */
     uint64_t unlocked_at;                               /* when the weapon last changed, 0: not yet */
     int pool[G_POOLS];                                  /* ammunition beside the magazine */
     int health;                                         /* 0..G_HEALTH */

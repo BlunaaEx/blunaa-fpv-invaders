@@ -7,8 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include "bridge.h"
 #include "host.h"
 
 #define LOCK "test.lock"
@@ -41,6 +43,51 @@ static void ended_by_switch_off(pid_t pid) {
     assert(waitpid(pid, &st, 0) == pid && WIFSIGNALED(st) && WTERMSIG(st) == SIGTERM);
 }
 
+/* A log of a long game keeps its beginning and its end and stays small; every line stays whole. */
+static void test_log(void) {
+    const int before = dup(STDERR_FILENO);
+    assert(log_to("test.log"));
+    long most = 0;
+    struct stat st;
+    vlog("the first line");
+    for (int i = 0; i < 60000; i++) {
+        vlog("line %d of many, like those of a game that goes on for hours", i);
+        assert(stat("test.log", &st) == 0);
+        if (st.st_size > most) most = st.st_size;
+    }
+    vlog("the last line");
+    dup2(before, STDERR_FILENO); /* what assert says is to be seen */
+    assert(most > 256 * 1024 && most < 330 * 1024);
+    FILE *f = fopen("test.log", "r");
+    assert(f);
+    char line[300], last[300] = "";
+    int number, expected = 0, gaps = 0, lines = 0;
+    long left_out;
+    assert(fgets(line, sizeof line, f) && !strcmp(line, "the first line\n"));
+    while (fgets(line, sizeof line, f)) {
+        lines++;
+        if (sscanf(line, "... %ld bytes left out", &left_out) == 1) {
+            assert(left_out > 3000000); /* all in all, not only the last time */
+            gaps++;
+            expected = -1;
+        } else if (sscanf(line, "line %d of many, like those of a game", &number) == 1) {
+            assert(strstr(line, "for hours\n") && (expected < 0 || number == expected));
+            expected = number + 1;
+        } else
+            assert(!strcmp(line, "the last line\n"));
+        strcpy(last, line);
+    }
+    fclose(f);
+    assert(gaps == 1 && expected == 60000 && lines > 1000 && !strcmp(last, "the last line\n"));
+    /* a new one starts empty */
+    assert(log_to("test.log"));
+    vlog("new");
+    dup2(before, STDERR_FILENO);
+    close(before);
+    assert(stat("test.log", &st) == 0 && st.st_size == 4);
+    remove("test.log");
+}
+
 int main(void) {
     remove(LOCK);
     const pid_t bystander = fork();
@@ -64,6 +111,7 @@ int main(void) {
     kill(bystander, SIGKILL);
     waitpid(bystander, NULL, 0);
     remove(LOCK);
-    puts("host: switch-off ok");
+    test_log(); /* last: from here on vlog goes to that file */
+    puts("host: switch-off and log ok");
     return 0;
 }
