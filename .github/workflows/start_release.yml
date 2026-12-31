@@ -1,0 +1,23 @@
+name: Start a release
+# The button for a release: Actions -> Start a release -> Run workflow. Tags the newest state of main
+# with the version of mod.json, but only if all checks of that commit have passed, and starts
+# release.yml for the tag. A version that has been released is refused.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  start:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the tag
+      actions: write # reading the checks, starting release.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Checks, tag, start
+        run: tools/start_release.sh

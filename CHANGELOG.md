@@ -13,7 +13,7 @@ Not tested on goggles yet. First official release on GitHub. Pictures and rules 
 - Shots and hits fit the monster: rockets for the cyberdemon, plasma for the arachnotron, flames for the archvile, shotguns for sergeant, gunner and spider.
 - The super shotgun is heard being opened, loaded and shut; the chainsaw starts up; an empty weapon clicks; bursting monsters, a violent end of your own and a new best score have their sounds.
 - `test/soak.sh`, a long run that watches memory, open files and the log. A test for the goggles' battery going empty in the middle of a game.
-- The release carries notes (`docs/RELEASE_NOTES.md`) and the licence texts.
+- Releases: a button that starts one (Actions, "Start a release"), notes (`docs/RELEASE_NOTES.md`) and the licence texts.
 
 ### Changed
 - The game's log stays below about 330 KB, however long the game: its middle is taken out. After ten minutes the regular lines come every 20 instead of every 5 seconds. Both spare the goggles' flash.

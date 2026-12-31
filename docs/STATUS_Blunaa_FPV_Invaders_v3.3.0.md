@@ -19,7 +19,7 @@ Stand 31.12.2026 · v3.3.0 · Fortsetzung von v3.2.2 · Neue Töne, erstes offiz
 - ✅ Getroffene Gegner schreien, höchstens alle 0,9 s. Fünf Arten sind vor dem Angriff zu hören.
 - ✅ Schüsse und Einschläge passen zum Gegner; Super Shotgun, Kettensäge, leere Waffe und neuer Bestwert haben eigene Töne.
 - ✅ Spielablauf und Bilder sind bitgleich zu 3.2.2 (Vergleichslauf).
-- ✅ Release-Ablauf mit Hinweisen und Lizenztexten.
+- ✅ Release-Ablauf mit Startknopf, Hinweisen und Lizenztexten.
 
 | Nr | Gefunden | Korrektur |
 |---|---|---|
@@ -65,7 +65,7 @@ Einschätzung: technisch möglich, aber erst nach einem bestandenen Test von 3.3
 | Nr | Aufgabe | Stand |
 |---|---|---|
 | 73 | Weitere Freedoom-Töne | ✅ 3.3.0 |
-| 74 | Repo und Doku prüfen, offizielles Release | ✅ 3.3.0 |
+| 74 | Repo und Doku prüfen, offizielles Release | ✅ geprüft und vorbereitet; 🟡 Start durch dich (Actions → Start a release), ich darf keine Tags setzen |
 | 75 | Feste Installation | 🟡 nach deinem Test |
 | 76 | Eintrag im tinkerglass-Verzeichnis | 🟡 deine Entscheidung |
 | 14, 17, 50 | Design; 50 Bilder/s; 2D-Chip zum Vergrößern | 🟡 bewusst offen |
