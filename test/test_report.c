@@ -20,6 +20,7 @@ void vlog(const char *fmt, ...) {
     va_end(a);
     strncat(logged, "\n", sizeof logged - strlen(logged) - 1);
 }
+int stopping(void) { return 0; }
 void anchor_report(void) { vlog("anchor: here"); }
 const char *env_or(const char *name, const char *fallback) { return getenv(name) ? getenv(name) : fallback; }
 void probe_audio(const char *cards, const char *dir) { vlog("audio: %s %s", cards, dir); }
@@ -118,6 +119,7 @@ static void test_block(void) {
                 .draw_us = 900000,
                 .send_us = 400000,
                 .worst_us = 31000,
+                .worst_part = { 0, 0, 31000 },
                 .biggest = 222 };
     file("box.log", "real_soc:97,temperature:253,\n");
     setenv("FPV_BLACKBOX", "box.log", 1);
@@ -129,8 +131,9 @@ static void test_block(void) {
     report_block(&t, 4400000, &g, &v, 42000, &set);
     assert(strstr(logged, "Frames 300, tracked 280") && strstr(logged, "34 ms per frame"));
     assert(strstr(logged, "track 5 ms, draw 9 ms, send 4 ms; delay 42 ms; views 2"));
-    assert(strstr(logged, "worst frame: draw and send 31 ms; largest monster 222 px"));
-    assert(strstr(logged, "screen: 100.0 pictures a second"));
+    assert(strstr(logged,
+                  "worst frame: draw and send 31 ms (draw 0, plane 0, card 31); largest monster 222 px"));
+    assert(strstr(logged, "screen: 100.0 pictures a second, the goggles' UI at place"));
     assert(strstr(logged,
                   "recording: with the DVR, SD card 0; newest video none, 0 kB, growing 0; sound files 0, "
                   "now none, 0 s, sounds left out 0"));

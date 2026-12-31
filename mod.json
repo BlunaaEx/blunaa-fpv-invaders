@@ -2,8 +2,8 @@
   "schema": 3,
   "sdk": "^1.0.0",
   "id": "blunaa_fpv_invaders",
-  "name": "Blunaa - FPV Invaders v3.2.1",
-  "version": "3.2.1",
+  "name": "Blunaa - FPV Invaders v3.2.2",
+  "version": "3.2.2",
   "summary": "AR monster shooter over the drone's camera picture.",
   "description": "Monsters appear at random and stay with the picture as the camera moves (estimated from the picture, so they can drift). Keep the crosshair on one to shoot; every kill brings the next of 13 weapons. They shoot back. Visual only: nothing is sent to the drone. While it runs it uses the display plane of DJI's arhome service and stops that service (setting Own display plane). Experimental. Pictures and sounds: Freedoom (BSD-3-Clause), fr0gOS Live AR (MIT), Xonotic (GPL), chainsaw by loafbrr_1 (CC0); notices: github.com/BlunaaEx/blunaa-fpv-invaders.",
   "authors": [
@@ -52,6 +52,7 @@
           "src/mixer.c",
           "src/record.c",
           "src/dvr.c",
+          "src/layers.c",
           "src/track.c",
           "src/drone.c",
           "src/mdc.c"
@@ -67,7 +68,7 @@
   },
   "menu": [
     {
-      "label": "Blunaa - FPV Invaders v3.2.1",
+      "label": "Blunaa - FPV Invaders v3.2.2",
       "subtitle": "AR monster shooter",
       "run": "fpv_invaders",
       "args": [],
@@ -109,6 +110,10 @@
       {
         "label": "FPV Invaders",
         "file": "game.log"
+      },
+      {
+        "label": "Invaders before",
+        "file": "game.prev.log"
       }
     ]
   },

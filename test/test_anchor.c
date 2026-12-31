@@ -30,6 +30,7 @@ bool plane_open(const char *m, char *why, size_t n) {
     return true;
 }
 bool plane_is_open(void) { return open_; }
+bool plane_check(void) { return open_; }
 bool plane_show(const uint32_t *px, int side, int x, int y) {
     visible = 1;
     shows++;

@@ -28,7 +28,7 @@ typedef struct {
     float fastest;                        /* the largest shift from one picture to the next, tracker px */
     unsigned long folded;                 /* pictures folded into a newer one */
     uint64_t follow_us, draw_us, send_us; /* time spent */
-    uint64_t worst_us;                    /* the longest drawing plus sending */
+    uint64_t worst_us, worst_part[3];     /* the longest drawing plus sending: drawing, plane, card */
     float biggest;                        /* the largest monster shown, px */
 } tally;
 

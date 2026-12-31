@@ -8,7 +8,7 @@
  *
  * Environment: TG_RUN_DIR (own files), TG_RUN_ROOT (tinkerglass run directory), TG_CONFIG_FILE
  * (settings), TG_DATA_DIR (music.wav; TG_RUN_DIR without it). For tests: FPV_TESTCARD_MS,
- * FPV_SND_CARDS, FPV_SND_DIR, FPV_MUSIC (another music file), FPV_SDCARD (where the SD card is),
+ * FPV_VIDEO_MS (how long to wait for the video), FPV_RAM (a directory in memory), FPV_SND_CARDS, FPV_SND_DIR, FPV_MUSIC (another music file), FPV_SDCARD (where the SD card is),
  * FPV_BLACKBOX (DJI's system log), FPV_DISPLAY (the display's list of planes).
  */
 #include <math.h>
@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "anchor.h"
@@ -26,6 +27,7 @@
 #include "frame.h"
 #include "game.h"
 #include "host.h"
+#include "layers.h"
 #include "overlay.h"
 #include "record.h"
 #include "render.h"
@@ -34,11 +36,14 @@
 #include "sound.h"
 #include "tg_contract.h"
 #include "tg_popup.h"
+#include "version.h"
 
 #define TEST_W       640 /* size of the test card shown first */
 #define TEST_H       360
 #define SETTINGS_US  1000000u /* how often the settings file is looked at */
 #define SILENT_LIMIT 10       /* waits of 200 ms without a picture: the video is lost */
+#define VIDEO_MS     "180000" /* how long to wait for the drone's first picture */
+#define LOGS_KEPT    5        /* earlier runs whose logs stay */
 
 /* everything the loop keeps between two pictures */
 typedef struct {
@@ -119,16 +124,20 @@ static void play(program *p, const sighting *v, uint64_t now, int w, int h) {
     game_draw(g, now, p->card.px, w, h);
     const uint64_t drawn = now_us();
     const bool on_plane = anchor_after_draw(g, now);
-    uint64_t shown = now_us();
+    const uint64_t placed = now_us();
     card_write_tiles(p->card.hdr, p->card.px, game_changed());
     const uint64_t done = now_us();
-    if (!on_plane) shown = done; /* the monster went out with the card */
 
-    const uint64_t late = shown - v->at;
+    const uint64_t late = (on_plane ? placed : done) - v->at; /* what the monster went out with */
     p->latency_us = p->latency_us ? (p->latency_us * 7 + late) / 8 : late;
     p->t.draw_us += drawn - now;
     p->t.send_us += done - drawn;
-    if (done - now > p->t.worst_us) p->t.worst_us = done - now;
+    if (done - now > p->t.worst_us) {
+        p->t.worst_us = done - now;
+        p->t.worst_part[0] = drawn - now;
+        p->t.worst_part[1] = placed - drawn;
+        p->t.worst_part[2] = done - placed;
+    }
     for (int i = 0; i < G_MONSTERS; i++) {
         if (!g->a[i].used || g->a[i].died) continue;
         const float size = game_seen(g, &g->a[i], w, h).size;
@@ -203,7 +212,7 @@ static void begin(program *p, const char *run) {
     p->settings_file = getenv("TG_CONFIG_FILE");
     p->test_us = strtoull(env_or("FPV_TESTCARD_MS", "3000"), NULL, 10) * 1000u;
     apply_settings(p, now_us());
-    write_status(p->status, "green", "Running", "Aim at an monster to shoot");
+    write_status(p->status, "green", "Running", "Aim at a monster to shoot");
     vlog("assets: %d monsters, %d weapons, %d pictures, %d sounds", G_KINDS, G_WEAPONS, PK_IMAGE_N,
          PK_SOUNDS);
     /* what stays: the music uploaded in the web app (mod.json "data") and the highest scores */
@@ -223,15 +232,57 @@ static void begin(program *p, const char *run) {
          p->set.predict, p->set.memory, threaded, p->set.late, p->set.plane, p->set.small_gun, p->set.lens);
 }
 
-/* The log of this run; the one before is kept beside it for the report. false: it cannot be written. */
+/* The name of a log: 0 this run's, 1 the one before, up to LOGS_KEPT. */
+static void log_name(char *out, size_t n, const char *run, int back) {
+    if (back == 0)
+        snprintf(out, n, "%s/game.log", run);
+    else if (back == 1)
+        snprintf(out, n, "%s/game.prev.log", run);
+    else
+        snprintf(out, n, "%s/game.prev%d.log", run, back);
+}
+
+/* The log of this run. Those before are kept beside it for the report: a run that failed is often
+ * followed by several short ones. false: it cannot be written. */
 static bool open_log(const char *run) {
-    char log[300], previous[300];
-    snprintf(log, sizeof log, "%s/game.log", run);
-    snprintf(previous, sizeof previous, "%s/game.prev.log", run);
-    rename(log, previous);
+    char log[300], older[300];
+    for (int i = LOGS_KEPT; i > 0; i--) {
+        log_name(older, sizeof older, run, i);
+        log_name(log, sizeof log, run, i - 1);
+        rename(log, older);
+    }
     if (!freopen(log, "w", stderr)) return false;
     setvbuf(stderr, NULL, _IOLBF, 0);
+    char when[40] = "";
+    const time_t t = time(NULL);
+    struct tm utc;
+    if (gmtime_r(&t, &utc)) strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", &utc);
+    vlog("FPV Invaders %s, started %s", VERSION, when); /* the time as in tinkerglass.log */
     return true;
+}
+
+/* Subscribes to the camera's pictures, half size and 30 a second. The drone may not be on yet or
+ * still be linking, so it is tried again for a while, with a card on the screen that says so. NULL:
+ * there they are; otherwise what went wrong, with the details in why. */
+static const char *open_video(program *p, char *why, size_t n) {
+    const uint64_t since = now_us(), limit = strtoull(env_or("FPV_VIDEO_MS", VIDEO_MS), NULL, 10) * 1000u;
+    if (overlay_resize(&p->card, TEST_W, TEST_H)) {
+        game_draw_waiting(p->card.px, TEST_W, TEST_H);
+        tg_popup_write_card(p->card.hdr, p->card.px, TEST_W, 0);
+    }
+    const char *trouble = NULL;
+    while (drone_open(2, 30, why, n) != 0) {
+        /* anything else than a silent channel does not get better by waiting */
+        const bool silent = strstr(why, "no video") != NULL;
+        if (stopping() || !silent || now_us() - since >= limit) {
+            trouble = "No video";
+            break;
+        }
+        write_status(p->status, "amber", "Waiting for video", "Switch the drone on");
+        for (int i = 0; i < 10 && !stopping(); i++) usleep(100000);
+    }
+    overlay_take_down(&p->card);
+    return trouble;
 }
 
 int main(void) {
@@ -246,15 +297,19 @@ int main(void) {
     if (!take_or_stop(lock)) return 0; /* the menu's switch-off */
     if (!open_log(run)) return 1;
     host_catch_signals();
+    layers_start(root, env_or("FPV_DISPLAY", "/proc/display/plane"));
     anchor_start(run);
 
     const char *trouble = NULL; /* what went wrong, for the status */
     write_status(p.status, "amber", "Starting", "Waiting for the camera");
-    if (drone_open(2, 30, why, sizeof why) != 0)
-        trouble = "No video"; /* half size, 30 per second */
-    else if (!overlay_claim(&p.card, card_path, card_lock, why, sizeof why))
+    if (!overlay_claim(&p.card, card_path, card_lock, why, sizeof why))
         trouble = "Start failed";
     else {
+        vlog("card: kept %s",
+             overlay_use_memory(&p.card, env_or("FPV_RAM", "/dev")) ? "in memory" : "on the flash");
+        trouble = open_video(&p, why, sizeof why);
+    }
+    if (!trouble) {
         begin(&p, run);
         trouble = loop(&p, why, sizeof why);
     }

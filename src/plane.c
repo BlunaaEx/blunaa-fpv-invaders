@@ -12,6 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "bridge.h"
+#include "layers.h"
 
 #if defined(__ANDROID__)
 #include <sys/system_properties.h>
@@ -22,7 +23,7 @@ int __system_property_set(const char *name, const char *value);
 #endif
 
 #define GFX1         6
-#define ORDER        1 /* above the video (0), below the UI (2) */
+#define RAISES       5 /* times the UI is moved out of the way in one run */
 #define BUFS         4
 #define REJECT_LIMIT 30 /* pushes refused in a row: give up */
 #define FRM_SIZE     0x330
@@ -222,7 +223,7 @@ static int on_pop(void *inst, int8_t plane, void *fb, void *user) {
 
 static int blend(bool on) {
     /* per-pixel alpha; the unused overall alpha is 255 as in PC Display's see-through pane */
-    blend_t b = { .enable = on, .alpha = 255, .order = ORDER, .x = at_x, .y = at_y };
+    blend_t b = { .enable = on, .alpha = 255, .order = LAYER_OURS, .x = at_x, .y = at_y };
     return H.blending_set(disp, GFX1, &b);
 }
 
@@ -254,6 +255,19 @@ static void give_back(void) {
         ion = NULL;
     }
     if (marker_path[0]) plane_restore(marker_path);
+}
+
+/* The UI must not be where our plane is, or the display drops it (layers.h). false: it is still
+ * there, or its place is not known. */
+static bool ui_above(void) {
+    static int raised;
+    const int place = layers_ui();
+    if (place == LAYER_UI) return true;
+    if (place < 0 || raised >= RAISES) return false;
+    raised++;
+    const bool ok = layers_raise_ui();
+    vlog("plane: the goggles' UI was at place %d of the display's layers, now at %d", place, layers_ui());
+    return ok;
 }
 
 static const char *take(void) {
@@ -293,6 +307,8 @@ bool plane_open(const char *marker, char *why, size_t n) {
         fail = "no display library";
     else if (!arhome_stop(marker))
         fail = "dji_arhome did not stop";
+    else if (!ui_above())
+        fail = "the goggles' UI is in its place";
     else
         fail = take();
     if (fail) {
@@ -307,6 +323,23 @@ bool plane_open(const char *marker, char *why, size_t n) {
 
 bool plane_is_open(void) {
     pthread_mutex_lock(&mu);
+    const bool is = held;
+    pthread_mutex_unlock(&mu);
+    return is;
+}
+
+bool plane_check(void) {
+    pthread_mutex_lock(&mu);
+    if (held && layers_ui() != LAYER_UI) {
+        if (shown) { /* out of the UI's way first */
+            shown = false;
+            blend(false);
+        }
+        if (!ui_above()) {
+            vlog("plane: given back, the goggles' UI needs its place");
+            give_back();
+        }
+    }
     const bool is = held;
     pthread_mutex_unlock(&mu);
     return is;

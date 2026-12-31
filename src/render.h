@@ -29,4 +29,6 @@ void game_draw_times(uint64_t us[3]);
 unsigned game_redrawn(void);
 /* A small fixed picture shown first: the mod is on and the goggles show its card. */
 void game_draw_testcard(uint32_t *px, int w, int h);
+/* A card that says that the mod runs and waits for the drone's video. */
+void game_draw_waiting(uint32_t *px, int w, int h);
 #endif

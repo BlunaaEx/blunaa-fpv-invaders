@@ -1,8 +1,8 @@
-# Blunaa - FPV Invaders 3.2.1 (alpha)
+# Blunaa - FPV Invaders 3.2.2 (alpha)
 
 AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod: monsters appear in the drone's live picture and stay where they are while you fly.
 
-**State:** versions up to 3.0.0 ran on goggles; **3.1.0 to 3.2.1 are not tested on goggles yet.** What changed: `CHANGELOG.md`. Mod and documents carry the same version.
+**State:** 3.2.1 ran on goggles, but the goggles' whole display could vanish while the game ran (see `CHANGELOG.md`); **3.2.2 corrects that and is not tested on goggles yet.** What changed: `CHANGELOG.md`. Mod and documents carry the same version.
 
 | You want to | Look at |
 |---|---|
@@ -31,7 +31,7 @@ The workflow builds tinkerglass 0.4.0 with this mod and publishes its web app wi
 - Settings (tinkerglass → Mods → the mod): Difficulty, Predict movement, Display delay, Measure display delay, Late correction, Own display plane, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Music, Record game sound, Small gun, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
 - **Sound** needs a USB-C sound adapter (without one the game is silent). Turn the volume down before putting headphones on.
 - **Music:** upload a WAV file (16 bit, mono or stereo, up to 40 MB) on the mod's page under "Music file", then switch the game on. No music is part of this repository. For a mono file: `ffmpeg -i song.mp3 -ac 1 -ar 22050 -c:a pcm_s16le music.wav`.
-- **Download report** in the app (before restarting the goggles) includes the game's log: every monster, kill, weapon change and hit, drawing times, sound card, memory and battery temperature.
+- **Download report** in the app (before restarting the goggles) includes the game's log of this run and the five before: every monster, kill, weapon change and hit, drawing times, sound card, memory and battery temperature.
 
 ## A video with sound
 DJI's recorder films what the goggles show, but without sound. While it records, the mod keeps the game's sound (effects and music) as a WAV file on the same SD card: `FPV_INVADERS/DJI_0012.wav` belongs to `DJI_0012.MOV`. About 6 MB a minute, stereo music twice as much. It needs no sound adapter and does not depend on the volume.
@@ -51,6 +51,7 @@ DJI's recorder films what the goggles show, but without sound. While it records,
 ## Own display plane: what to know
 - The living monster is shown on the display plane GFX1 instead of the overlay card. That is faster, and with "Late correction" it follows each camera picture.
 - **This stops DJI's `dji_arhome` service while the game runs** (as tinkerglass PC Display does) and starts it again at the end. What else that service does is not documented. If you miss something of DJI's display meanwhile, switch "Own display plane" off: the monster is then drawn with the rest.
+- DJI's readouts, the menu and the game's own readouts are one layer of the display. If that layer is where the plane has to go, the display would drop it. So the mod has it moved first (by tinkerglass, which is part of DJI's menu) and looks again every second; if it does not move, the plane is given back.
 - If the plane is not to be had, the game does without it and says so in its log (`plane:` lines).
 - After a crash the next start of the game starts the service again; a restart of the goggles does too.
 

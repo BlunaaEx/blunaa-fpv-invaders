@@ -23,9 +23,12 @@ typedef struct {
     uint64_t wait_us, longest_us; /* together; the longest one */
 } plane_counts_t;
 
-/* Stops dji_arhome and takes the plane. false: the reason is in why, everything is as before. */
+/* Stops dji_arhome, makes sure that the UI is above, and takes the plane. false: the reason is in why, everything is as before. */
 bool plane_open(const char *marker, char *why, size_t n);
 bool plane_is_open(void);
+/* To be called every second or so: the plane must never hide the goggles' UI, which may have changed
+ * its place meanwhile. Moves the UI or gives the plane back. false: we do not have the plane. */
+bool plane_check(void);
 /* Shows px (side x side, straight alpha) with its top left at the screen's x, y. false: not shown. */
 bool plane_show(const uint32_t *px, int side, int x, int y);
 /* Moves what is shown. */

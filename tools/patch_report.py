@@ -7,7 +7,8 @@ import pathlib
 import sys
 
 ANCHOR = '  for (const f of ["last_crash", "last_boot"]) {\n'
-ADD = """  for (const f of ["blunaa_fpv_invaders/game.log", "blunaa_fpv_invaders/game.prev.log"]) {
+ADD = """  for (const back of ["", ".prev", ".prev2", ".prev3", ".prev4", ".prev5"]) {
+    const f = `blunaa_fpv_invaders/game${back}.log`;
     const r = await dev.sh(`cat ${shq(devPath("run", f))} 2>/dev/null`);
     if (r.code === 0 && r.out) logs[f] = r.out;
   }

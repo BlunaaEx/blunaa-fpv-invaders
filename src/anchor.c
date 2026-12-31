@@ -110,7 +110,7 @@ static void plane_take(void) {
     plane_taken = plane_open(marker, why, sizeof why);
     plane_gave_up = !plane_taken;
     if (plane_taken)
-        vlog("plane: GFX1 taken, dji_arhome stopped");
+        vlog("plane: GFX1 taken, dji_arhome stopped, the goggles' UI is above");
     else
         vlog("plane: %s; the monster stays on the card", why);
 }
@@ -127,10 +127,10 @@ void anchor_apply(const settings *set) {
     want_late = set->late;
     want_plane = set->plane;
     want_measured = set->measured_delay;
-    if (plane_taken && !plane_is_open()) {
+    if (plane_taken && !plane_check()) { /* refused too often, or in the way */
         plane_taken = false;
         plane_gave_up = true;
-    } /* refused too often */
+    }
     if (!want_plane) {
         plane_gave_up = false;
         if (plane_taken) plane_leave();

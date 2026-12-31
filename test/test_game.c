@@ -770,6 +770,15 @@ static void test_testcard(void) {
     game_draw_testcard(px, 640, 360);
     assert(px[0] == 0xFFC2255Cu && px[640 * 360 - 1] == 0xFFC2255Cu);
     assert(px[30 * 640 + 30] == 0xFF101418u && px[180 * 640 + 320] == 0xFFFFD43Bu);
+    game_draw_waiting(px, 640, 360); /* three lines of writing, with space around them */
+    int written = 0;
+    for (int y = 0; y < 360; y++)
+        for (int x = 0; x < 640; x++) {
+            const bool ground = px[y * 640 + x] == 0xD8101418u;
+            written += !ground;
+            assert(ground || (x > 40 && x < 600 && y > 40 && y < 320));
+        }
+    assert(written > 3000);
 }
 
 /* sideways movement for `n` pictures of `us`, `px` card px each */

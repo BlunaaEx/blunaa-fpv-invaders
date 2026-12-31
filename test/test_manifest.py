@@ -29,6 +29,8 @@ for log in mod["home"]["logs"]:
     assert f"%s/{log['file']}" in main_c, "declared log is not written"
 assert mod["data"]["music"]["file"] == "music.wav" and '"%s/music.wav"' in main_c
 
+assert f'#define VERSION "{version}"' in text("src/version.h"), "src/version.h names another version"
+
 # settings: the same names, defaults and limits in mod.json and settings.c
 ENTRY = r'\{ "(\w+)", AT\((\w+)\), (-?\d+), (-?\d+), (-?\d+), (\w+) \}'
 table = {
