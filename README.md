@@ -77,7 +77,7 @@ DJI's recorder films what the goggles show, but without sound. While it records,
 - After a crash the next start of the game starts the service again; a restart of the goggles does too.
 
 ## Releases
-A release is made by pushing a tag `v<version of mod.json>`; do not create one by hand. `release.yml` then
+To make one: [Actions → Start a release](https://github.com/BlunaaEx/blunaa-fpv-invaders/actions/workflows/start_release.yml) → **Run workflow**. It tags the newest state with `v<version of mod.json>` if all checks have passed (pushing such a tag yourself does the same). Do not create the release by hand. `release.yml` then
 
 1. has tinkerglass's own workflow build the archive `tinkerglass-mod.zip`, sign where it was built (GitHub attestation) and create the release,
 2. adds the text of `docs/RELEASE_NOTES.md` and the licence texts (`licences.zip`).

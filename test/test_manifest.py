@@ -89,5 +89,8 @@ PIN = r"tinkerglass/\.github/workflows/mod-[a-z]+\.ya?ml@([0-9a-f]{40})"
 assert 'tags: ["v*"]' in release, "release must be tag-only"
 assert "branches" not in release and "pull_request" not in release, "release must be tag-only"
 assert re.findall(PIN, release) and re.findall(PIN, release) == re.findall(PIN, text(".github/workflows/modpack.yml"))
+start = text(".github/workflows/start_release.yml")
+assert "workflow_dispatch:" in start and "push:" not in start, "a release must be started by a person"
+assert "tools/start_release.sh" in start
 assert "docs/RELEASE_NOTES.md" in release and "THIRD_PARTY.md" in release, "notes or licences missing in the release"
 print("manifest: consistent")

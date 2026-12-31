@@ -374,6 +374,7 @@ fi
 
 echo "== manifest"
 python3 "$M/test/test_manifest.py"
+sh "$M/test/test_start_release.sh"
 if command -v node >/dev/null && [ -d "$TG/node_modules" ]; then
     (cd "$TG" && node --import tsx "$M/test/test_manifest.mts" "$TG" "$M")
     T="$TG/host/core/src/report.blunaa_test.ts"      # a copy beside the original, for its imports

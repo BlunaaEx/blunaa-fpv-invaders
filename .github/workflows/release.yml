@@ -1,9 +1,11 @@
 name: Mod release
-# Runs only when a tag v<version of mod.json> is pushed. Publishes a GitHub release with the
-# attested archive, the text of docs/RELEASE_NOTES.md and the licence texts.
+# Runs only for a tag v<version of mod.json>: when one is pushed, or started by start_release.yml.
+# Publishes a GitHub release with the attested archive, the text of docs/RELEASE_NOTES.md and the
+# licence texts. Started by hand for a branch, it stops at its first check.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
