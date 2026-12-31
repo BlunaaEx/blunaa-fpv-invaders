@@ -17,6 +17,14 @@ int stopping(void) { return ending; }
 static uint64_t clock_now = 5000000;
 uint64_t now_us(void) { return clock_now; }
 
+static int ui = 2, raises, raise_works = 1; /* where the goggles' UI is */
+int layers_ui(void) { return ui; }
+bool layers_raise_ui(void) {
+    raises++;
+    if (raise_works) ui = 2;
+    return raise_works;
+}
+
 static char enabled[8] = "1", state[16] = "running";
 static int stops, starts, refuse_stop, slow, asked; /* slow: the service needs a while to come up */
 int __system_property_get(const char *name, char *value) {
@@ -228,6 +236,35 @@ int main(void) {
     assert(!plane_is_open() && !strcmp(state, "running"));
     fail_push = 0;
 
+    /* the goggles' UI is where our plane goes: it is moved before anything of ours is shown */
+    ui = 1;
+    assert(plane_open(marker, why, sizeof why) && raises == 1 && ui == 2 && plane_check());
+    /* it comes there while the plane is up: our picture leaves, the UI is moved, on it goes */
+    assert(plane_show(px, 256, 5, 5) && last_blend.enable);
+    ui = 0;
+    assert(plane_check() && raises == 2 && !last_blend.enable && !plane_move(1, 1));
+    assert(plane_show(px, 256, 5, 5) && last_blend.enable && last_blend.order == 1);
+    /* it does not move: the plane is given back, the UI comes first */
+    raise_works = 0;
+    ui = 1;
+    assert(!plane_check() && raises == 3 && !plane_is_open() && !last_blend.enable &&
+           !strcmp(state, "running"));
+    assert(!plane_check()); /* nothing to check any more */
+    assert(!plane_open(marker, why, sizeof why) && !strcmp(why, "the goggles' UI is in its place"));
+    assert(raises == 4 && !strcmp(state, "running") && access(marker, F_OK) != 0);
+    /* its place is not known: no plane, and nobody is asked */
+    ui = -1;
+    assert(!plane_open(marker, why, sizeof why) && raises == 4);
+    /* back and forth: not for ever */
+    raise_works = 1;
+    ui = 2;
+    assert(plane_open(marker, why, sizeof why));
+    ui = 1;
+    assert(plane_check() && raises == RAISES);
+    ui = 1;
+    assert(!plane_check() && raises == RAISES && !plane_is_open());
+    ui = 2;
+
     /* left stopped by a crash: the next start puts it right */
     strcpy(enabled, "0");
     strcpy(state, "stopped");
@@ -236,6 +273,6 @@ int main(void) {
     fclose(f);
     plane_restore(marker);
     assert(!strcmp(state, "running") && access(marker, F_OK) != 0);
-    puts("plane: arhome stopped and started again, buffers, position, refusals ok");
+    puts("plane: arhome stopped and started again, buffers, position, refusals, the UI kept in sight ok");
     return 0;
 }

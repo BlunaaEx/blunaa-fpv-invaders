@@ -12,7 +12,8 @@ CC=${CC:-cc}
 F="-std=gnu11 -g -Wall -Wextra -Wno-unused-parameter -Werror -fsanitize=address,undefined -fno-sanitize-recover -I $M/src -I $M/test -I $TG/device/sdk"
 if [ "${COVERAGE:-}" = 1 ]; then F="$F -O0 --coverage"; else F="$F -O2"; fi
 APP_PID=
-trap '[ -z "$APP_PID" ] || kill "$APP_PID" 2>/dev/null || true' EXIT
+HELPER=
+trap 'for p in $APP_PID $HELPER; do kill "$p" 2>/dev/null || true; done' EXIT
 cd "$B"
 mkdir obj
 obj() { $CC $F -c "$1" -o "obj/$2.o"; }
@@ -26,7 +27,7 @@ check() {
 }
 RENDER="render draw_world draw_hud gfx art pack_data"
 SOUND="sound mixer record dvr"
-APP="main host settings best report camera frame anchor plane overlay game $RENDER $SOUND track"
+APP="main host settings best report camera frame anchor plane layers overlay game $RENDER $SOUND track"
 for s in $APP; do obj "$M/src/$s.c" "$s"; done
 objs() { for s in "$@"; do printf 'obj/%s.o ' "$s"; done; }
 srcs() { for s in "$@"; do printf '%s/src/%s.c ' "$M" "$s"; done; }
@@ -68,6 +69,9 @@ done
 echo "== fast loops"
 check kern
 
+echo "== the UI's layer"
+check layers -lpthread
+
 echo "== own plane"
 check plane -lpthread
 
@@ -75,7 +79,7 @@ echo "== late correction and own plane"
 check anchor $(objs anchor game $RENDER) -lm -lpthread
 
 echo "== log"
-check report $(objs report settings game $SOUND $RENDER) -lm -lpthread
+check report $(objs report settings game layers $SOUND $RENDER) -lm -lpthread
 
 echo "== settings and prediction"
 check small obj/settings.o -lm
@@ -124,9 +128,16 @@ fresh() { n=$((n + 1)); mkdir -p "$B/s$n/root/display" "$B/s$n/run"; cd "$B/s$n"
 start() { FAKE_DRONE=$1 "$B/app" & APP_PID=$!; }
 await() { i=0; until eval "$1"; do i=$((i + 1)); [ $i -lt 150 ] || fail "timeout: $1"; sleep 0.1; done; }
 stop() { "$B/app"; wait "$APP_PID" || fail "exit code after switch-off"; APP_PID=
-         [ ! -e root/display/overlay ] && [ ! -e run/status ] || fail "left files behind"; }
+         [ ! -e root/display/overlay ] && [ ! -L root/display/overlay ] && [ ! -e run/status ] || fail "left files behind"; }
 export FPV_TESTCARD_MS=300
 export TG_RUN_ROOT=root TG_RUN_DIR=run      # relative to the scenario directory
+export FPV_RAM=none FPV_DISPLAY=planes      # the card in the run directory; planes: see planes()
+# the display's list: the places of the goggles' UI and of the layer our plane takes
+planes() {
+    printf 'VOP 0 - vop_lcdc0:\n\tplane 5 - gfx0:\n\t\tstatus   : user enabled, actually enabled, src: offline\n'
+    printf '\t\tframe cnt: 7,\n\t\ttotal repeat: 9\n\t\tblending : pos: 0-0, order: %s, alpha: pixel, alg: 0\n' "$1"
+    printf '\tplane 6 - gfx1:\n\t\tstatus   : user disabled, actually disabled, src: offline\n'
+}
 
 fresh; start ""
 await 'test -s root/display/overlay && grep -q tone=green run/status'
@@ -138,6 +149,17 @@ start ""                                            # same directory: the log be
 await 'test -s run/game.prev.log && grep -q tone=green run/status'
 grep -q ", card 1440x1080" run/game.prev.log || fail "previous log lost"
 stop; echo "program: the previous log is kept ok"
+
+# a run that went wrong stays in the report although several short ones follow
+for i in 1 2 3 4 5; do
+    echo "run $i" > run/game.log
+    "$B/app" & APP_PID=$!
+    await 'grep -q "FPV Invaders [0-9.]*, started 20..-..-..T..:..:..Z" run/game.log'
+    stop
+done
+for i in 2 4; do grep -q "FPV Invaders" "run/game.prev$i.log" 2>/dev/null || grep -q "^run" "run/game.prev$i.log" || fail "log $i lost"; done
+[ -s run/game.prev5.log ] && [ ! -e run/game.prev6.log ] || fail "number of logs kept"
+echo "program: the logs of five earlier runs are kept ok"
 
 fresh; FPV_TESTCARD_MS=3000
 mkdir snd; : > snd/pcmC1D0p; echo " 1 [Headset ]: USB-Audio" > cards
@@ -175,9 +197,29 @@ await 'test ! -e root/display/overlay'
 grep -q tone=green run/status || fail "status after video loss"
 stop; echo "program: video lost, picture taken down ok"
 
-fresh; start novideo
+fresh; FPV_VIDEO_MS=0; export FPV_VIDEO_MS; start novideo
 await 'grep -q "value=No video" run/status 2>/dev/null'
-stop; echo "program: no video reported ok"
+stop; unset FPV_VIDEO_MS; echo "program: no video reported ok"
+
+# the drone is switched on later: a card says so, and the game starts by itself
+fresh; start late
+await 'grep -q "value=Waiting for video" run/status 2>/dev/null && test -s root/display/overlay'
+await 'grep -q ", card 1440x1080" run/game.log && grep -q tone=green run/status'
+stop
+fresh; start novideo
+await 'grep -q "value=Waiting for video" run/status 2>/dev/null'
+stop; echo "program: waits for the video, can be switched off meanwhile ok"
+
+# the card in memory
+if RAM=$(mktemp -d /dev/shm/fpv_run_XXXXXX 2>/dev/null); then
+    fresh; FPV_RAM=$RAM; start pan
+    await 'grep -q "card: kept in memory" run/game.log && grep -q "monsters [1-9]" run/game.log'
+    [ -L root/display/overlay ] && [ -s "$RAM/blunaa_fpv_invaders.card" ] || fail "the card is not in memory"
+    "$B/check_overlay" root/display/overlay 1440 tracked
+    stop; FPV_RAM=none
+    rmdir "$RAM" || fail "left the card in memory"
+    echo "program: card in memory, removed at the end ok"
+fi
 
 fresh; start dies
 await 'grep -q "value=Stopped" run/status 2>/dev/null'
@@ -205,7 +247,7 @@ TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan"; wait "$APP_PID" || fail "thread sani
 echo "program: two threads, no data race reported ok"
 
 # the plane is there: taken, used, and everything given back at the end
-fresh
+fresh; planes 2 > planes
 LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan "$B/app" & APP_PID=$!
 await 'grep -q "plane: GFX1 taken, dji_arhome stopped" run/game.log'
 await 'grep -q "anchor: late correction 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
@@ -215,11 +257,33 @@ LD_LIBRARY_PATH="$B/hal" "$B/app"; wait "$APP_PID" || fail "plane: exit code aft
 [ ! -e run/arhome.stopped ] || fail "arhome left stopped"
 grep -q "plane: given back, dji_arhome started again" run/game.log || fail "giving back not logged"
 ! grep -qE "$marked" run/game.log || fail "plane: a regular log line reads as an error"
+grep -q "screen: .*UI at place 2" run/game.log || grep -q "UI is above" run/game.log || fail "the UI's place is not logged"
 echo "program: takes the plane, shows the monster, gives everything back ok"
+
+# 2026-12-31: the goggles' UI was where the plane went, and all of it was gone from the screen. Now
+# core.display moves it; the plane comes after that
+fresh; planes 1 > planes
+python3 "$M/test/fake_core_display.py" root planes & HELPER=$!
+LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan "$B/app" & APP_PID=$!
+await 'grep -q "anchor: late correction 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
+awk '/UI was at place 1 .*now at 2/ { moved = NR } /plane: GFX1 taken/ { taken = NR } END { exit !(moved && moved < taken) }' run/game.log ||
+    fail "the UI has to be moved first"
+# it gets there while the plane is up
+planes 1 > planes.x; mv planes.x planes
+await '[ "$(grep -c "UI was at place 1 .*now at 2" run/game.log)" = 2 ]'
+kill $HELPER; wait $HELPER 2>/dev/null || true; HELPER=
+# nobody moves it any more: the plane goes, the monster is on the card
+planes 1 > planes.x; mv planes.x planes
+await 'grep -q "plane: given back, the goggles. UI needs its place" run/game.log'
+[ ! -e run/arhome.stopped ] || fail "arhome left stopped"
+await 'grep -q "anchor: late correction 1 .*plane 1, open 0" run/game.log'
+"$B/check_overlay" root/display/overlay 1440 tracked
+LD_LIBRARY_PATH="$B/hal" "$B/app"; wait "$APP_PID" || fail "UI in the way: exit code"; APP_PID=
+echo "program: the goggles' UI stays in sight, whoever has its place ok"
 
 # the media service dies while the monster is on the plane: the cause is logged and the picture is
 # gone before the plane is given back
-fresh
+fresh; planes 2 > planes
 LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=dies "$B/app" & APP_PID=$!
 await 'grep -q "value=Stopped" run/status 2>/dev/null && grep -q "given back" run/game.log'
 [ ! -e root/display/overlay ] || fail "picture left over the video"
@@ -230,7 +294,7 @@ rc=0; wait "$APP_PID" || rc=$?; APP_PID=
 echo "program: media service died with the plane in use ok"
 
 # the follower on the camera thread and the main thread share the plane: no data race
-fresh
+fresh; planes 2 > planes
 LD_LIBRARY_PATH="$B/hal" FAKE_DRONE=pan TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan" & APP_PID=$!
 await 'grep -q "anchor: late correction 1 .*plane 1, open 1 (in all: [1-9]" run/game.log'
 LD_LIBRARY_PATH="$B/hal" TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan"; wait "$APP_PID" || fail "plane: thread sanitizer"; APP_PID=
@@ -305,7 +369,7 @@ fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
     echo "== line coverage"
-    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound mixer:mixer record:test_record dvr:test_record track:track; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane layers:layers overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound mixer:mixer record:test_record dvr:test_record track:track; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
     for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
 fi
 cd /

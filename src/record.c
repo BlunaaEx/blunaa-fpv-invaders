@@ -34,7 +34,7 @@
 
 /* the same balance as in sound.c, and a quarter louder than its loudest: here are no ears to spare,
  * but several sounds at once have to stay below the limit of the samples */
-#define EFFECT_GAIN 100
+#define EFFECT_GAIN 75
 #define MUSIC_GAIN  10000 /* of 32768 */
 
 #ifndef MIN_FREE

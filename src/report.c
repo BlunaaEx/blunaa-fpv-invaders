@@ -8,6 +8,7 @@
 #include "art.h"
 #include "bridge.h"
 #include "host.h"
+#include "layers.h"
 #include "render.h"
 #include "record.h"
 #include "sound.h"
@@ -110,16 +111,18 @@ static void report_screen(tally *t, uint64_t now) {
     unsigned long shown;
     if (!report_shown(env_or("FPV_DISPLAY", "/proc/display/plane"), &shown)) return;
     if (t->shown && shown > t->shown && now > t->beat)
-        vlog("screen: %.1f pictures a second", (double)(shown - t->shown) * 1e6 / (double)(now - t->beat));
+        vlog("screen: %.1f pictures a second, the goggles' UI at place %d",
+             (double)(shown - t->shown) * 1e6 / (double)(now - t->beat), layers_ui());
     t->shown = shown;
 }
 
-static void report_machine(void) {
+static void report_machine(uint64_t running_us) {
     int tenths;
+    const unsigned seconds = (unsigned)(running_us / 1000000u);
     if (report_battery(env_or("FPV_BLACKBOX", TG_PATH_BLACKBOX_LOG), &tenths))
-        vlog("machine: memory %lu kB, battery %.1f C", memory_kb(), tenths / 10.0);
+        vlog("machine: memory %lu kB, battery %.1f C, %u s of video", memory_kb(), tenths / 10.0, seconds);
     else
-        vlog("machine: memory %lu kB, battery temperature unknown", memory_kb());
+        vlog("machine: memory %lu kB, battery temperature unknown, %u s of video", memory_kb(), seconds);
 }
 
 static void report_world(const game *g) {
@@ -141,6 +144,10 @@ static void report_sound(void) {
 /* what the recorder sees of the card, so that a video without a sound file can be explained */
 static void report_recording(void) {
     const record_state s = record_report();
+    if (s.when == RECORD_OFF) { /* nobody looks at the card then */
+        vlog("recording: off");
+        return;
+    }
     static const char *const WHEN[] = { "off", "with the DVR", "whole game" };
     vlog("recording: %s, SD card %d; newest video %s, %lld kB, growing %d; sound files %u, now %s, %.0f s, "
          "sounds left out %u",
@@ -163,8 +170,11 @@ void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint
     vlog("time per frame: track %lu ms, draw %lu ms, send %lu ms; delay %lu ms; views %d, recognised %lu",
          mean(t->follow_us, n, 1000), mean(t->draw_us, n, 1000), mean(t->send_us, n, 1000),
          (unsigned long)(latency_us / 1000u), v->places, t->returns);
-    vlog("worst frame: draw and send %lu ms; largest monster %d px; pictures folded %lu",
-         (unsigned long)(t->worst_us / 1000u), (int)t->biggest, t->folded);
+    vlog("worst frame: draw and send %lu ms (draw %lu, plane %lu, card %lu); largest monster %d px; pictures "
+         "folded %lu",
+         (unsigned long)(t->worst_us / 1000u), (unsigned long)(t->worst_part[0] / 1000u),
+         (unsigned long)(t->worst_part[1] / 1000u), (unsigned long)(t->worst_part[2] / 1000u),
+         (int)t->biggest, t->folded);
     vlog("follow: %lu of %lu pictures only by their shift as a whole, fastest %d px a picture (of %d)",
          t->rough, n, (int)t->fastest, v->shrink ? v->fw / v->shrink : 0);
     vlog("settings: predict %d, display delay %d ms, soft correction %d, coarse large monsters %d",
@@ -179,7 +189,7 @@ void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint
     report_sound();
     report_recording();
     report_screen(t, now);
-    report_machine();
+    report_machine(now - t->first);
     probe_audio(env_or("FPV_SND_CARDS", "/proc/asound/cards"), env_or("FPV_SND_DIR", "/dev/snd"));
     *t = (tally){ .first = t->first,
                   .beat = now,

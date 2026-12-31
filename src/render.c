@@ -316,3 +316,13 @@ void game_draw_testcard(uint32_t *px, int w, int h) {
         for (int x = w / 4; x < w / 4 + w / 2; x++)
             px[(size_t)y * (size_t)w + (size_t)x] = 0xFFFFD43Bu; /* yellow block */
 }
+
+void game_draw_waiting(uint32_t *px, int w, int h) {
+    static const char *const LINES[] = { "FPV INVADERS", "WAITING FOR VIDEO", "SWITCH THE DRONE ON" };
+    static const float SIZE[] = { 22, 30, 22 }, AT[] = { 0.24f, 0.45f, 0.68f };
+    const surface s = { px, w, h, NULL };
+    for (size_t i = 0; i < (size_t)w * (size_t)h; i++) px[i] = 0xD8101418u;
+    for (int i = 0; i < 3; i++)
+        gfx_text(s, ((float)w - gfx_text_width(LINES[i], SIZE[i])) / 2, AT[i] * (float)h, SIZE[i], LINES[i],
+                 i == 1 ? 0xFFFFD43Bu : 0xFFE9ECEFu);
+}

@@ -60,8 +60,9 @@ static bool audible(void) {
     return (stats.music > 0 && __atomic_load_n(&music_on, __ATOMIC_RELAXED)) || effects_heard(&effects);
 }
 
-/* how loud at the volume steps 0..3 */
-static const int EFFECT_GAIN[] = { 0, 20, 40, 80 };      /* of one 8 bit step */
+/* how loud at the volume steps 0..3. At a full effect and full music the effect is as loud as the
+ * music (60 x 127 to 8000): quieter than it was up to 3.2.1, so that the music is not buried. */
+static const int EFFECT_GAIN[] = { 0, 15, 30, 60 };      /* of one 8 bit step */
 static const int MUSIC_GAIN[] = { 0, 2000, 4000, 8000 }; /* of 32768 */
 
 static int volume_step(void) {

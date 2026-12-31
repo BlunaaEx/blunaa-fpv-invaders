@@ -5,8 +5,24 @@ the numbers [Semantic Versioning](https://semver.org/): a new first number when 
 differently for the player, the second for new functions, the third for corrections.
 Mod and documents carry the same version.
 
-## 3.2.1 - 2026-12-30
+## 3.2.2 - 2026-12-31
 Not tested on goggles yet.
+
+### Added
+- The mod waits up to three minutes for the drone's video and shows a card meanwhile, instead of giving up after six seconds.
+- The logs of five earlier runs are kept and are in the support report. Each log begins with version and time.
+- The log tells where the goggles' UI lies in the display, and which part of the slowest picture took how long.
+
+### Changed
+- Sound effects are a quarter quieter, on the headphones and in the recording, so that the music comes out more.
+- The overlay card is kept in memory instead of in tinkerglass's run directory, which is on the goggles' flash: 6 MB that change with every picture. Pictures that took up to 690 ms are probably due to that.
+
+### Fixed
+- DJI's readouts, the menu and the game's readouts could all vanish while the game ran; only the monster was left over the video. The game's display plane and the goggles' UI were at the same place in the display's stack of layers, and the display drops one of two. The UI is moved out of the way now. tinkerglass had the same defect with PC Display (its commit 67a73519).
+- The log said "SD card 0" when the recording was switched off and nobody had looked for a card.
+
+## 3.2.1 - 2026-12-30
+Ran on goggles for a short test on 2026-12-31.
 
 ### Added
 - The game's sound is kept as a WAV file on the goggles' SD card while DJI's recorder films, whose videos have no sound (setting "Record game sound", on). A white square in the picture and a beep in the file mark the same moment, to line both up. How to: README, "A video with sound".
