@@ -27,6 +27,11 @@ int main(void) {
         assert(!memcmp(s1, s2, (size_t)n));
         assert(kern_sad(a + off, b + off, n) == kern_sad_c(a + off, b + off, n));
 
+        uint32_t t1[3] = { 5, 6, 7 }, t2[3] = { 5, 6, 7 };
+        kern_alike(a + off, b + off, n, t1);
+        kern_alike_c(a + off, b + off, n, t2);
+        assert(!memcmp(t1, t2, sizeof t1));
+
         int16_t g1[100], g2[100], w[100], gx[100], gy[100];
         const int fx = rand() % 129, fy = rand() % 129;
         kern_sample(a + off, 128, fx, fy, g1, n);

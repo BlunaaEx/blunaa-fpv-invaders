@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "camera.h"
+#include "frame.h"
 #include "game.h"
 #include "settings.h"
 
@@ -47,7 +48,7 @@ void report_events(const snapshot *was, const game *g, int card_w, int card_h);
 
 /* The block of lines; starts the counters "since the last block" afresh. */
 void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint64_t latency_us,
-                  const settings *set, const horizon_state *level);
+                  const settings *set, follower *f);
 
 /* Pictures the display has shown on its UI plane since it was switched on, from its own list
  * (/proc/display/plane): new ones and repeated ones. false: not to be read. */

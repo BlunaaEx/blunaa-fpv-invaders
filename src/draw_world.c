@@ -54,6 +54,7 @@ int draw_frame(const g_monster *a, int slot, uint64_t now) {
         return 5 + (k > 2 ? 2 : k);
     }
     if (a->hit_at && now - a->hit_at < 200000u) return 4;
+    if (a->standing) return (int)((now / 700000u + (uint64_t)slot) % 2); /* from one leg to the other */
     return (int)((now / (a->calm ? 280000u : 110000u) + (uint64_t)slot * 3) % 4);
 }
 
@@ -66,7 +67,7 @@ static void leaning(const g_monster *a, float along, float down, float *x, float
 
 /* on the ground under its feet; strength 0..255 */
 static void shadow(surface s, const g_monster *a, float size, unsigned strength) {
-    if (a->ground <= 0) return;
+    if (a->ground <= 0 || G_KIND[a->kind].flies) return; /* that of a flyer: draw_shadow_below */
     float x, y;
     leaning(a, 0, G_KIND[a->kind].feet * size - .02f * size, &x, &y);
     gfx_shadow(s, x, y, size * .42f, size * .42f * a->ground, a->lean, strength);
@@ -139,7 +140,12 @@ void draw_monster_bobbed(surface s, const g_monster *a, int slot, uint64_t now, 
     if (now - a->born < G_GROW_US) size *= (float)(now - a->born) / (float)G_GROW_US;
     const bool flash = !a->calm && a->shown_hit && now - a->shown_hit < 120000u; /* white for 120 ms */
     shadow(s, a, size / 1.1f, 150);
-    const surface art = art_view(a->kind, view, draw_frame(a, slot, now));
+    static const uint8_t AS_PAINTED[3] = { 16, 16, 16 };
+    const bool lit = a->shade[0] || a->shade[1] || a->shade[2], walks = !G_KIND[a->kind].flies;
+    /* the soles in the picture, which is drawn a tenth larger than the monster */
+    const int feet =
+        a->ground > 0 && walks ? (int)((float)ART_SIDE * (.5f + G_KIND[a->kind].feet / 1.1f)) : 0;
+    const surface art = art_lit(a->kind, view, draw_frame(a, slot, now), lit ? a->shade : AS_PAINTED, feet);
     const bool rough = coarse && size > 2 * ART_SIDE;
     if (fabsf(a->lean) >= .01f) /* half a degree */
         gfx_sprite_turned(s, art, a->x, a->y + bob, size, size, a->lean, flash ? 160 : 0, rough);
@@ -162,6 +168,16 @@ void draw_monster_bobbed(surface s, const g_monster *a, int slot, uint64_t now, 
 
 void draw_monster(surface s, const g_monster *a, int slot, uint64_t now, int view, bool coarse) {
     draw_monster_bobbed(s, a, slot, now, view, coarse, draw_bob(a, slot, now));
+}
+
+void draw_shadow_below(surface s, const game *g, const g_monster *a, uint64_t now) {
+    float x, y, rx, ry, left = 1;
+    if (!game_shadow(g, a, s.w, s.h, &x, &y, &rx, &ry)) return;
+    if (a->died)
+        left = 1 - (float)(now - a->died) / (float)G_DEATH_US;
+    else if (now - a->born < G_GROW_US)
+        left = (float)(now - a->born) / (float)G_GROW_US;
+    if (left > 0) gfx_shadow(s, x, y, rx, ry, g->tilted ? g->skyline.lean : 0, (unsigned)(105 * left));
 }
 
 void draw_level(surface s, const game *g) {
@@ -294,11 +310,11 @@ static void shot_effect(surface s, int which, uint64_t t, float k) {
             gfx_arc(s, m.x + (aim.x - m.x) * f, m.y + (aim.y - m.y) * f, (26 - 18 * f) * (1 + done), 3, 0, 1,
                     0xC0000000u | tint);
         }
-    } else if (which == 4 || which == 7) { /* plasma and BFG: a ball on its way */
+    } else if (which == 4 || which == 7) { /* polaric weapon and SKAG: a ball on its way */
         const float x = m.x + (aim.x - m.x) * done, y = m.y + (aim.y - m.y) * done;
         gfx_glow(s, x, y, which == 7 ? 130 : 50, 0xC0000000u | tint);
         if (which == 7)
-            stamp(s, PK_BFGBURST + (int)(done * PK_BFGBURST_N), aim.x, aim.y, 3);
+            stamp(s, PK_SKAGBURST + (int)(done * PK_SKAGBURST_N), aim.x, aim.y, 3);
         else
             stamp(s, PK_PLASMABALL, x, y, 4);
     } else if (which == 3 || which == 11) { /* rockets: burst at the far end */

@@ -69,6 +69,11 @@ papers = [
 ]
 assert ".".join(map(str, max(papers))) == version, "newest status paper and mod differ in version"
 
+# pictures and sounds are Freedoom's, so are the names: none of Doom's
+DOOM = r"\b(cacodemon|cyberdemon|mancubus|revenant|arachnotron|arch-?vile|pain elemental|lost soul|pinky|baron|bfg)\b"
+for shown in (text("src/game.c"), text("mod.json"), readme, notes):
+    assert not re.search(DOOM, shown, re.I), f"a name of Doom's: {re.search(DOOM, shown, re.I)}"
+
 # licence and attribution
 assert mod["license"] == "AGPL-3.0-or-later"
 assert text("LICENSE").lstrip().startswith("GNU AFFERO GENERAL PUBLIC LICENSE")

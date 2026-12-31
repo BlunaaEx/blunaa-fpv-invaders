@@ -183,8 +183,21 @@ static void report_tilt(const horizon_state *z) {
          z->fit[1] > 0 ? (double)(z->fit[0] / z->fit[1]) : 0);
 }
 
+/* How often the ground under the monster was found again, and what that added to the tracker's movement; and
+ * the light it is in. */
+static void report_ground(follower *f, const game *g) {
+    ground *u = &f->under;
+    vlog("ground: used %d, looked for %u times, found %u, patches taken %u, moved the monster by %.1f px a "
+         "picture",
+         !f->no_ground, u->looked, u->found, u->taken, u->found ? (double)(u->moved / (float)u->found) : 0);
+    vlog("light: used %d, blue %d, green %d, red %d of 16; walking %d", !f->no_light, g->shade[0],
+         g->shade[1], g->shade[2], g->walking);
+    u->looked = u->found = u->taken = 0;
+    u->moved = 0;
+}
+
 void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint64_t latency_us,
-                  const settings *set, const horizon_state *level) {
+                  const settings *set, follower *f) {
     const unsigned long n = t->since;
     vlog("Frames %lu, tracked %lu, monsters %u, shots %u, kills %u, picture %dx%d, brightness %u, %lu ms per "
          "frame",
@@ -208,7 +221,8 @@ void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint
          "%u us",
          mean(part[0], n, 1), mean(part[1], n, 1), mean(part[2], n, 1), art_builds(), art_worst_us());
     anchor_report();
-    report_tilt(level);
+    report_tilt(&f->level);
+    report_ground(f, g);
     report_world(g);
     report_sound();
     report_recording();

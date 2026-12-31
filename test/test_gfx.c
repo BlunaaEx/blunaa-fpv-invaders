@@ -88,7 +88,44 @@ static void test_turned(void) {
     assert(painted(S) == 0);
 }
 
+/* A monster in the light of the video: every colour times its share, the soles fading into the ground. */
+static void test_lit(void) {
+    const uint8_t plain[3] = { 16, 16, 16 }, dusk[3] = { 12, 10, 8 }, sun[3] = { 18, 18, 18 };
+    const surface art = art_view(1, ART_FRONT, 0);
+    assert(art_lit(1, ART_FRONT, 0, plain, 0).px == art.px); /* nothing to do: the same picture */
+    const surface dim = art_lit(1, ART_FRONT, 0, dusk, 0);
+    const surface bright = art_lit(1, ART_FRONT, 0, sun, 0);
+    for (int i = 0; i < ART_SIDE * ART_SIDE; i++) {
+        const uint32_t a = art.px[i], b = dim.px[i], c = bright.px[i];
+        assert(a >> 24 == b >> 24 && a >> 24 == c >> 24);
+        if (!(a >> 24)) continue;
+        for (int k = 0; k < 3; k++) {
+            const uint32_t v = a >> (8 * k) & 255, up = v * 18 / 16;
+            assert((b >> (8 * k) & 255) == v * dusk[k] / 16 && (c >> (8 * k) & 255) == (up > 255 ? 255 : up));
+        }
+    }
+    assert(art_lit(1, ART_FRONT, 0, dusk, 0).px == dim.px); /* kept */
+    /* the soles: gone at the lowest row, whole above the fading rows, thinner and thinner between */
+    const int feet = 200;
+    const surface soft = art_lit(1, ART_FRONT, 0, plain, feet);
+    unsigned long before = 0, after = 0, low = 0, low_after = 0;
+    for (int y = 0; y < ART_SIDE; y++)
+        for (int x = 0; x < ART_SIDE; x++) {
+            const unsigned a = art.px[y * ART_SIDE + x] >> 24, b = soft.px[y * ART_SIDE + x] >> 24;
+            assert(b <= a);
+            if (y < feet - ART_FADE - 4) before += a, after += b;
+            if (y >= feet) low += a, low_after += b;
+        }
+    assert(before == after && low > 0 && low_after < low / 3);
+    /* five others later it is made again, and is the same */
+    static uint32_t copy[ART_SIDE * ART_SIDE];
+    memcpy(copy, soft.px, sizeof copy);
+    for (int i = 0; i < 5; i++) art_lit(i, ART_LEFT_SIDE, 1, dusk, 0);
+    assert(!memcmp(copy, art_lit(1, ART_FRONT, 0, plain, feet).px, sizeof copy));
+}
+
 int main(void) {
+    test_lit();
     test_coarse();
     test_turned();
     uint32_t d = 0;
@@ -184,7 +221,7 @@ int main(void) {
     const size_t len = (size_t)ART_SIDE * ART_SIDE * 4;
     static uint32_t keep[ART_SIDE * ART_SIDE], cells[PK_GRID * PK_GRID];
     for (int k = 0; k < ART_KINDS; k++) {
-        for (int v = ART_FRONT; v <= ART_RIGHT; v++)
+        for (int v = ART_FRONT; v <= ART_RIGHT_SIDE; v++)
             for (int f = 0; f < ART_FRAMES; f++) {
                 const surface a = art_view(k, v, f);
                 assert(painted(a) > 3000 && !a.px[0] && !a.px[ART_SIDE * ART_SIDE - 1]);

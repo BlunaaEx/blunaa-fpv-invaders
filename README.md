@@ -1,10 +1,10 @@
-# Blunaa - FPV Invaders 3.5.0 (alpha)
+# Blunaa - FPV Invaders 3.6.0 (alpha)
 
 AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod: monsters appear in the drone's live picture and stay where they are while you fly.
 
-| ![An imp in the sights of the plasma rifle](docs/images/aim.jpg) | ![A fireball is on its way, the drone rolls and the monster leans with the ground](docs/images/fireball.jpg) |
+| ![A serpentipede in the sights of the polaric weapon](docs/images/aim.jpg) | ![A fireball is on its way, the drone rolls and the monster leans with the ground](docs/images/fireball.jpg) |
 |---|---|
-| ![A cacodemon bursts, ammunition lies beside it](docs/images/hit.jpg) | ![Game over with score and results](docs/images/game_over.jpg) |
+| ![A trilobite bursts, ammunition lies beside it](docs/images/hit.jpg) | ![Game over with score and results](docs/images/game_over.jpg) |
 
 *Drawn by the game's own renderer over a made-up landscape (`tools/make_pictures.py`), not photographed through the goggles.*
 
@@ -50,7 +50,8 @@ Good to know:
 
 ## Play
 - Small test card for 3 seconds, then the game. No markers, no remote control.
-- One monster at a time, 18 kinds from easy to hard, each with sounds of its own (seen, hurt, attacking, killed); a pause of 3–6 s before the next. What walks appears with its feet below the horizon and has a shadow, the three kinds that fly appear above it. Their place is kept by following distinctive corners in the picture, so they **can drift**; dark or plain surroundings lose it.
+- One monster at a time, 18 kinds from easy to hard, each with sounds of its own (seen, hurt, attacking, killed); a pause of 3–6 s before the next. What walks appears with its feet below the horizon, the three kinds that fly appear above it; all have a shadow on the ground. Now and then they walk a few steps.
+- Their place is kept by following distinctive corners in the picture and the piece of ground right under them. They **can drift**; dark or plain surroundings and very fast turns lose it.
 - Shooting is automatic while the crosshair rests on a monster; a magazine is reloaded by itself.
 - **Every kill brings the next of 13 weapons** (nine from fr0gOS Live AR, four from Freedoom), so that all can be tried. After all 18 kinds a new round begins ("ROUND 2"): the monsters take more hits (up to three times as many from the fifth round on), attack a little sooner and are worth more. The new weapon gets at least one magazine. The saws only cut what is close.
 - Monsters fight back: bullets (8) miss if you fly or turn away while the gun is raised, fireballs fly to where you looked (20; turn away or shoot them in the second half of their flight), biters come closer (15). A kill gives 10 health. At 0: game over with score, kills, round, dodged shots and time; after 6 s a new game.
@@ -58,7 +59,7 @@ Good to know:
 - A killed monster leaves ammunition or health: hold the crosshair on it, or fly up to it.
 - A weapon without any ammunition left makes way for the next one.
 - Setting "Difficulty" (Easy, Normal, Hard): what a hit costs, how often monsters attack, how far you have to move to dodge a bullet, how much health a kill gives. Each has its own best score, shown at game over and kept on the goggles.
-- Settings (tinkerglass → Mods → the mod): Difficulty, Predict movement, Display delay, Measure display delay, Late correction, Own display plane, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Use drone tilt, Camera angle, Show horizon, Music, Record game sound, Small gun, Fewer flashes, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
+- Settings (tinkerglass → Mods → the mod): Difficulty, Predict movement, Display delay, Measure display delay, Late correction, Own display plane, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Walking monsters, Follow the ground, Match the light, Use drone tilt, Camera angle, Show horizon, Music, Record game sound, Small gun, Fewer flashes, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
 - A strong hit stops the monster for a blink (0.04 to 0.11 s), so that it is felt.
 - **Sound** comes from the side where the monster is. It needs a USB-C sound adapter (without one the game is silent). Turn the volume down before putting headphones on.
 - **Music:** upload a WAV file (16 bit, mono or stereo, up to 40 MB) on the mod's page under "Music file", then switch the game on. No music is part of this repository. For a mono file: `ffmpeg -i song.mp3 -ac 1 -ar 22050 -c:a pcm_s16le music.wav`.
@@ -74,7 +75,7 @@ The game takes the horizon to be where it is when the drone hovers. With the dro
 3. In the mod's settings switch **Show horizon** on, start the game and hold the drone level. The line should lie on the real horizon: if it is too high, set a larger **Camera angle**, if it is too low, a smaller one. Blue: the readings arrive. Yellow: they do not, the horizon is assumed.
 4. Switch "Show horizon" off again.
 
-- What it cannot do: climbing, sinking and flying sideways are not in these numbers. There the monsters still slide.
+- Climbing, sinking and flying sideways are not in these numbers. There the game goes by the ground it sees under the monster ("Follow the ground").
 - Without the readings nothing is lost: everything works as before. "Use drone tilt" off: the readings are not used.
 - The log says whether they arrive (`tilt:` and `horizon:` lines).
 

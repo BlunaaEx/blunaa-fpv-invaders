@@ -76,6 +76,9 @@ static void apply_settings(program *p, uint64_t now) {
     g->show_level = set->show_level;
     p->follow.camera = (float)set->camera_angle * .0174532925f;
     tilt_listen(set->tilt);
+    p->follow.no_ground = !set->ground;
+    p->follow.no_light = !set->match_light;
+    g->walking = set->walking;
     g->level = set->difficulty;
     g->turning = set->turning;
     g->max_share = set->monster_size < 100 ? (float)set->monster_size / 100.0f : 0;
@@ -124,7 +127,9 @@ static void play(program *p, const sighting *v, uint64_t now, int w, int h) {
     host_doing("applying the rules");
     attitude flight;
     tilt_latest(&flight);
-    frame_update(g, &p->follow, v, now, p->last_at ? v->at - p->last_at : 0, ahead, k, w, h, &flight);
+    static picture pic;
+    frame_update(g, &p->follow, v, now, p->last_at ? v->at - p->last_at : 0, ahead, k, w, h, &flight,
+                 camera_picture(v->at, &pic) ? &pic : NULL);
     report_events(&was, g, w, h);
     keep_best(p);
 
@@ -182,7 +187,7 @@ static bool one_picture(program *p, const sighting *v) {
 
     if (now - p->t.beat >= (now - p->t.first < REPORT_CLOSE_US ? REPORT_US : REPORT_LATER_US)) {
         host_doing("writing the log");
-        report_block(&p->t, now, &p->g, v, p->latency_us, &p->set, &p->follow.level);
+        report_block(&p->t, now, &p->g, v, p->latency_us, &p->set, &p->follow);
         char detail[80];
         snprintf(detail, sizeof detail, "Kills %u, score %u", p->g.kills, p->g.score);
         write_status(p->status, "green", "Running", detail);

@@ -28,7 +28,8 @@ check() {
 RENDER="render draw_world draw_hud gfx art pack_data"
 SOUND="sound mixer record dvr"
 WORLD="game horizon"
-APP="main host settings best report camera frame anchor plane layers overlay $WORLD tilt $RENDER $SOUND track"
+FRAME="frame $WORLD ground light"
+APP="main host settings best report camera $FRAME anchor plane layers overlay tilt $RENDER $SOUND track"
 for s in $APP; do obj "$M/src/$s.c" "$s"; done
 obj "$M/src/ui/osd_grid.c" osd_grid
 objs() { for s in "$@"; do printf 'obj/%s.o ' "$s"; done; }
@@ -46,11 +47,14 @@ echo "== what is heard"
 check events $(objs $WORLD) -lm
 
 echo "== sighting to world"
-check frame $(objs frame $WORLD track) -lm
+check frame $(objs $FRAME track) -lm
+
+echo "== ground and light"
+check ground $(objs ground light) -lm
 
 echo "== flight"
 # filmed gardens through the real tracker: without the sanitizers, or it takes minutes
-$CC -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Werror -I "$M/src" -I "$M/test" -I "$TG/device/sdk" "$M/test/test_flight.c" $(srcs frame $WORLD track) -lm -o t_flight
+$CC -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Werror -I "$M/src" -I "$M/test" -I "$TG/device/sdk" "$M/test/test_flight.c" $(srcs $FRAME track) -lm -o t_flight
 ./t_flight
 
 echo "== the part inside the goggles' UI"
@@ -210,9 +214,11 @@ await 'grep -q "monsters [1-9]" run/game.log'
 await '"$B/check_overlay" root/display/overlay 1440 tracked 2>/dev/null'
 grep -q "tracked [1-9]" run/game.log || fail "nothing tracked"
 grep -q "ms per frame" run/game.log || fail "no timing"
+await 'grep -q "ground: used 1, looked for [1-9][0-9]* times, found [1-9]" run/game.log'
+grep -q "light: used 1, blue [1-9]" run/game.log || fail "the light is not logged"
 # tinkerglass marks a line with one of these words as an error or a warning: the regular lines of a
 # run without trouble hold none of them
-marked='(tilt: |horizon: |sound: card|recording: |game: weapon|anchor: |machine: |settings: ).*(error|fail|refus|cannot|warn|weak|stale|retry)'
+marked='(ground: |light: |tilt: |horizon: |sound: card|recording: |game: weapon|anchor: |machine: |settings: ).*(error|fail|refus|cannot|warn|weak|stale|retry)'
 ! grep -qE "$marked" run/game.log || fail "a regular log line reads as an error"
 grep -q "tilt: used 1, OSD messages 0" run/game.log && grep -q "horizon: from the drone 0" run/game.log || fail "the horizon is not logged"
 stop; echo "program: moving picture is followed, monsters appear ok"
@@ -273,11 +279,11 @@ rc=0; wait "$APP_PID" || rc=$?; APP_PID=
 [ $rc = 1 ] && [ ! -e run/status ] && [ ! -e root/display/overlay ] || fail "dead service: rc=$rc"
 echo "program: media service died ok"
 
-fresh; printf 'threads=0\npredict=0\nmemory=0\nlate=0\nplane=0\nsmall_gun=1\nlens=3\ncalm=true\ntilt=0\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
+fresh; printf 'threads=0\npredict=0\nmemory=0\nlate=0\nplane=0\nsmall_gun=1\nlens=3\ncalm=true\ntilt=0\nground=0\nmatch_light=0\nwalking=0\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
 await 'grep -q "monsters [1-9]" run/game.log'
 grep -q "switches: predict 0, memory 0, threads 0, late 0, plane 0, small gun 1, fewer flashes 1, lens 3 %" run/game.log || fail "switches"
 grep -q "views 1, recognised 0" run/game.log || fail "memory switch"
-grep -q "tilt: used 0" run/game.log || fail "tilt switch"
+grep -q "tilt: used 0" run/game.log && grep -q "ground: used 0" run/game.log && grep -q "light: used 0, .*walking 0" run/game.log || fail "tilt, ground, light, walking switches"
 await 'grep -q "settings: predict 0, display delay 10 ms, soft correction 1, coarse large monsters 0" run/game.log'
 unset TG_CONFIG_FILE
 stop; echo "program: all switches off, one thread ok"
@@ -419,9 +425,10 @@ if command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/
     arm() { name=$1; shift; $A "$M/test/test_$name.c" "$@" -lm -o "a_$name"; qemu-aarch64 "./a_$name"; }
     arm kern
     arm track $(srcs track)
+    arm ground $(srcs ground light)
     arm mixer $(srcs pack_data)
     arm game $(srcs $WORLD $RENDER)
-    arm frame $(srcs frame $WORLD track)
+    arm frame $(srcs $FRAME track)
     $A -D_GNU_SOURCE "$M/test/test_fuzz.c" $(srcs report settings best $WORLD tilt mixer record dvr $RENDER ui/osd_grid) -lm -lpthread -o a_fuzz
     qemu-aarch64 ./a_fuzz 300
 else
@@ -450,7 +457,7 @@ fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
     echo "== line coverage"
-    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane layers:layers overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound mixer:mixer record:test_record dvr:test_record track:track horizon:horizon tilt:tilt; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane layers:layers overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound mixer:mixer record:test_record dvr:test_record track:track horizon:horizon tilt:tilt ground:ground light:light; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
     for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
 fi
 cd /

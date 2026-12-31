@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * Host test: flights through a made-up garden, seen by the real tracker and played by the real game.
- * Where a monster belongs is known exactly, so it can be measured how far off it is: with the
- * tracker alone, and with the drone's pitch and roll as they come out of the flight controller's OSD
- * (12 times a second, in tenths of a degree, 45 ms late; the heading in whole degrees).
+ * Where a monster stands is known exactly, so it can be measured how far off its feet are: with the tracker
+ * alone; with the drone's pitch and roll as they come out of the flight controller's OSD (12 times a second,
+ * in tenths of a degree, 45 ms late); with the ground at its feet followed too (ground.c); and with the
+ * heading in whole degrees as well.
  *
  * A flat, undistorted lens is assumed; the real one is not measured. So the numbers say whether the
- * readings help and by how much, not how large the errors are on the goggles.
+ * parts help and by how much, not how large the errors are on the goggles.
  */
 #include <assert.h>
 #include <math.h>
@@ -145,14 +146,15 @@ static bool on_card(pose p, const float q[3], float *x, float *y) {
 
 static float ease(float t) { return .5f - .5f * cosf(PI * fmaxf(0, fminf(1, t))); }
 
-enum { CURVES, NODS, COVERED, SWINGS, AWAY, ROUND, FORWARD, CLIMB, FLIGHTS };
+enum { CURVES, NODS, COVERED, SWINGS, AWAY, ROUND, FORWARD, CLIMB, SIDE, FLIGHTS };
 static const struct {
     const char *name;
     float seconds;
 } FLIGHT[FLIGHTS] = { [CURVES] = { "curves with roll", 5 },      [NODS] = { "nodding", 4 },
                       [COVERED] = { "lens covered, turned", 5 }, [SWINGS] = { "fast swings", 6 },
                       [AWAY] = { "a flick away and back", 6 },   [ROUND] = { "looking around", 10 },
-                      [FORWARD] = { "5 m forward", 7 },          [CLIMB] = { "up 1.6 m and down", 9 } };
+                      [FORWARD] = { "5 m forward", 7 },          [CLIMB] = { "up 1.6 m and down", 9 },
+                      [SIDE] = { "3 m aside and back", 8 } };
 
 static pose flown(int which, float t) {
     pose p = { 0, 0, 1.6f, 0, 0, 0 };
@@ -174,6 +176,10 @@ static pose flown(int which, float t) {
         p.roll = t > 1 && t < 1.35f ? .4f * sinf(PI * (t - 1) / .35f) : 0;
         break;
     case ROUND: p.yaw = .8f * sinf(t * .9f); break;
+    case SIDE:
+        p.x = 1.5f - 1.5f * cosf(t * .8f);
+        p.roll = .15f * sinf(t * .8f + 1.57f);
+        break;
     case FORWARD:
         p.y = 5 * ease(t / 6);
         p.pitch = t < 6 ? -.25f * sinf(PI * t / 6) : 0;
@@ -183,36 +189,46 @@ static pose flown(int which, float t) {
     return p;
 }
 
-/* how far off, px: across, up and down, on average (rms) and at the end; the lean in degrees */
+/* how far off on average (rms), px: across, up and down, and what is shown LATENCY later; the horizon; the lean
+ * in degrees; the size in % */
 typedef struct {
-    float x, y, end_x, end_y, lean, line;
+    double x, y, shown, line, lean, size;
+    int n;
 } error;
 
-enum { ALONE, WITH_TILT, WITH_HEADING, WAYS };
+enum { ALONE, WITH_TILT, WITH_GROUND, WITH_HEADING, WAYS };
+#define LATENCY .06f
 
-static void fly(int which, error e[WAYS]) {
+static float distance(pose p, const float q[3]) {
+    const camera_axes a = looks(p);
+    return (q[0] - p.x) * a.ahead[0] + (q[1] - p.y) * a.ahead[1] + (q[2] - p.z) * a.ahead[2];
+}
+
+/* adds up the squares */
+static void fly(int which, float aside, error e[WAYS]) {
     static tracker t;
     static game g[WAYS];
     follower f[WAYS] = { 0 };
     memset(&t, 0, sizeof t);
     track_reset(&t);
     srand(1);
-    const float at[3] = { 1.0f, which == FORWARD ? 9.0f : 5.0f, .9f };
+    const float at[3] = { 1.0f + aside, which == FORWARD ? 9.0f : 5.0f, 0 };
+    static picture pic;
     float x, y;
     assert(on_card(flown(which, 0), at, &x, &y));
-    double sum[WAYS][4] = { { 0 } };
-    int n = 0;
     attitude a = { 0 };
     uint64_t next = 0;
-    memset(e, 0, WAYS * sizeof *e);
     for (int i = 0; i < (int)(FLIGHT[which].seconds * FPS); i++) {
         const uint64_t now = 1000000 + (uint64_t)i * 1000000 / FPS;
         const float sec = (float)i / FPS;
         const pose p = flown(which, sec);
-        static uint8_t picture[PW * PH];
-        film(p, which == COVERED && sec > .8f && sec < 2 ? .02f : 1, picture);
+        static uint8_t small[PW * PH];
+        film(p, which == COVERED && sec > .8f && sec < 2 ? .02f : 1, small);
         sighting v = { .kind = 1, .fw = 720, .fh = 540, .shrink = 3 };
-        v.known = track_step(&t, picture, PW, PH, &v.step);
+        memcpy(pic.px, small, sizeof small);
+        pic.w = PW;
+        pic.h = PH;
+        v.known = track_step(&t, small, PW, PH, &v.step);
         v.place = t.place;
         v.serial = t.serial;
         v.from = t.key_to_prev;
@@ -230,41 +246,48 @@ static void fly(int which, error e[WAYS]) {
         }
         const bool seen = on_card(p, at, &x, &y) && x > 0 && x < W && y > 0 && y < H;
         const horizon truth = horizon_of(p.pitch, p.roll, CAMERA, K * FOCAL);
-        n += seen;
+        float next_x, next_y;
+        const bool next_seen = seen && on_card(flown(which, sec + LATENCY), at, &next_x, &next_y);
         for (int k = 0; k < WAYS; k++) {
             if (!i) {
                 game_init(&g[k], 1);
                 g[k].next_spawn = UINT64_MAX;
+                g[k].led = g[k].soft = true;
                 g[k].a[0] = (g_monster){ .x = x,
-                                         .y = y,
+                                         .y = y - G_KIND[0].feet * 200,
                                          .size = 200,
+                                         .born = 1,
                                          .hp = 99,
                                          .max_hp = 99,
                                          .used = true,
                                          .next_attack = UINT64_MAX };
                 f[k].camera = CAMERA;
+                f[k].no_ground = k < WITH_GROUND;
+                f[k].no_light = true;
             }
             a.turned = k == WITH_HEADING;
-            frame_update(&g[k], &f[k], &v, now, 33333, 0, K, W, H, k == ALONE ? NULL : &a);
-            assert(g[k].a[0].used && g[k].tilted == (k != ALONE));
-            const float ex = g[k].a[0].x - x, ey = g[k].a[0].y - y;
-            const float lean = game_seen(&g[k], &g[k].a[0], W, H).lean - truth.lean;
-            const float line = g[k].skyline.drop - truth.drop;
-            if (seen) {
-                sum[k][0] += ex * ex;
-                sum[k][1] += ey * ey;
-                sum[k][2] += lean * lean;
-                sum[k][3] += line * line;
-                e[k].end_x = ex;
-                e[k].end_y = ey;
+            frame_update(&g[k], &f[k], &v, now, 33333, (uint64_t)(LATENCY * 1e6f), K, W, H,
+                         k == ALONE ? NULL : &a, &pic);
+            g_monster *m = &g[k].a[0];
+            assert(m->used && g[k].tilted == (k != ALONE));
+            if (!seen) continue;
+            float gx, gy, sx, sy;
+            game_ground(&g[k], m, &gx, &gy);
+            game_shown(&g[k], m, W, H, &sx, &sy);
+            const float line = g[k].skyline.drop - truth.drop,
+                        lean = (game_seen(&g[k], m, W, H).lean - truth.lean) * 180 / PI;
+            const float size = m->size / (200 * distance(flown(which, 0), at) / distance(p, at)) - 1;
+            e[k].x += (gx - x) * (gx - x);
+            e[k].y += (gy - y) * (gy - y);
+            if (next_seen) {
+                const float dx = sx - m->x + gx - next_x, dy = sy - m->y + gy - next_y;
+                e[k].shown += dx * dx + dy * dy;
             }
+            e[k].line += line * line;
+            e[k].lean += lean * lean;
+            e[k].size += 1e4f * size * size;
+            e[k].n++;
         }
-    }
-    for (int k = 0; k < WAYS; k++) {
-        e[k].x = (float)sqrt(sum[k][0] / n);
-        e[k].y = (float)sqrt(sum[k][1] / n);
-        e[k].lean = (float)sqrt(sum[k][2] / n) * 180 / PI;
-        e[k].line = (float)sqrt(sum[k][3] / n);
     }
 }
 
@@ -327,25 +350,43 @@ static void test_no_readings(void) {
 int main(int argc, char **argv) {
     test_angles();
     test_no_readings();
-    const int flights = argc > 1 ? atoi(argv[1]) : FLIGHTS; /* fewer: it takes a while */
-    puts(
-        "flight, px off            tracker alone | with pitch and roll | and heading | horizon px, lean deg");
+    const int places = argc > 1 ? atoi(argv[1]) : 2; /* more: it takes longer, and luck counts less */
+    puts("flight, px off: across, up and down, shown 60 ms later\n"
+         "                        tracker alone |  pitch and roll |  and the ground | and the heading | size "
+         "% before, now");
     error e[FLIGHTS][WAYS];
-    for (int i = 0; i < flights; i++) {
-        fly(i, e[i]);
-        printf("  %-22s", FLIGHT[i].name);
-        for (int k = 0; k < WAYS; k++) printf(" %4.0f %4.0f  |", (double)e[i][k].x, (double)e[i][k].y);
-        printf(" %3.0f %4.1f\n", (double)e[i][WITH_TILT].line, (double)e[i][WITH_TILT].lean);
+    memset(e, 0, sizeof e);
+    double all[WAYS] = { 0 };
+    for (int i = 0; i < FLIGHTS; i++) {
+        for (int n = 0; n < places; n++) fly(i, -.8f + 1.1f * (float)n, e[i]);
+        printf("  %-20s", FLIGHT[i].name);
+        for (int k = 0; k < WAYS; k++) {
+            error *r = &e[i][k];
+            double *const value[] = { &r->x, &r->y, &r->shown, &r->line, &r->lean, &r->size };
+            for (int j = 0; j < 6; j++) *value[j] = sqrt(*value[j] / r->n);
+            printf(" %4.0f %4.0f %4.0f  |", r->x, r->y, r->shown);
+            all[k] += log(r->shown) / FLIGHTS;
+        }
+        printf(" %2.0f %2.0f\n", e[i][WITH_TILT].size, e[i][WITH_GROUND].size);
     }
-    for (int i = 0; i < flights; i++) { /* the horizon itself, and with it how the monsters stand */
+    printf("  %-20s", "all, geometric mean");
+    for (int k = 0; k < WAYS; k++) printf("           %4.0f  |", all[k] = exp(all[k]));
+    puts("");
+    for (int i = 0; i < FLIGHTS; i++) { /* the horizon itself, and with it how the monsters stand */
         assert(e[i][WITH_TILT].lean < 4 && e[i][WITH_TILT].line < 25);
     }
     /* up and down it is better with the readings, and the heading helps where the tracker is blind */
     assert(e[CURVES][ALONE].lean > 10);
-    assert(e[CURVES][WITH_TILT].y < .8f * e[CURVES][ALONE].y);
-    assert(e[NODS][WITH_TILT].y < e[NODS][ALONE].y + 5);
     assert(e[COVERED][WITH_TILT].y < .7f * e[COVERED][ALONE].y);
     assert(e[COVERED][WITH_HEADING].x < .4f * e[COVERED][ALONE].x && e[COVERED][WITH_HEADING].y < 30);
-    puts("flight: horizon, lean and height held by pitch and roll, turns by the heading ok");
+    /* what neither the tracker nor the readings can know, the ground shows */
+    assert(e[SIDE][WITH_GROUND].x < .35f * e[SIDE][WITH_TILT].x);
+    assert(e[FORWARD][WITH_GROUND].shown < .5f * e[FORWARD][WITH_TILT].shown);
+    assert(e[CLIMB][WITH_GROUND].y < .7f * e[CLIMB][WITH_TILT].y);
+    assert(e[NODS][WITH_GROUND].y < .5f * e[NODS][WITH_TILT].y);
+    assert(e[FORWARD][WITH_GROUND].size < .7f * e[FORWARD][WITH_TILT].size);
+    assert(all[WITH_GROUND] < .75f * all[WITH_TILT] && all[WITH_HEADING] < all[WITH_GROUND]);
+    puts("flight: horizon, lean and height by pitch and roll, the place by the ground, turns by the heading "
+         "ok");
     return 0;
 }

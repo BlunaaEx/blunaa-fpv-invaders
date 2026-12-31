@@ -83,7 +83,8 @@ static void test_events(void) {
     g.spawned = 1;
     g.health = 80;
     report_events(&was, &g, 1440, 1080);
-    assert(strstr(logged, "spawn: SERGEANT (1), size 200 px on a 1440x1080 card, hp 3, weapon SHOTGUN"));
+    assert(
+        strstr(logged, "spawn: SHOTGUN ZOMBIE (1), size 200 px on a 1440x1080 card, hp 3, weapon SHOTGUN"));
     assert(strstr(logged, "hurt: health 100 -> 80") && !strstr(logged, "kill:"));
     *logged = 0;
     was = report_look(&g);
@@ -98,8 +99,8 @@ static void test_events(void) {
     g.played = 187900000u;
     g.took_at = 7000000;
     report_events(&was, &g, 1440, 1080);
-    assert(strstr(logged, "kill: SERGEANT, burst, size 200 px, 2000 ms after it appeared"));
-    assert(strstr(logged, "weapon: SHOTGUN -> SUPER SHOTGUN (2 of 13), magazine 2"));
+    assert(strstr(logged, "kill: SHOTGUN ZOMBIE, burst, size 200 px, 2000 ms after it appeared"));
+    assert(strstr(logged, "weapon: SHOTGUN -> DOUBLE SHOTGUN (2 of 13), magazine 2"));
     assert(strstr(logged, "pick-up: ammunition") &&
            strstr(logged, "game over: kills 1, score 100, best 0; round 2, dodged 0, 187 s\n"));
     *logged = 0;
@@ -135,11 +136,16 @@ static void test_block(void) {
     t.shown = 1000; /* 340 more in 3.4 s */
     record_when(set.record);
     *logged = 0;
-    horizon_state level = { .now = { 134, 0 } };
-    report_block(&t, 4400000, &g, &v, 42000, &set, &level);
+    static follower f;
+    f.level.now = (horizon){ 134, 0 };
+    report_block(&t, 4400000, &g, &v, 42000, &set, &f);
     assert(strstr(logged, "tilt: used 0, OSD messages 0, readings 0, pitch 0, roll 0, heading 0 in the OSD"));
     assert(strstr(logged, "horizon: from the drone 0, 134 px below the crosshair, lean 0 degrees"));
     assert(!strstr(logged, "horizon: pitch"));
+    assert(strstr(
+        logged, "ground: used 1, looked for 0 times, found 0, patches taken 0, moved the monster by 0.0 px"));
+    assert(strstr(logged, "light: used 1, blue 0, green 0, red 0 of 16; walking 0"));
+    f.under.looked = 90, f.under.found = 80, f.under.taken = 7, f.under.moved = 120;
     assert(strstr(logged, "Frames 300, tracked 280") && strstr(logged, "34 ms per frame"));
     assert(strstr(logged, "track 5 ms, draw 9 ms, send 4 ms; delay 42 ms; views 2"));
     assert(strstr(logged,
@@ -158,14 +164,14 @@ static void test_block(void) {
     setenv("FPV_BLACKBOX", "nothing.log", 1);
     *logged = 0;
     flight = (tilt_counts_t){ .on = true, .notes = 55, .messages = 900, .has = TILT_PITCH | TILT_ROLL };
-    level = (horizon_state){ .now = { -20, .35f },
-                             .real = true,
-                             .last = { .pitch = -.2618f, .roll = .3491f },
-                             .delay = 3,
-                             .gain = 1.21f,
-                             .turn_seen = 1.32f };
+    f.level = (horizon_state){ .now = { -20, .35f },
+                               .real = true,
+                               .last = { .pitch = -.2618f, .roll = .3491f },
+                               .delay = 3,
+                               .gain = 1.21f,
+                               .turn_seen = 1.32f };
     /* no picture since: nothing is divided by 0 */
-    report_block(&t, 9400000, &g, &v, 42000, &set, &level);
+    report_block(&t, 9400000, &g, &v, 42000, &set, &f);
     assert(strstr(logged, "0 ms per frame") && strstr(logged, "battery temperature unknown"));
     assert(
         strstr(logged, "tilt: used 1, OSD messages 900, readings 55, pitch 1, roll 1, heading 0 in the OSD"));
@@ -173,6 +179,9 @@ static void test_block(void) {
     assert(strstr(logged,
                   "horizon: pitch -15.0, roll 20.0; readings 60 ms late; the tracker sees 1.21 of a tilt, "
                   "1.32 of a turn, 0.00 of a roll"));
+    assert(strstr(logged,
+                  "looked for 90 times, found 80, patches taken 7, moved the monster by 1.5 px a picture"));
+    assert(!f.under.looked && !f.under.found && f.under.moved == 0); /* counted afresh */
     for (size_t i = 0; i < sizeof MARKED / sizeof *MARKED; i++) assert(!strstr(logged, MARKED[i]));
 }
 

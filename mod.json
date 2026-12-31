@@ -2,8 +2,8 @@
   "schema": 3,
   "sdk": "^1.0.0",
   "id": "blunaa_fpv_invaders",
-  "name": "Blunaa - FPV Invaders v3.5.0",
-  "version": "3.5.0",
+  "name": "Blunaa - FPV Invaders v3.6.0",
+  "version": "3.6.0",
   "summary": "AR monster shooter over the drone's camera picture.",
   "description": "Monsters appear at random and stay with the picture as the camera moves (estimated from the picture, so they can drift). Keep the crosshair on one to shoot; every kill brings the next of 13 weapons. They shoot back. Visual only: nothing is sent to the drone. While it runs it uses the display plane of DJI's arhome service and stops that service (setting Own display plane). Experimental. Pictures and sounds: Freedoom (BSD-3-Clause), fr0gOS Live AR (MIT), Xonotic (GPL), chainsaw by loafbrr_1 (CC0); notices: github.com/BlunaaEx/blunaa-fpv-invaders.",
   "authors": [
@@ -71,6 +71,8 @@
           "src/record.c",
           "src/dvr.c",
           "src/horizon.c",
+          "src/ground.c",
+          "src/light.c",
           "src/tilt.c",
           "src/layers.c",
           "src/track.c",
@@ -89,7 +91,7 @@
   },
   "menu": [
     {
-      "label": "Blunaa - FPV Invaders v3.5.0",
+      "label": "Blunaa - FPV Invaders v3.6.0",
       "subtitle": "AR monster shooter",
       "run": "fpv_invaders",
       "args": [],
@@ -115,6 +117,9 @@
     "small_gun": {"type": "bool", "label": "Small gun", "default": false, "live": true, "help": "Draws the weapon at two thirds of its size."},
     "calm": {"type": "bool", "label": "Fewer flashes", "default": false, "live": true, "help": "Fast weapons and hits no longer flash several times a second. For people who are sensitive to flashing light. It lowers the risk, it does not rule out a seizure: stop at once if you feel unwell."},
     "tilt": {"type": "bool", "label": "Use drone tilt", "default": true, "live": true, "help": "Monsters keep standing on the ground when the drone tilts and rolls. Needs a flight controller with Betaflight: switch the elements Pitch angle and Roll angle on in its OSD tab, and Numerical heading for fast turns. Without them the horizon is taken to be where it is when the drone hovers."},
+    "ground": {"type": "bool", "label": "Follow the ground", "default": true, "live": true, "help": "Watches the ground right at the monster's feet, so that it stays there when the drone flies sideways, forward or up. Off: only the movement of the whole picture counts."},
+    "match_light": {"type": "bool", "label": "Match the light", "default": true, "live": true, "help": "Monsters get darker or brighter and take on a little colour with the video around them."},
+    "walking": {"type": "bool", "label": "Walking monsters", "default": true, "live": true, "help": "Monsters walk a few steps to the side now and then. Off: they stay where they appeared."},
     "camera_angle": {"type": "int", "label": "Camera angle", "default": 15, "min": 0, "max": 60, "unit": "°", "live": true, "help": "How far the camera points up on the drone. Decides where the horizon is, and with it how high the monsters stand. Check it with Show horizon."},
     "show_level": {"type": "bool", "label": "Show horizon", "default": false, "live": true, "help": "Draws a line where the game takes the horizon to be: blue from the drone's pitch and roll, yellow without them. Change Camera angle until it fits."},
     "monster_size": {"type": "enum", "label": "Largest monster", "default": "Half picture", "options": ["Half picture", "Whole picture"], "live": true, "help": "How large a monster gets when you fly towards it. Whole picture: as before 2.4.2, draws much slower when a monster is close."},

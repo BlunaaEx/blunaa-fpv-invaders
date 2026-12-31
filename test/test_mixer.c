@@ -146,14 +146,14 @@ static void test_effects(void) {
     for (int i = 0; i < MIX_VOICES; i++) assert(e.v[i].sound >= 2);
     /* but a fast gun only cuts off itself, never the older cry of a monster */
     effects_stop(&e);
-    effects_start(&e, PK_S_SEE_BARON, 0);
+    effects_start(&e, PK_S_SEE_LORD, 0);
     for (int i = 0; i < 5 * MIX_VOICES; i++) effects_start(&e, PK_S_LIGHTNING, 0);
     int cries = 0;
-    for (int i = 0; i < MIX_VOICES; i++) cries += e.v[i].used && e.v[i].sound == PK_S_SEE_BARON;
+    for (int i = 0; i < MIX_VOICES; i++) cries += e.v[i].used && e.v[i].sound == PK_S_SEE_LORD;
     assert(cries == 1);
-    effects_start(&e, PK_S_DIE_BARON, 0); /* and makes room for the next one */
+    effects_start(&e, PK_S_DIE_LORD, 0); /* and makes room for the next one */
     for (int i = 0; i < 5 * MIX_VOICES; i++) effects_start(&e, PK_S_LIGHTNING, 0);
-    for (int i = 0; i < MIX_VOICES; i++) cries += e.v[i].used && e.v[i].sound == PK_S_DIE_BARON;
+    for (int i = 0; i < MIX_VOICES; i++) cries += e.v[i].used && e.v[i].sound == PK_S_DIE_LORD;
     assert(cries == 2);
     effects_stop(&e);
     for (int i = 0; i < MIX_VOICES; i++) effects_start(&e, PK_S_BOOM, 0);

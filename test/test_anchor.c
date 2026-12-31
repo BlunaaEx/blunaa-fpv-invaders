@@ -133,6 +133,11 @@ static void test_leaning(uint32_t *card) {
             assert(draw(&g, card, clock_us) && shows == before + (kind || i) && painted > 4000);
             assert(!edge);
         }
+    /* other light, or it stands still: another picture; the same again: none */
+    int now = shows;
+    g.shade[0] = g.shade[1] = g.shade[2] = 12;
+    assert(draw(&g, card, clock_us) && shows == ++now);
+    assert(draw(&g, card, clock_us) && shows == now);
     /* no readings: it stands upright in the picture */
     game_horizon(&g, (horizon){ 100, 2 }, false, W, H);
     assert(game_seen(&g, &g.a[0], W, H).lean == 0);

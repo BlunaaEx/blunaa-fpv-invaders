@@ -34,6 +34,10 @@ int drone_next(dframe_t *out, int ms) {
     next = now_us() + PERIOD_US;
     if (made == lose_at) camera_forget();
     uint8_t *data = malloc(FW * FH * 3 / 2);
+    for (int i = FW * FH; i < FW * FH * 3 / 2; i += 2) { /* colour: U grows to the right, V downwards */
+        data[i] = (uint8_t)(50 + i % FW * 100 / FW);
+        data[i + 1] = (uint8_t)(60 + (i - FW * FH) / FW * 100 / (FH / 2));
+    }
     scene(data, FW, FH, (float)(PAN * made), 0, 0, 1);
     made++;
     *out = (dframe_t){ data, FW * FH * 3 / 2, FW, FH, now_us() };
@@ -132,7 +136,31 @@ static void test_since(void) {
     assert(!camera_since(first, &m, &newest)); /* too long ago: not all of it known */
 }
 
+/* The reduced picture belonging to a sighting, with the light in it; only the last ones are there. */
+static void test_picture(void) {
+    static picture p, q;
+    sighting s, old;
+    assert(camera_next(&old) && camera_picture(old.at, &p));
+    assert(p.at == old.at && p.w == FW / 3 && p.h == FH / 3);
+    unsigned long sum = 0;
+    for (int i = 0; i < p.w * p.h; i++) sum += p.px[i];
+    const int mean = (int)(sum / (unsigned long)(p.w * p.h));
+    int light = 0;
+    for (int j = 0; j < LIGHT_H; j++)
+        for (int i = 0; i < LIGHT_W; i++) {
+            light += p.light.y[j][i];
+            assert(abs(p.light.u[j][i] - (50 + (2 * i + 1) * 50 / LIGHT_W)) <= 3);
+            assert(abs(p.light.v[j][i] - (60 + (2 * j + 1) * 50 / LIGHT_H)) <= 4);
+        }
+    assert(abs(light / (LIGHT_W * LIGHT_H) - mean) <= 3);
+    assert(camera_next(&s) && camera_picture(old.at, &q) && !memcmp(p.px, q.px, (size_t)p.w * (size_t)p.h));
+    assert(camera_picture(s.at, &q) && memcmp(p.px, q.px, (size_t)p.w * (size_t)p.h));
+    for (int i = 0; i < 3; i++) assert(camera_next(&s));
+    assert(!camera_picture(old.at, &q) && !camera_picture(0, &q));
+}
+
 int main(void) {
+    test_picture();
     test_since();
     test_fold();
     test_forget_while_waiting();

@@ -822,6 +822,24 @@ static void test_layers(void) {
 }
 
 /* each readout is drawn again on its own, and the picture stays that of drawing everything */
+/* the name of every weapon stays in its field */
+static void test_names(void) {
+    uint32_t *px = malloc((size_t)W * H * 4);
+    game g;
+    game_init(&g, 1);
+    for (g.weapon = 0; g.weapon < G_WEAPONS; g.weapon++) {
+        game_canvas_reset();
+        game_draw(&g, 5000000, px, W, H);
+        int written = 0;
+        for (int y = H - 200; y < H - 150; y++) {
+            for (int x = W - 396; x < W - 36; x++) written += px[y * W + x] == G_ARMS[g.weapon].colour;
+            for (int x = W - 34; x < W; x++) assert(!(px[y * W + x] >> 24));
+        }
+        assert(written > 100);
+    }
+    free(px);
+}
+
 static void test_hud_fields(void) {
     enum { CROSS = 2 }; /* game_redrawn: 1 is the gun */
 #define FIELD(f) (1u << (2 + (f)))
@@ -972,14 +990,32 @@ static void test_turn(void) {
         game_step(&g, now, W, H);
         fly(&g, &now, 0, sec, us);
         assert(g.view == ART_FRONT);
-        fly(&g, &now, .4f * per, sec, us); /* scene goes right: the drone flies left */
+        fly(&g, &now, .3f * per, sec, us); /* scene goes right: the drone flies left */
+        assert(g.view == ART_LEFT);
+        fly(&g, &now, .5f * per, sec, us); /* faster: from the side */
+        assert(g.view == ART_LEFT_SIDE);
+        fly(&g, &now, .33f * per, sec, us); /* a little slower: still */
+        assert(g.view == ART_LEFT_SIDE);
+        fly(&g, &now, .2f * per, sec, us);
         assert(g.view == ART_LEFT);
         fly(&g, &now, 0, 2 * sec, us);
         assert(g.view == ART_FRONT);
-        fly(&g, &now, -.4f * per, sec, us);
+        fly(&g, &now, -.3f * per, sec, us);
         assert(g.view == ART_RIGHT);
-        fly(&g, &now, .4f * per, sec, us); /* straight over to the other side */
-        assert(g.view == ART_LEFT);
+        fly(&g, &now, -.6f * per, sec, us);
+        assert(g.view == ART_RIGHT_SIDE);
+        int before = 4,
+            seen = 0; /* over to the other side: every view in between is seen, one after the other */
+        static const int PLACE[] = {
+            [ART_LEFT_SIDE] = 0, [ART_LEFT] = 1, [ART_FRONT] = 2, [ART_RIGHT] = 3, [ART_RIGHT_SIDE] = 4
+        };
+        for (int i = 0; i < 2 * sec; i++) {
+            fly(&g, &now, .6f * per, 1, us);
+            assert(PLACE[g.view] == before || PLACE[g.view] == before - 1);
+            seen += PLACE[g.view] != before;
+            before = PLACE[g.view];
+        }
+        assert(g.view == ART_LEFT_SIDE && seen == 4);
         fly(&g, &now, 0, 2 * sec, us);
         for (int i = 0; i < 4 * sec; i++) { /* jitter and slow drift do not turn them */
             fly(&g, &now, (i & 1 ? .3f : -.3f) * per, 1, us);
@@ -989,12 +1025,141 @@ static void test_turn(void) {
         fly(&g, &now, .03f * per, 2 * sec, us);
         assert(g.view == ART_FRONT);
         g.turning = -1;
-        fly(&g, &now, .4f * per, sec, us);
+        fly(&g, &now, .3f * per, sec, us);
         assert(g.view == ART_RIGHT);
         g.turning = 0;
         fly(&g, &now, .4f * per, sec, us);
         assert(g.view == ART_FRONT);
     }
+}
+
+/* The walk: a few steps, a rest, never far, from the side while it goes; not while it attacks or is hit. */
+static void test_walk(void) {
+    for (int kind = 0; kind < 9; kind += 8) { /* a zombie, and one that flies */
+        game g;
+        one(&g, 500, 700, 200);
+        g.a[0].kind = kind;
+        g.walking = g.tracking = true;
+        game_horizon(&g, (horizon){ 100, .2f }, false, W, H);
+        g.a[0].slope = 0;
+        game_place(&g, 3, 9, motion_still(), false, 4, W, H);
+        uint64_t now = 1000000;
+        int walked = 0, stood = 0, sides = 0;
+        const float below = horizon_below(g.skyline, g.a[0].x - W / 2, g.a[0].y - H / 2);
+        float went = 0, last = 0;
+        for (int i = 0; i < 3000; i++) {
+            const g_monster was = g.a[0];
+            game_step(&g, now += STEP, W, H);
+            const g_monster *a = &g.a[0];
+            went += game_went(&g.a[0]);
+            assert(hypotf(a->x - was.x, a->y - was.y) < 6 && fabsf(a->strayed) < 1.7f);
+            assert((a->stride != 0) == (a->x != was.x));
+            /* over the ground: as far below the horizon as before, and the remembered view goes along */
+            assert(fabsf(horizon_below(g.skyline, a->x - W / 2, a->y - H / 2) - below) < 1);
+            assert(fabsf(a->x - a->home[3].x) < .1f && fabsf(a->y - a->home[3].y) < .1f);
+            const g_monster shown = game_seen(&g, a, W, H);
+            assert(shown.standing == (a->stride == 0 && !kind));
+            walked += a->stride != 0;
+            stood += a->stride == 0;
+            sides += a->stride * last < 0;
+            if (a->stride != 0) last = a->stride;
+            if (a->stride != 0 && now > a->walk_until - 200000)
+                assert(g.view == (a->stride > 0 ? ART_RIGHT_SIDE : ART_LEFT_SIDE));
+        }
+        assert(walked > 500 && stood > 1000 && sides > 5 && fabsf(went - g.a[0].strayed) < .01f &&
+               !game_went(&g.a[0]));
+        /* an attack stops it, and so does a hit or a lost picture */
+        while (g.a[0].stride == 0) game_step(&g, now += STEP, W, H);
+        g.a[0].hit_at = now;
+        game_step(&g, now += STEP, W, H);
+        assert(g.a[0].stride == 0);
+        while (g.a[0].stride == 0) game_step(&g, now += STEP, W, H);
+        g.tracking = false;
+        game_step(&g, now += STEP, W, H);
+        assert(g.a[0].stride == 0);
+        g.walking = false;
+        g.tracking = true;
+        const float x = g.a[0].x;
+        for (int i = 0; i < 200; i++) game_step(&g, now += STEP, W, H);
+        assert(g.a[0].x == x && !game_seen(&g, &g.a[0], W, H).standing);
+    }
+    /* standing it shifts from one leg to the other, walking it takes four different steps */
+    g_monster a = peaceful(500, 500, 200, 3);
+    unsigned steps = 0, rest = 0;
+    for (uint64_t t = 5000000; t < 9000000; t += 20000) {
+        a.standing = false;
+        steps |= 1u << draw_frame(&a, 0, t);
+        a.standing = true;
+        rest |= 1u << draw_frame(&a, 0, t);
+    }
+    assert(steps == 15 && rest == 3);
+}
+
+/* What flies has its shadow on the ground below it: where a walker of its size would stand, however high it is,
+ * and it does not go up and down with it. */
+static void test_flyer(void) {
+    for (int n = 5; n < 18; n += n == 5 ? 3 : n == 8 ? 2 : 8) {
+        game g;
+        game_init(&g, 11);
+        g.spawned = (unsigned)n;
+        game_horizon(&g, (horizon){ 100, 0 }, true, W, H);
+        game_step(&g, 1, W, H);
+        game_step(&g, G_SPAWN_US, W, H);
+        g_monster *a = &g.a[0];
+        assert(G_KIND[a->kind].flies);
+        const float plain = a->size / G_KIND[a->kind].scale;
+        float x, y, rx, ry;
+        assert(game_shadow(&g, a, W, H, &x, &y, &rx, &ry));
+        assert(fabsf(x - a->x) < .1f && fabsf(y - (H / 2 + 100 + G_EYE * plain)) < .5f && rx > ry && ry > 3);
+        /* the look-ahead takes it along */
+        g.led = true;
+        g.lead = (motion){ 1, 0, 40, -10 };
+        float x2, y2;
+        game_shadow(&g, a, W, H, &x2, &y2, &rx, &ry);
+        assert(fabsf(x2 - x - 40) < .1f && fabsf(y2 - y + 10) < .1f);
+        g.led = false;
+        /* drawn below the horizon, also when the monster itself is on the plane, and gone with it */
+        static uint32_t card[W * H];
+        g.on_plane = true;
+        const uint64_t now = G_SPAWN_US + 1000000;
+        game_canvas_reset();
+        game_draw(&g, now, card, W, H);
+        const uint32_t dark = card[(int)y * W + (int)x];
+        assert(dark >> 24 > 60 && dark >> 24 < 130 && !(dark & 0xFFFFFF));
+        g.on_plane = false;
+        game_draw(&g, now, card, W, H);
+        assert(card[(int)y * W + (int)x] == dark);
+        a->died = a->hit_at = now;
+        game_draw(&g, now + G_DEATH_US - 1000, card, W, H);
+        assert(card[(int)y * W + (int)x] >> 24 < 5);
+        /* one that walks has its own */
+        a->kind = 0;
+        assert(!game_shadow(&g, a, W, H, &x, &y, &rx, &ry));
+    }
+}
+
+/* The monster is moved to where the ground is seen. */
+static void test_stand(void) {
+    game g;
+    one(&g, 700, 700, 200);
+    game_horizon(&g, (horizon){ 100, 0 }, true, W, H);
+    game_place(&g, 1, 4, motion_still(), false, 4, W, H);
+    float x, y, x2, y2;
+    game_ground(&g, &g.a[0], &x, &y);
+    assert(x == 700 && fabsf(y - (700 + G_KIND[0].feet * 200)) < .01f);
+    game_stand(&g, &g.a[0], 30, -8, 1.1f, false, 1, W, H);
+    game_ground(&g, &g.a[0], &x2, &y2);
+    assert(fabsf(x2 - x - 30) < .01f && fabsf(y2 - y + 8) < .01f && fabsf(g.a[0].size - 220) < .01f);
+    assert(!g.a[0].home[1].serial && g.a[0].ox == 0); /* noted anew the next time */
+    /* and it stays there against the horizon */
+    const float at = g.a[0].y;
+    game_horizon(&g, g.skyline, true, W, H);
+    assert(fabsf(g.a[0].y - at) < .1f);
+    /* softly after a gap: first shown where it was */
+    game_shown(&g, &g.a[0], W, H, &x, &y);
+    game_stand(&g, &g.a[0], 50, 20, 1, true, -1, W, H);
+    game_shown(&g, &g.a[0], W, H, &x2, &y2);
+    assert(fabsf(x2 - x) < .01f && fabsf(y2 - y) < .01f && fabsf(g.a[0].ox + 50) < .01f);
 }
 
 /* The size limit: what is shown and aimed at is limited, the world keeps the true size. */
@@ -1078,7 +1243,7 @@ static void test_feet(void) {
     int flying = 0;
     for (int kind = 0; kind < G_KINDS; kind++) {
         int low = 0;
-        for (int view = ART_FRONT; view <= ART_RIGHT; view++)
+        for (int view = ART_FRONT; view <= ART_RIGHT_SIDE; view++)
             for (int frame = 0; frame < 4; frame++) {
                 art_cells(kind, view, frame, cell);
                 for (int i = 0; i < PK_GRID * PK_GRID; i++)
@@ -1321,6 +1486,9 @@ static void test_draw_ground(void) {
 int main(void) {
     test_feet();
     test_ground();
+    test_walk();
+    test_flyer();
+    test_stand();
     test_tilted();
     test_nearer();
     test_carry();
@@ -1335,6 +1503,7 @@ int main(void) {
     test_long_score();
     test_partial();
     test_layers();
+    test_names();
     test_hud_fields();
     test_size_limit();
     test_spawn();

@@ -14,12 +14,16 @@
 #define ART_SIDE      256                         /* picture size of one monster frame */
 #define ART_CUBE      5                           /* px of one cube in it */
 #define ART_GUN_SCALE 4.5f                        /* card px (at 1080 lines) per gun pixel */
-#define ART_CACHE     32                          /* monster pictures kept: one monster has 24 */
+#define ART_CACHE     48                          /* monster pictures kept: one monster has 40 */
+#define ART_FADE      14                          /* rows over which the feet fade into the ground */
 enum { ART_IDLE, ART_FIRE, ART_FLASH, ART_PUMP }; /* the groups of a gun's pictures */
 
 void art_prepare(void); /* unpacks guns and effects; later calls do nothing */
 /* monster kind, view (views.h), frame. The picture stays valid until ART_CACHE others were asked for. */
 surface art_view(int kind, int view, int frame);
+/* The same in the light of the video: shade: blue, green, red in sixteenths, 16 as painted. feet: the row of its
+ * soles, above which it fades into the ground, 0: not at all. Stays valid until three others were asked for. */
+surface art_lit(int kind, int view, int frame, const uint8_t shade[3], int feet);
 /* the same monster as its cubes: PK_GRID x PK_GRID colours, 0 none */
 void art_cells(int kind, int view, int frame, uint32_t *out);
 /* picture `n` of pack_data.c (a gun, an effect, a pick-up); x, y: its offset */

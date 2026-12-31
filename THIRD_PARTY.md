@@ -8,13 +8,15 @@ Blunaa's own code is AGPL-3.0-or-later with the term in `NOTICE`. The files belo
 |---|---|---|
 | 18 monsters, effects, pick-ups, four "FD" weapons, all sounds | [Freedoom](https://github.com/freedoom/freedoom), commit 78d68a1 | BSD-3-Clause (below) |
 | Pictures of nine weapons as prepared for fr0gOS Live AR | [fr0gzero-Goggle](https://github.com/fr0gzero/fr0gzero-Goggle), branch `fr0g-ar`, commit 794e892 | the repository: MIT (below); the art keeps its own licences (next rows) |
-| within those: shotguns, chaingun, rocket launcher, plasma rifle, BFG | Freedoom | BSD-3-Clause |
+| within those: shotguns, minigun, missile launcher, polaric weapon, SKAG 1337 | Freedoom | BSD-3-Clause |
 | within those: lightning gun, railgun | [Xonotic](https://github.com/xonotic/xonotic-data.pk3dir), © the Xonotic contributors, rendered and recoloured by fr0gOS | GPL-2.0-or-later (`LICENSES/XONOTIC.txt`), used here as GPL-3.0 (`LICENSES/GPL-3.0.txt`) |
 | within those: chainsaw | "Chainsaw" by loafbrr_1, [OpenGameArt](https://opengameart.org/content/chainsaw) | CC0 |
 
 Code: `src/ui/osd_tap.c` and `src/ui/osd_grid.c` are written here, after the [HUD mod](https://github.com/evan-zubov/tinkerglass-mod-hud) of evan-zubov (AGPL-3.0-or-later), which is based on Pitch Ladder of [tinkerglass](https://github.com/tinkerglass-org/tinkerglass), © 2026 Zuim and contributors (AGPL-3.0-or-later): where in the goggles the messages pass, how they are laid out and how to get in between.
 
 Changes made here: monsters scaled to at most 48 pixels and drawn as cubes; sounds cut to 1.6 s and faded out there, some made louder or quieter; pictures re-coded.
+
+Names of monsters and weapons are those of the Freedoom manual; "sailor" is from its DeHackEd file, "lightning gun" and "railgun" are plain words.
 
 The frog of fr0gOS and its marks are not used. The frame order of the monsters follows `ar_doom.inc` of fr0gOS.
 

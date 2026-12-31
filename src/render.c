@@ -130,7 +130,9 @@ static void draw_moving(surface f, const game *g, uint64_t now) {
     draw_things(f, g, now);
     for (int i = 0; i < G_MONSTERS; i++) {
         const g_monster *a = &g->a[i];
-        if (!game_present(a, now) || (g->on_plane && !a->died)) continue;
+        if (!game_present(a, now)) continue;
+        draw_shadow_below(f, g, a, now);
+        if (g->on_plane && !a->died) continue;
         const g_monster seen = game_seen(g, a, f.w, f.h);
         draw_monster(f, &seen, i, now, g->view, g->coarse);
     }

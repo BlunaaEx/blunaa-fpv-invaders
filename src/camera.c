@@ -2,6 +2,7 @@
 /* See camera.h. */
 #include "camera.h"
 #include <pthread.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -73,6 +74,65 @@ bool camera_since(uint64_t after, motion *step, uint64_t *newest) {
     return ok;
 }
 
+/* ---- the last reduced pictures ------------------------------------------------------------------ */
+
+#define KEPT 3
+static pthread_mutex_t kept_mu = PTHREAD_MUTEX_INITIALIZER;
+static picture kept[KEPT];
+static unsigned kept_n;
+
+/* means over the fields; the colour planes have half the size, U and V in turn. Every fourth value will do. */
+static void light_of(const dframe_t *f, const uint8_t *small, int w, int h, light_map *m) {
+    memset(m, 128, sizeof *m);
+    if (w < LIGHT_W || h < LIGHT_H) return;
+    const bool colour = f->len >= (size_t)f->w * (size_t)f->h * 3 / 2;
+    const uint8_t *uv = f->data + (size_t)f->w * (size_t)f->h;
+    for (int j = 0; j < LIGHT_H; j++)
+        for (int i = 0; i < LIGHT_W; i++) {
+            unsigned long y = 0, u = 0, v = 0, n = 0;
+            for (int b = j * h / LIGHT_H; b < (j + 1) * h / LIGHT_H; b += 2)
+                for (int a = i * w / LIGHT_W; a < (i + 1) * w / LIGHT_W; a += 2, n++) y += small[b * w + a];
+            if (n) m->y[j][i] = (uint8_t)(y / n);
+            if (!colour) continue;
+            n = 0;
+            const int cw = f->w / 2, ch = f->h / 2;
+            for (int b = j * ch / LIGHT_H; b < (j + 1) * ch / LIGHT_H; b += 4)
+                for (int a = i * cw / LIGHT_W; a < (i + 1) * cw / LIGHT_W; a += 4, n++) {
+                    u += uv[(size_t)b * (size_t)f->w + 2 * (size_t)a];
+                    v += uv[(size_t)b * (size_t)f->w + 2 * (size_t)a + 1];
+                }
+            if (!n) continue;
+            m->u[j][i] = (uint8_t)(u / n);
+            m->v[j][i] = (uint8_t)(v / n);
+        }
+}
+
+static void keep(const dframe_t *f, uint64_t at, const uint8_t *small, int w, int h) {
+    light_map m;
+    light_of(f, small, w, h, &m);
+    pthread_mutex_lock(&kept_mu);
+    picture *p = &kept[kept_n++ % KEPT];
+    p->at = at;
+    p->w = w;
+    p->h = h;
+    memcpy(p->px, small, (size_t)w * (size_t)h);
+    p->light = m;
+    pthread_mutex_unlock(&kept_mu);
+}
+
+bool camera_picture(uint64_t at, picture *out) {
+    bool ok = false;
+    pthread_mutex_lock(&kept_mu);
+    for (int i = 0; i < KEPT && !ok; i++) {
+        if (!at || kept[i].at != at) continue;
+        memcpy(out, &kept[i], offsetof(picture, px) + (size_t)kept[i].w * (size_t)kept[i].h);
+        out->light = kept[i].light;
+        ok = true;
+    }
+    pthread_mutex_unlock(&kept_mu);
+    return ok;
+}
+
 /* One picture, from the drone to a sighting. Runs on one thread only: the tracker is its own. */
 static void look(sighting *s) {
     static uint8_t small[T_MAX_W * T_MAX_H];
@@ -103,6 +163,7 @@ static void look(sighting *s) {
         light = (unsigned)(sum / (unsigned long)(sw * sh));
     }
     s->light = light;
+    keep(&f, s->at, small, sw, sh);
     s->fw = f.w;
     s->fh = f.h;
     free(f.data);

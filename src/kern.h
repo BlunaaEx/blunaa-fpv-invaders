@@ -2,7 +2,7 @@
 /*
  * The hot loops, integer only. Each has a plain C form (*_c) and, on ARM, a NEON form; both give
  * bit-identical results, which test/test_kern.c checks (on a PC under qemu for the NEON form).
- * Use the names without _c. Users: track.c (shrink, sad, sample, mismatch), card_write.h (premul),
+ * Use the names without _c. Users: track.c (shrink, sad, sample, mismatch), ground.c (alike), card_write.h (premul),
  * gfx.c (inside).
  */
 #ifndef FPV_INVADERS_KERN_H
@@ -25,6 +25,15 @@ static inline uint32_t kern_sad_c(const uint8_t *a, const uint8_t *b, int n) {
     uint32_t s = 0;
     for (int i = 0; i < n; i++) s += a[i] > b[i] ? a[i] - b[i] : b[i] - a[i];
     return s;
+}
+
+/* ---- how alike two rows are: adds up b, b * b and a * b ------------------------------------------ */
+static inline void kern_alike_c(const uint8_t *a, const uint8_t *b, int n, uint32_t sum[3]) {
+    for (int i = 0; i < n; i++) {
+        sum[0] += b[i];
+        sum[1] += (uint32_t)b[i] * b[i];
+        sum[2] += (uint32_t)a[i] * b[i];
+    }
 }
 
 /* ---- n bilinear samples along a row, weights fx, fy in 1/128 px; result is grey * 16 --------- */
@@ -113,6 +122,23 @@ static inline uint32_t kern_sad(const uint8_t *a, const uint8_t *b, int n) {
     return vget_lane_u32(vpadd_u32(two, two), 0) + kern_sad_c(a + i, b + i, n - i);
 }
 
+static inline uint32_t kern_total(uint32x4_t v) {
+    const uint32x2_t two = vadd_u32(vget_low_u32(v), vget_high_u32(v));
+    return vget_lane_u32(vpadd_u32(two, two), 0);
+}
+static inline void kern_alike(const uint8_t *a, const uint8_t *b, int n, uint32_t sum[3]) {
+    uint32x4_t s = vdupq_n_u32(0), q = s, c = s;
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        const uint8x8_t x = vld1_u8(a + i), y = vld1_u8(b + i);
+        s = vaddw_u16(s, vpaddl_u8(y));
+        q = vpadalq_u16(q, vmull_u8(y, y));
+        c = vpadalq_u16(c, vmull_u8(x, y));
+    }
+    sum[0] += kern_total(s), sum[1] += kern_total(q), sum[2] += kern_total(c);
+    kern_alike_c(a + i, b + i, n - i, sum);
+}
+
 static inline void kern_sample(const uint8_t *p, int stride, int fx, int fy, int16_t *out, int n) {
     const uint8x8_t l = vdup_n_u8((uint8_t)(128 - fx)), r = vdup_n_u8((uint8_t)fx);
     const uint16x4_t t = vdup_n_u16((uint16_t)(128 - fy)), u = vdup_n_u16((uint16_t)fy);
@@ -181,6 +207,7 @@ static inline void kern_inside(uint32_t *out, const uint32_t *a, const uint32_t 
 #else
 #define kern_shrink3  kern_shrink3_c
 #define kern_sad      kern_sad_c
+#define kern_alike    kern_alike_c
 #define kern_sample   kern_sample_c
 #define kern_mismatch kern_mismatch_c
 #define kern_premul   kern_premul_c

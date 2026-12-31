@@ -6,6 +6,8 @@ One program, `fpv_invaders`, in C, and a small library in the goggles' user inte
 
     drone.c ──picture──> camera.c ──sighting──> frame.c ──> game.c (world)
                            │ track.c              │ horizon.c    │
+                           └─reduced picture──────┤ ground.c     │
+                                                  │ light.c      │
                                                   │              ├──> render.c ──> card_write.h ──> overlay card
                                                   │              └──> anchor.c ──> plane.c ──> display plane (the living monster)
                                                   ├──> sound.c (player thread) ──> USB-C sound card
@@ -23,6 +25,8 @@ One program, `fpv_invaders`, in C, and a small library in the goggles' user inte
 | Capture | `drone.c`, `mdc.c`, `mdc.h`, `bridge.h` | camera pictures from DJI's media service; unchanged from tinkerglass `mods/screencast` | the game |
 | Tracking | `camera.c`, `track.c`, `kern.h` | reduce the picture, estimate its motion, remember views; optionally on its own thread | monsters, drawing |
 | World | `game.c`, `predict.h` | monsters, weapons, rules, look-ahead | devices, pixels |
+| Ground | `ground.c` | finds the patches of ground under a monster again | monsters, the tracker |
+| Light | `light.c` | how dark and in which colour a monster is shown, from the video around it | monsters, drawing |
 | Horizon | `horizon.c` | where the horizon is, from pitch, roll and what the tracker saw | monsters, where the numbers come from |
 | Flight data | `tilt.c`, `tilt_note.h`, `ui/osd_tap.c`, `ui/osd_grid.c` | pitch, roll and heading out of the OSD text, from the UI's process to the game | what they are used for |
 | Link | `frame.c` | applies one sighting to the world and starts the sounds | files, devices |
@@ -59,8 +63,28 @@ One program, `fpv_invaders`, in C, and a small library in the goggles' user inte
 - With readings: they come about 12 times a second and late. The tracker's movement since each reading was made is added to it. How late they are and how much too much the tracker makes of a tilt (it judges by the whole picture, and towards its edges everything moves faster) is learned by comparing the two (`learn`); both are in the log.
 - Height: each monster has a `slope`, how far below the horizon it is as a share of its distance. Turning and tilting on the spot do not change it, coming closer does. `game_horizon` puts the monster back to it after the tracker has moved it. The readings say nothing of climbing, so a share of what the tracker sees (`SEEN_SHARE`) is let through for good. What walks is led back below the horizon and what flies above it.
 - Lost picture: `horizon_update` returns the movement the tracker has missed: up, down and roll from pitch and roll, turns from the heading, if the OSD shows it. `game_carry` applies it.
-- Sideways and forward flight is in none of these numbers. Only the tracker sees it.
-- `test/test_flight.c` flies through a made-up garden and prints how far a monster is from its place: tracker alone, with pitch and roll, with the heading too.
+- Sideways and forward flight is in none of these numbers: see the ground, below.
+- `test/test_flight.c` flies through a made-up garden and prints how far a monster is from its place: tracker alone, with pitch and roll, with the ground, with the heading too.
+
+## The ground under a monster (`ground.c`)
+
+The tracker knows one movement for the whole picture. When the drone flies sideways or forward, what is near moves more than what is far, and a monster placed by the tracker alone slides over the ground.
+
+- `camera_picture` hands the game the reduced picture (240 x 180) a sighting came from; the last three are kept.
+- `ground_follow` looks for three patches of 24 x 20 px, side by side at the monster's feet or shadow, near where the tracker, the horizon and the last pictures put them. They are compared by correlation with what they looked like when they were taken; roll and distance since then are worked in. The best place is refined between the pixels.
+- Patches count when they agree with one another. One that hardly differs over its area, or only in one direction, is not used, nor is one that stays in place while everything else moves: that is a part of the drone.
+- The distance between the outer patches says how much larger the ground is seen: the monster's size follows it.
+- After a gap the search is wider and asks for more certainty. If nothing is found for `GIVE_UP` pictures, new patches are taken where the monster is; that is then a guess (`guessed`), and a view that the tracker recognises counts more.
+- What the ground says is noted in the tracker's remembered views (`game_stand`), so these get better too.
+- A monster that walks moves over the ground: `ground_walk` tells the patches.
+
+## The light (`light.c`)
+
+`light_of` (`camera.c`) makes means over 16 x 12 fields of the picture, brightness and colour. `light_step` takes those around the monster, changes slowly and gives sixteenths, so that the monster is drawn again only when it is worth it. `art_lit` makes the picture: colours times these shares, and the lowest rows fading out.
+
+## Walking and turning (`walk`, `turn_step` in `game.c`)
+
+Steps go along the horizon, so the feet stay at the same distance. Never far: after .7 sizes it turns back. No steps while it attacks, was just hit or the picture is lost. The view is chosen from the flight's sideways speed, or from the steps when that asks for nothing, and changes by one of the five views at a time.
 
 ## The part inside the goggles' UI (`ui/`)
 
@@ -80,7 +104,7 @@ One program, `fpv_invaders`, in C, and a small library in the goggles' user inte
 ## Pictures and sounds (since 3.0.0)
 
 - `tools/pack_assets.py <freedoom> <fr0gzero-Goggle> <repo>` writes `src/pack_data.c` and `src/pack.h`; do not edit them by hand. Sources and licences: `THIRD_PARTY.md`.
-- Monsters: `art_view(kind, view, frame)` draws a source picture as cubes into 256 x 256 px when first needed and keeps the last 32. The log tells how many were built and the slowest.
+- Monsters: `art_view(kind, view, frame)` draws a source picture as cubes into 256 x 256 px when first needed and keeps the last 48. The log tells how many were built and the slowest.
 - Weapons are blitted from the coded pictures, scaled by `ART_GUN_SCALE` (card px per gun pixel at 1080 lines).
 - The world only notes what happened (`game.events`, `PK_S_*`); `frame.c` turns it into sounds. Which sounds a kind of monster has is in its row of `G_KIND`; variants are chosen by counting (`voice`), not by `chance`, so sounds never change how a game goes. `test_events.c` checks that every sound is used.
 - Each event has a side, -100 left to 100 right: where the monster is on the card, 0 for what is your own. The far ear hears a sound from the edge at three eighths of its strength.
@@ -136,6 +160,7 @@ A crash (`host_log_crashes`) writes two lines and lets the program end as it wou
 | world and renderer | `test/test_game.c`, `test/test_gfx.c` |
 | sighting to world | `test/test_frame.c` |
 | horizon, ground and tracker in made-up flights | `test/test_flight.c` |
+| following the ground, light | `test/test_ground.c` |
 | the part inside the UI, and its way to the game | `test/test_tap.c`, `test/fake_ui.c`, `test/fake_glasses.c` |
 | overlay file | `test/test_overlay.c` |
 | tracking, fast loops, settings, prediction, capture | the other `test/test_*.c` |

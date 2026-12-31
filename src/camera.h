@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * The camera side: takes a picture from the drone (drone.c), reduces it and lets the tracker say
- * how it moved (track.c). The result is a "sighting"; the picture itself goes no further.
+ * how it moved (track.c). The result is a "sighting"; the reduced picture is kept a moment for those
+ * who want to look at a part of it.
  *
  * With its own thread the camera side works on the next picture while the game draws. It hands
  * over through a box with one place. While the game has not taken that yet, newer pictures are
@@ -15,6 +16,21 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "track.h"
+
+/* The light in the picture, by fields: mean brightness and colour (Y, U, V as the camera gives them). */
+#define LIGHT_W 16
+#define LIGHT_H 12
+typedef struct {
+    uint8_t y[LIGHT_H][LIGHT_W], u[LIGHT_H][LIGHT_W], v[LIGHT_H][LIGHT_W];
+} light_map;
+
+/* What is kept of a picture for a moment. */
+typedef struct {
+    uint64_t at;                   /* as in the sighting */
+    int w, h;                      /* of px */
+    uint8_t px[T_MAX_W * T_MAX_H]; /* the reduced picture, grey */
+    light_map light;
+} picture;
 
 typedef struct {
     int kind;               /* 1 a picture, 0 none within 200 ms, -1 the service died */
@@ -57,6 +73,8 @@ bool camera_start_thread(void);
  * *newest when the last of them was taken. false: there is none, one of them was not followed, or
  * the history does not reach back that far. Any thread. */
 bool camera_since(uint64_t after, motion *step, uint64_t *newest);
+/* The picture taken at `at`. false: too long ago, only the last ones are kept. Any thread. */
+bool camera_picture(uint64_t at, picture *out);
 /* fn is called for each new picture, on the thread that looks at it. NULL: none. */
 void camera_on_picture(void (*fn)(void));
 /* The next sighting. false: stopping, nothing to take (only with the thread). */

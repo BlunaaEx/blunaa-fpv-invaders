@@ -168,7 +168,7 @@ void anchor_before_draw(game *g, uint64_t now, uint64_t at, uint64_t ahead_us, u
 /* everything the picture on the plane depends on */
 typedef struct {
     int kind, view, frame, flash, hit, side, x, y, size, hp, max_hp, coarse, lean, ground;
-    uint64_t growing;
+    uint64_t growing, shade; /* 64 bit, both: no gaps, it is compared with memcmp */
 } content;
 
 bool anchor_after_draw(const game *g, uint64_t now) {
@@ -220,6 +220,7 @@ bool anchor_after_draw(const game *g, uint64_t now) {
     c.size = (int)(a.size / 4) * 4;
     c.lean = (int)lroundf(a.lean * 57.3f); /* whole degrees: not a new picture for every tremble */
     c.ground = (int)lroundf(a.ground * 20);
+    c.shade = (uint64_t)a.shade[0] << 16 | (uint64_t)a.shade[1] << 8 | a.shade[2];
     c.growing = now - a.born < ART_SPAWN_US ? now : 0;
     bool ok;
     /* moving fails when the plane was hidden meanwhile: then the picture is shown again */

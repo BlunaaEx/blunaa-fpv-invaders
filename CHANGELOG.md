@@ -5,11 +5,27 @@ the numbers [Semantic Versioning](https://semver.org/): a new first number when 
 differently for the player, the second for new functions, the third for corrections.
 Mod and documents carry the same version.
 
+## 3.6.0 - 2026-12-31
+Not tested on goggles yet.
+
+### Added
+- Setting "Follow the ground": the game watches three small patches of ground right under the monster and keeps it on them. That shows what the movement of the whole picture cannot: flying sideways, forward and up. The size follows too, from the distance between the patches. In made-up flights the monsters are shown half as far from their place on average (42 instead of 87 pixels of 1080), flying sideways a fifth (32 instead of 158).
+- What flies has a shadow on the ground, below it and at its distance.
+- Two more views of every monster, from the sides, for fast sideways flight; monsters turn step by step instead of in one jump.
+- Setting "Walking monsters": they walk a few steps to one side and back now and then, and stand still in between instead of marching on the spot.
+- Setting "Match the light": monsters get darker or brighter with the video around them and take on a little of its colour. Their soles fade into the ground.
+- The log tells how often the ground was found and what light the monster is in.
+
+### Changed
+- Monsters and weapons have Freedoom's own names instead of Doom's, in the goggles, the log and the documents: Trilobite, Pain Lord, Assault Tripod, Minigun, Missile Launcher, Polaric Weapon, SKAG 1337 and others.
+- The look-ahead goes by the monster's own movement, not by that of the whole picture.
+- Climbing no longer moves the monsters as described for 3.5.0, where the ground can be followed.
+
 ## 3.5.0 - 2026-12-31
 Not tested on goggles yet.
 
 ### Added
-- The ground. What walks appears with its feet below the horizon, the nearer the lower; Lost Soul, Cacodemon and Pain Elemental appear above it. Walking monsters have a soft shadow under their feet and no longer float up and down.
+- The ground. What walks appears with its feet below the horizon, the nearer the lower; the three kinds that fly appear above it. Walking monsters have a soft shadow under their feet and no longer float up and down.
 - Setting "Use drone tilt": the game takes pitch and roll from the flight controller's OSD (Betaflight). Monsters and their shadows lean with the ground when the drone rolls, and keep their height against the horizon when it tilts, also while the picture is lost. With the heading in the OSD they are carried on through turns that are too fast to follow. Without these numbers the horizon is where it is when the drone hovers.
 - Settings "Camera angle" and "Show horizon", to put the horizon where it belongs.
 - For that, a small part of the mod runs inside the goggles' user interface. It reads the OSD messages and passes them on unchanged.

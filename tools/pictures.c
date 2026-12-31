@@ -42,13 +42,16 @@ static game scene(int which) {
     static const horizon LEVEL[] = { { -65, 0 }, { 20, .14f }, { 238, 0 }, { -65, -.05f } };
     g.skyline = LEVEL[which];
     g.tilted = true;
+    /* the light of the landscape in make_pictures.py: a green meadow */
+    static const uint8_t LIGHT[3] = { 13, 15, 14 };
+    memcpy(g.shade, LIGHT, sizeof LIGHT);
     switch (which) {
-    case 0: /* an imp in the sights */
+    case 0: /* a serpentipede in the sights */
         g.a[0] = standing(&g, 4, -10, 330);
         g.target = 0;
         g.aim_since = NOW - 200000;
         g.score = 1700, g.kills = 4;
-        g.weapon = 4, g.ammo = 31; /* the plasma rifle */
+        g.weapon = 4, g.ammo = 31; /* the polaric weapon */
         break;
     case 1: /* its fireball is on the way; the drone rolls */
         g.a[0] = standing(&g, 12, -300, 400);
@@ -68,9 +71,9 @@ static game scene(int which) {
                               .first = 90,
                               .born = NOW - 3000000,
                               .used = true,
-                              .pool = G_ROCKETS };
+                              .pool = G_MISSILES };
         g.score = 2900, g.kills = 8, g.health = 81;
-        g.weapon = 3, g.ammo = 3; /* the rocket launcher */
+        g.weapon = 3, g.ammo = 3; /* the missile launcher */
         break;
     default: /* game over */
         g.a[0] = standing(&g, 13, 300, 420);

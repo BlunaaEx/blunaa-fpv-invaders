@@ -17,6 +17,9 @@ typedef struct {
     int small_gun;      /* 0, 1 */
     int calm;           /* 0, 1: fewer flashes */
     int tilt;           /* 0, 1: use the drone's pitch and roll (tilt.h) */
+    int ground;         /* 0, 1: keep the monster on the ground seen under it (ground.h) */
+    int match_light;    /* 0, 1: the monster is in the light of the video (light.h) */
+    int walking;        /* 0, 1: the monsters walk a few steps now and then */
     int show_level;     /* 0, 1: draw the horizon */
     int camera_angle;   /* how far the camera points up on the drone, 0..60 degrees */
     int coarse;         /* 0, 1: large monsters take the nearest source pixel */

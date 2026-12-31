@@ -103,25 +103,25 @@ def mark(name, value):
 # ---- monsters: easy to hard; frames: walk 0-3, hurt 4, attack 5-7 (fr0g's ar_doom.inc) -----------
 MONSTERS = [  # name, sprite, frames, opacity
     ("ZOMBIE", "POSS", "ABCDGEFE"),
-    ("SERGEANT", "SPOS", "ABCDGEFE"),
-    ("TROOPER", "SSWV", "ABCDHEFG"),
-    ("GUNNER", "CPOS", "ABCDGEFE"),
-    ("IMP", "TROO", "ABCDHEFG"),
-    ("LOST SOUL", "SKUL", "ABABECDC"),
-    ("PINKY", "SARG", "ABCDHEFG"),
-    ("SPECTRE", "SARG", "ABCDHEFG"),
-    ("CACODEMON", "HEAD", "AAAAEBCD"),
-    ("KNIGHT", "BOS2", "ABCDHEFG"),
-    ("PAIN ELEMENTAL", "PAIN", "ABCAGDEF"),
-    ("REVENANT", "SKEL", "ABCDLGHI"),
-    ("ARACHNOTRON", "BSPI", "ABCDIAGH"),
-    ("BARON", "BOSS", "ABCDHEFG"),
-    ("MANCUBUS", "FATT", "ABCDJGHI"),
-    ("ARCHVILE", "VILE", "ABCDQGHO"),
-    ("CYBERDEMON", "CYBR", "ABCDGEFE"),
-    ("SPIDER", "SPID", "ABCDIAGH"),
+    ("SHOTGUN ZOMBIE", "SPOS", "ABCDGEFE"),
+    ("SAILOR", "SSWV", "ABCDHEFG"),
+    ("MINIGUN ZOMBIE", "CPOS", "ABCDGEFE"),
+    ("SERPENTIPEDE", "TROO", "ABCDHEFG"),
+    ("HATCHLING", "SKUL", "ABABECDC"),
+    ("FLESH WORM", "SARG", "ABCDHEFG"),
+    ("STEALTH WORM", "SARG", "ABCDHEFG"),
+    ("TRILOBITE", "HEAD", "AAAAEBCD"),
+    ("PAIN BRINGER", "BOS2", "ABCDHEFG"),
+    ("MATRIBITE", "PAIN", "ABCAGDEF"),
+    ("OCTAMINATOR", "SKEL", "ABCDLGHI"),
+    ("TECHNOSPIDER", "BSPI", "ABCDIAGH"),
+    ("PAIN LORD", "BOSS", "ABCDHEFG"),
+    ("COMBAT SLUG", "FATT", "ABCDJGHI"),
+    ("NECROMANCER", "VILE", "ABCDQGHO"),
+    ("ASSAULT TRIPOD", "CYBR", "ABCDGEFE"),
+    ("DREADNOUGHT", "SPID", "ABCDIAGH"),
 ]
-ROTATIONS = (1, 2, 8)  # front, and the two views 45 degrees to the side
+ROTATIONS = (1, 2, 8, 3, 7)  # front, 45 degrees to either side, from the sides (views.h)
 GRID = 48  # a monster is at most this many cubes wide and tall
 
 
@@ -129,6 +129,15 @@ def monsters():
     mark("PK_MONSTER", len(IMAGES))
     for _name, who, frames in MONSTERS:
         pics = [rotation(who, f, r) for r in ROTATIONS for f in frames]
+        # from the side most are longer to one end: those views are moved to their own middle, or all pictures of
+        # the monster would have to be smaller
+        for r in range(3, len(ROTATIONS)):
+            of_view = range(r * len(frames), (r + 1) * len(frames))
+            sides = [(b[0] - pics[i][3][0], b[2] - pics[i][3][0]) for i in of_view for b in [bounds(*pics[i][:3])]]
+            aside = round((min(s[0] for s in sides) + max(s[1] for s in sides)) / 2)
+            for i in of_view:
+                w, h, px, (ox, oy) = pics[i]
+                pics[i] = (w, h, px, (ox + aside, oy))
         # one scale and one anchor for all pictures of a monster, so that it does not jump
         boxes = [
             (b[0] - o[0], b[1] - o[1], b[2] - o[0], b[3] - o[1]) for w, h, px, o in pics for b in [bounds(w, h, px)]
@@ -230,13 +239,13 @@ def free_gun(name):
 GUNS = [
     # name, source, idle, fire, flash, pump
     ("SHOTGUN", "fr0g", ["sg0"], ["sg0"], ["sg4", "sg5"], ["sg1", "sg2", "sg3", "sg2", "sg1"]),
-    ("SUPER SHOTGUN", "fr0g", ["new0"], ["new0"], ["new8", "new9"], [f"new{i}" for i in range(1, 8)]),
-    ("CHAINGUN", "fr0g", ["gat_a"], ["gat_a", "gat_b"], ["gatf_a", "gatf_b"], []),
-    ("ROCKET LAUNCHER", "fr0g", ["rl0"], ["rl1"], ["rl2", "rl3", "rl4", "rl5"], []),
-    ("PLASMA RIFLE", "fr0g", ["new10"], ["new10"], ["new12", "new13"], ["new11"]),
+    ("DOUBLE SHOTGUN", "fr0g", ["new0"], ["new0"], ["new8", "new9"], [f"new{i}" for i in range(1, 8)]),
+    ("MINIGUN", "fr0g", ["gat_a"], ["gat_a", "gat_b"], ["gatf_a", "gatf_b"], []),
+    ("MISSILE LAUNCHER", "fr0g", ["rl0"], ["rl1"], ["rl2", "rl3", "rl4", "rl5"], []),
+    ("POLARIC WEAPON", "fr0g", ["new10"], ["new10"], ["new12", "new13"], ["new11"]),
     ("LIGHTNING GUN", "fr0g", ["new18"], ["new18"], [], []),
     ("RAILGUN", "fr0g", ["new19"], ["new19"], [], []),
-    ("BFG 9000", "fr0g", ["new14"], ["new15"], ["new16", "new17"], []),
+    ("SKAG 1337", "fr0g", ["new14"], ["new15"], ["new16", "new17"], []),
     ("CHAINSAW", "fr0g", ["saw0", "saw1"], ["saw2", "saw3"], [], []),
     (
         "FD SHOTGUN",
@@ -246,9 +255,9 @@ GUNS = [
         ["shtfa0", "shtfb0"],
         ["shtgb0", "shtgc0", "shtgd0", "shtgc0", "shtgb0"],
     ),
-    ("FD CHAINGUN", "free", ["chgga0"], ["chgga0", "chggb0"], ["chgfa0", "chgfb0"], []),
-    ("FD ROCKET", "free", ["misga0"], ["misgb0"], ["misfa0", "misfb0", "misfc0", "misfd0"], []),
-    ("FD CHAINSAW", "free", ["sawgc0", "sawgd0"], ["sawga0", "sawgb0"], [], []),
+    ("FD MINIGUN", "free", ["chgga0"], ["chgga0", "chggb0"], ["chgfa0", "chgfb0"], []),
+    ("FD MISSILE", "free", ["misga0"], ["misgb0"], ["misfa0", "misfb0", "misfc0", "misfd0"], []),
+    ("FD RIPSAW", "free", ["sawgc0", "sawgd0"], ["sawga0", "sawgb0"], [], []),
 ]
 GUN_TABLE = []
 
@@ -278,7 +287,7 @@ STRIPS = {
     "PLASMABALL": ["bal2a0", "bal2b0"],
     "BOOM": ["mislb0", "mislc0", "misld0"],
     "PUFF": ["puffa0", "puffb0", "puffc0", "puffd0"],
-    "BFGBURST": [f"bfe1{c}0" for c in "abcdef"],
+    "SKAGBURST": [f"bfe1{c}0" for c in "abcdef"],
     "AMMO_SHELL": ["sboxa0"],
     "AMMO_BULLET": ["ammoa0"],
     "AMMO_ROCKET": ["broka0"],
@@ -301,13 +310,13 @@ def strips():
 # one another and have to stay together: the game picks one by counting on from the first.
 SOUNDS = [
     ("SHOTGUN", "dsshotgn"),
-    ("SUPER", "dsdshtgn"),
+    ("DOUBLE", "dsdshtgn"),
     ("GUN", "dspistol"),
-    ("ROCKET", "dsrlaunc"),
-    ("PLASMA", "dsplasma"),
+    ("MISSILE", "dsrlaunc"),
+    ("POLARIC", "dsplasma"),
     ("LIGHTNING", "dsfirsht"),
     ("RAIL", "dsbfg"),
-    ("BFG", "dsbfg"),
+    ("SKAG", "dsbfg"),
     ("SAW_UP", "dssawup"),
     ("SAW_IDLE", "dssawidl"),
     ("SAW_CUT", "dssawhit"),
@@ -335,46 +344,46 @@ SOUNDS = [
     ("SEE_HUMAN_1", "dsposit1"),
     ("SEE_HUMAN_2", "dsposit2"),
     ("SEE_HUMAN_3", "dsposit3"),
-    ("SEE_IMP_1", "dsbgsit1"),
-    ("SEE_IMP_2", "dsbgsit2"),
-    ("SEE_DEMON", "dssgtsit"),
-    ("SEE_CACO", "dscacsit"),
-    ("SEE_KNIGHT", "dskntsit"),
-    ("SEE_PAIN", "dspesit", 40),
-    ("SEE_SKEL", "dsskesit"),
-    ("SEE_ARACH", "dsbspsit"),
-    ("SEE_BARON", "dsbrssit"),
-    ("SEE_MANCUBUS", "dsmansit", 40),
-    ("SEE_VILE", "dsvilsit"),
-    ("SEE_CYBER", "dscybsit"),
-    ("SEE_SPIDER", "dsspisit"),
-    ("ACT_SOUL", "dssklatk"),
-    ("ACT_DEMON", "dssgtatk", 55),
-    ("ACT_SKEL", "dsskeatk", 60),
-    ("ACT_MANCUBUS", "dsmanatk", 40),
-    ("ACT_VILE", "dsvilatk", 40),
+    ("SEE_SERPENTIPEDE_1", "dsbgsit1"),
+    ("SEE_SERPENTIPEDE_2", "dsbgsit2"),
+    ("SEE_WORM", "dssgtsit"),
+    ("SEE_TRILOBITE", "dscacsit"),
+    ("SEE_BRINGER", "dskntsit"),
+    ("SEE_MATRIBITE", "dspesit", 40),
+    ("SEE_OCTAMINATOR", "dsskesit"),
+    ("SEE_TECHNOSPIDER", "dsbspsit"),
+    ("SEE_LORD", "dsbrssit"),
+    ("SEE_SLUG", "dsmansit", 40),
+    ("SEE_NECROMANCER", "dsvilsit"),
+    ("SEE_TRIPOD", "dscybsit"),
+    ("SEE_DREADNOUGHT", "dsspisit"),
+    ("ACT_HATCHLING", "dssklatk"),
+    ("ACT_WORM", "dssgtatk", 55),
+    ("ACT_OCTAMINATOR", "dsskeatk", 60),
+    ("ACT_SLUG", "dsmanatk", 40),
+    ("ACT_NECROMANCER", "dsvilatk", 40),
     ("PAIN_HUMAN", "dspopain"),
-    ("PAIN_DEMON", "dsdmpain", 50),
-    ("PAIN_PAIN", "dspepain", 35),
-    ("PAIN_MANCUBUS", "dsmnpain", 50),
-    ("PAIN_VILE", "dsvipain", 40),
+    ("PAIN_BEAST", "dsdmpain", 50),
+    ("PAIN_MATRIBITE", "dspepain", 35),
+    ("PAIN_SLUG", "dsmnpain", 50),
+    ("PAIN_NECROMANCER", "dsvipain", 40),
     ("DIE_HUMAN_1", "dspodth1"),
     ("DIE_HUMAN_2", "dspodth2"),
     ("DIE_HUMAN_3", "dspodth3"),
-    ("DIE_IMP_1", "dsbgdth1"),
-    ("DIE_IMP_2", "dsbgdth2"),
-    ("DIE_SOUL", "dsskldth"),
-    ("DIE_DEMON", "dssgtdth"),
-    ("DIE_CACO", "dscacdth"),
-    ("DIE_KNIGHT", "dskntdth"),
-    ("DIE_PAIN", "dspedth", 60),
-    ("DIE_SKEL", "dsskedth"),
-    ("DIE_ARACH", "dsbspdth"),
-    ("DIE_BARON", "dsbrsdth"),
-    ("DIE_MANCUBUS", "dsmandth", 40),
-    ("DIE_VILE", "dsvildth"),
-    ("DIE_CYBER", "dscybdth"),
-    ("DIE_SPIDER", "dsspidth"),
+    ("DIE_SERPENTIPEDE_1", "dsbgdth1"),
+    ("DIE_SERPENTIPEDE_2", "dsbgdth2"),
+    ("DIE_HATCHLING", "dsskldth"),
+    ("DIE_WORM", "dssgtdth"),
+    ("DIE_TRILOBITE", "dscacdth"),
+    ("DIE_BRINGER", "dskntdth"),
+    ("DIE_MATRIBITE", "dspedth", 60),
+    ("DIE_OCTAMINATOR", "dsskedth"),
+    ("DIE_TECHNOSPIDER", "dsbspdth"),
+    ("DIE_LORD", "dsbrsdth"),
+    ("DIE_SLUG", "dsmandth", 40),
+    ("DIE_NECROMANCER", "dsvildth"),
+    ("DIE_TRIPOD", "dscybdth"),
+    ("DIE_DREADNOUGHT", "dsspidth"),
 ]
 LONGEST, FADE = 1.6, 0.15  # seconds
 PCM, CLIPS = bytearray(), []

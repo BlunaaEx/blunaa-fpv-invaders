@@ -2,66 +2,67 @@
 /* The rules of the game (see game.h). */
 #include "game.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 // clang-format off
 /*    name              dmg mag pool     cost shot_us  reload_us colour       sound        melee */
 const g_weapon G_ARMS[G_WEAPONS] = {           /* the order of GUNS in tools/pack_assets.py */
     { "SHOTGUN",          3,  8, G_SHELLS,  1,  900000u, 1500000u, 0xFFFFC043u, PK_S_SHOTGUN, false },
-    { "SUPER SHOTGUN",    7,  2, G_SHELLS,  2, 1400000u, 1500000u, 0xFFFFC043u, PK_S_SUPER, false },
-    { "CHAINGUN",         1, 40, G_BULLETS, 1,  110000u, 1500000u, 0xFFFFE066u, PK_S_GUN, false },
-    { "ROCKET LAUNCHER",  8,  4, G_ROCKETS, 1,  900000u, 1800000u, 0xFFFF7B3Du, PK_S_ROCKET, false },
-    { "PLASMA RIFLE",     1, 40, G_CELLS,   1,  100000u, 1500000u, 0xFF4DA3FFu, PK_S_PLASMA, false },
+    { "DOUBLE SHOTGUN",    7,  2, G_SHELLS,  2, 1400000u, 1500000u, 0xFFFFC043u, PK_S_DOUBLE, false },
+    { "MINIGUN",         1, 40, G_BULLETS, 1,  110000u, 1500000u, 0xFFFFE066u, PK_S_GUN, false },
+    { "MISSILE LAUNCHER",  8,  4, G_MISSILES, 1,  900000u, 1800000u, 0xFFFF7B3Du, PK_S_MISSILE, false },
+    { "POLARIC WEAPON",     1, 40, G_CELLS,   1,  100000u, 1500000u, 0xFF4DA3FFu, PK_S_POLARIC, false },
     { "LIGHTNING GUN",    1, 50, G_CELLS,   1,   90000u, 1500000u, 0xFF78D7FFu, PK_S_LIGHTNING, false },
     { "RAILGUN",         10,  3, G_CELLS,   5, 1500000u, 1800000u, 0xFF3DFFA2u, PK_S_RAIL, false },
-    { "BFG 9000",        30,  1, G_CELLS,  40, 2000000u, 2000000u, 0xFF6CFF4Au, PK_S_BFG, false },
+    { "SKAG 1337",        30,  1, G_CELLS,  40, 2000000u, 2000000u, 0xFF6CFF4Au, PK_S_SKAG, false },
     { "CHAINSAW",         1,  0, G_SHELLS,  0,  150000u,       0u, 0xFFFF7B3Du, PK_S_SAW_CUT, true },
     { "FD SHOTGUN",       3,  8, G_SHELLS,  1,  900000u, 1500000u, 0xFFFFC043u, PK_S_SHOTGUN, false },
-    { "FD CHAINGUN",      1, 40, G_BULLETS, 1,  110000u, 1500000u, 0xFFFFE066u, PK_S_GUN, false },
-    { "FD ROCKET",        8,  4, G_ROCKETS, 1,  900000u, 1800000u, 0xFFFF7B3Du, PK_S_ROCKET, false },
-    { "FD CHAINSAW",      1,  0, G_SHELLS,  0,  150000u,       0u, 0xFFFF7B3Du, PK_S_SAW_CUT, true },
+    { "FD MINIGUN",      1, 40, G_BULLETS, 1,  110000u, 1500000u, 0xFFFFE066u, PK_S_GUN, false },
+    { "FD MISSILE",        8,  4, G_MISSILES, 1,  900000u, 1800000u, 0xFFFF7B3Du, PK_S_MISSILE, false },
+    { "FD RIPSAW",      1,  0, G_SHELLS,  0,  150000u,       0u, 0xFFFF7B3Du, PK_S_SAW_CUT, true },
 };
 const int G_POOL_FULL[G_POOLS] = { 32, 200, 20, 200 };
 
 const g_kind G_KIND[G_KINDS] = {               /* the order of MONSTERS in tools/pack_assets.py */
     /* name, hit points, attack, size, feet, flies, voices: see, die,
      *     pain, act, shot, hit */
-    { "ZOMBIE",          3, G_BULLET_SHOT, 1.00f, 0.35f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
+    { "ZOMBIE",          3, G_BULLET_SHOT, 1.00f, 0.34f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
       PK_S_PAIN_HUMAN, G_QUIET, PK_S_GUN, G_QUIET },
-    { "SERGEANT",        3, G_BULLET_SHOT, 1.00f, 0.52f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
+    { "SHOTGUN ZOMBIE",        3, G_BULLET_SHOT, 1.00f, 0.52f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
       PK_S_PAIN_HUMAN, G_QUIET, PK_S_SHOTGUN, G_QUIET },
-    { "TROOPER",         4, G_BULLET_SHOT, 1.00f, 0.50f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
+    { "SAILOR",         4, G_BULLET_SHOT, 1.00f, 0.50f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
       PK_S_PAIN_HUMAN, G_QUIET, PK_S_GUN, G_QUIET },
-    { "GUNNER",          4, G_BULLET_SHOT, 1.05f, 0.44f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
+    { "MINIGUN ZOMBIE",          4, G_BULLET_SHOT, 1.05f, 0.43f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
       PK_S_PAIN_HUMAN, G_QUIET, PK_S_SHOTGUN, G_QUIET },
-    { "IMP",             5, G_BALL,        1.05f, 0.46f, false, 2, PK_S_SEE_IMP_1, PK_S_DIE_IMP_1,
+    { "SERPENTIPEDE",             5, G_BALL,        1.05f, 0.43f, false, 2, PK_S_SEE_SERPENTIPEDE_1, PK_S_DIE_SERPENTIPEDE_1,
       PK_S_PAIN_HUMAN, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
-    { "LOST SOUL",       4, G_BITE,        0.80f, 0.42f, true,  1, PK_S_ACT_SOUL, PK_S_DIE_SOUL,
-      PK_S_PAIN_DEMON, PK_S_ACT_SOUL, G_QUIET, PK_S_BITE },
-    { "PINKY",           8, G_BITE,        1.10f, 0.48f, false, 1, PK_S_SEE_DEMON, PK_S_DIE_DEMON,
-      PK_S_PAIN_DEMON, PK_S_ACT_DEMON, G_QUIET, PK_S_BITE },
-    { "SPECTRE",         8, G_BITE,        1.10f, 0.48f, false, 1, PK_S_SEE_DEMON, PK_S_DIE_DEMON,
-      PK_S_PAIN_DEMON, PK_S_ACT_DEMON, G_QUIET, PK_S_BITE },
-    { "CACODEMON",      10, G_BALL,        1.20f, 0.52f, true,  1, PK_S_SEE_CACO, PK_S_DIE_CACO,
-      PK_S_PAIN_DEMON, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
-    { "KNIGHT",         12, G_BALL,        1.20f, 0.52f, false, 1, PK_S_SEE_KNIGHT, PK_S_DIE_KNIGHT,
-      PK_S_PAIN_DEMON, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
-    { "PAIN ELEMENTAL", 10, G_BALL,        1.20f, 0.37f, true,  1, PK_S_SEE_PAIN, PK_S_DIE_PAIN,
-      PK_S_PAIN_PAIN, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
-    { "REVENANT",       10, G_BALL,        1.25f, 0.52f, false, 1, PK_S_SEE_SKEL, PK_S_DIE_SKEL,
-      PK_S_PAIN_HUMAN, G_QUIET, PK_S_ACT_SKEL, PK_S_BLAST },
-    { "ARACHNOTRON",    14, G_BALL,        1.35f, 0.29f, false, 1, PK_S_SEE_ARACH, PK_S_DIE_ARACH,
-      PK_S_PAIN_DEMON, G_QUIET, PK_S_PLASMA, PK_S_FIREBALL_HIT },
-    { "BARON",          18, G_BALL,        1.35f, 0.52f, false, 1, PK_S_SEE_BARON, PK_S_DIE_BARON,
-      PK_S_PAIN_DEMON, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
-    { "MANCUBUS",       16, G_BALL,        1.45f, 0.31f, false, 1, PK_S_SEE_MANCUBUS, PK_S_DIE_MANCUBUS,
-      PK_S_PAIN_MANCUBUS, PK_S_ACT_MANCUBUS, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
-    { "ARCHVILE",       16, G_BALL,        1.30f, 0.52f, false, 1, PK_S_SEE_VILE, PK_S_DIE_VILE,
-      PK_S_PAIN_VILE, PK_S_ACT_VILE, PK_S_FLAME, PK_S_FLAME_HIT },
-    { "CYBERDEMON",     30, G_BALL,        1.60f, 0.46f, false, 1, PK_S_SEE_CYBER, PK_S_DIE_CYBER,
-      PK_S_PAIN_DEMON, G_QUIET, PK_S_ROCKET, PK_S_BLAST },
-    { "SPIDER",         30, G_BULLET_SHOT, 1.70f, 0.33f, false, 1, PK_S_SEE_SPIDER, PK_S_DIE_SPIDER,
-      PK_S_PAIN_DEMON, G_QUIET, PK_S_SHOTGUN, G_QUIET },
+    { "HATCHLING",       4, G_BITE,        0.80f, 0.39f, true,  1, PK_S_ACT_HATCHLING, PK_S_DIE_HATCHLING,
+      PK_S_PAIN_BEAST, PK_S_ACT_HATCHLING, G_QUIET, PK_S_BITE },
+    { "FLESH WORM",           8, G_BITE,        1.10f, 0.47f, false, 1, PK_S_SEE_WORM, PK_S_DIE_WORM,
+      PK_S_PAIN_BEAST, PK_S_ACT_WORM, G_QUIET, PK_S_BITE },
+    { "STEALTH WORM",         8, G_BITE,        1.10f, 0.47f, false, 1, PK_S_SEE_WORM, PK_S_DIE_WORM,
+      PK_S_PAIN_BEAST, PK_S_ACT_WORM, G_QUIET, PK_S_BITE },
+    { "TRILOBITE",      10, G_BALL,        1.20f, 0.52f, true,  1, PK_S_SEE_TRILOBITE, PK_S_DIE_TRILOBITE,
+      PK_S_PAIN_BEAST, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+    { "PAIN BRINGER",         12, G_BALL,        1.20f, 0.52f, false, 1, PK_S_SEE_BRINGER, PK_S_DIE_BRINGER,
+      PK_S_PAIN_BEAST, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+    { "MATRIBITE", 10, G_BALL,        1.20f, 0.37f, true,  1, PK_S_SEE_MATRIBITE, PK_S_DIE_MATRIBITE,
+      PK_S_PAIN_MATRIBITE, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+    { "OCTAMINATOR",       10, G_BALL,        1.25f, 0.52f, false, 1, PK_S_SEE_OCTAMINATOR, PK_S_DIE_OCTAMINATOR,
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_ACT_OCTAMINATOR, PK_S_BLAST },
+    { "TECHNOSPIDER",    14, G_BALL,        1.50f, 0.24f, false, 1, PK_S_SEE_TECHNOSPIDER, PK_S_DIE_TECHNOSPIDER,
+      PK_S_PAIN_BEAST, G_QUIET, PK_S_POLARIC, PK_S_FIREBALL_HIT },
+    { "PAIN LORD",          18, G_BALL,        1.35f, 0.52f, false, 1, PK_S_SEE_LORD, PK_S_DIE_LORD,
+      PK_S_PAIN_BEAST, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+    { "COMBAT SLUG",       16, G_BALL,        1.45f, 0.30f, false, 1, PK_S_SEE_SLUG, PK_S_DIE_SLUG,
+      PK_S_PAIN_SLUG, PK_S_ACT_SLUG, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+    { "NECROMANCER",       16, G_BALL,        1.30f, 0.52f, false, 1, PK_S_SEE_NECROMANCER, PK_S_DIE_NECROMANCER,
+      PK_S_PAIN_NECROMANCER, PK_S_ACT_NECROMANCER, PK_S_FLAME, PK_S_FLAME_HIT },
+    { "ASSAULT TRIPOD",     30, G_BALL,        1.60f, 0.49f, false, 1, PK_S_SEE_TRIPOD, PK_S_DIE_TRIPOD,
+      PK_S_PAIN_BEAST, G_QUIET, PK_S_MISSILE, PK_S_BLAST },
+    { "DREADNOUGHT",         30, G_BULLET_SHOT, 1.70f, 0.32f, false, 1, PK_S_SEE_DREADNOUGHT, PK_S_DIE_DREADNOUGHT,
+      PK_S_PAIN_BEAST, G_QUIET, PK_S_SHOTGUN, G_QUIET },
 };
 // clang-format on
 
@@ -280,6 +281,32 @@ void game_horizon(game *g, horizon z, bool real, int card_w, int card_h) {
     }
 }
 
+void game_ground(const game *g, const g_monster *a, float *x, float *y) {
+    const float down = game_hover(a) * a->size;
+    *x = a->x + down * sinf(g->skyline.lean);
+    *y = a->y + down * cosf(g->skyline.lean);
+}
+
+void game_stand(game *g, g_monster *a, float dx, float dy, float larger, bool glide, int place, int card_w,
+                int card_h) {
+    const float was_x = a->x + a->ox, was_y = a->y + a->oy;
+    const float grown = fit_size(a->size * larger, card_h), up = game_hover(a) * (grown - a->size);
+    a->size = grown; /* and its middle so much higher above the ground */
+    a->x += dx - up * sinf(g->skyline.lean);
+    a->y += dy - up * cosf(g->skyline.lean);
+    a->slope = slope_of(g, a->x, a->y, card_w, card_h);
+    if (place >= 0 && place < T_PLACES) a->home[place].serial = 0;
+    if (glide && hypotf(was_x - a->x, was_y - a->y) < .25f * (float)card_w) {
+        a->ox = was_x - a->x;
+        a->oy = was_y - a->y;
+    }
+}
+
+/* a biter, or anything while you hold a saw: until it is near enough */
+static bool comes_closer(const game *g, const g_monster *a, int card_h) {
+    return (G_KIND[a->kind].attack == G_BITE || G_ARMS[g->weapon].melee) && a->size < .4f * (float)card_h;
+}
+
 /* Where the middle of a new monster is: its feet on the ground as far below the horizon as fits its
  * size, or flying above it. side, height: 0..1, where it may be. Always inside the picture, also
  * where there is no ground or no sky in it. size: of the monster; plain: that of a zombie there. */
@@ -348,12 +375,27 @@ g_monster game_seen(const game *g, const g_monster *a, int card_w, int card_h) {
     /* only the copy is limited: the world keeps the true size, so flying back shrinks it as before */
     if (g->max_share > 0 && s.size > g->max_share * (float)card_h) s.size = g->max_share * (float)card_h;
     s.calm = g->calm;
+    memcpy(s.shade, g->shade, sizeof s.shade);
+    s.standing = g->walking && a->stride == 0 && !G_KIND[a->kind].flies && !comes_closer(g, a, card_h);
     if (g->tilted) s.lean = g->skyline.lean - (g->led ? atan2f(g->lead.b, g->lead.a) : 0);
-    const float feet = G_KIND[a->kind].feet * s.size;
+    const float feet = game_hover(a) * s.size;
     /* the ground is seen the flatter the nearer its horizon is */
     const float under = horizon_below(g->skyline, s.x - (float)card_w / 2, s.y - (float)card_h / 2) + feet;
-    if (!G_KIND[a->kind].flies) s.ground = fmaxf(.1f, fminf(.45f, under / (HORIZON_FOCAL * (float)card_w)));
+    if (feet > 0) s.ground = fmaxf(.1f, fminf(.45f, under / (HORIZON_FOCAL * (float)card_w)));
     return s;
+}
+
+bool game_shadow(const game *g, const g_monster *a, int card_w, int card_h, float *x, float *y, float *rx,
+                 float *ry) {
+    if (!a->used || !G_KIND[a->kind].flies || game_hover(a) <= 0) return false;
+    float shown_x, shown_y;
+    game_shown(g, a, card_w, card_h, &shown_x, &shown_y);
+    game_ground(g, a, x, y);
+    *x += shown_x - a->x;
+    *y += shown_y - a->y;
+    *rx = a->size * .34f; /* smaller than the monster: it is high up, and light comes from all sides */
+    *ry = *rx * game_seen(g, a, card_w, card_h).ground;
+    return true;
 }
 
 void game_late(const game *g, const g_monster *a, motion newer, float remain, int card_w, int card_h,
@@ -405,6 +447,9 @@ static void spawn(game *g, uint64_t now, int w, int h) {
         *a = (g_monster){ .x = x,
                           .y = y,
                           .size = size * k->scale,
+                          .hover =
+                              (G_EYE * size - horizon_below(g->skyline, x - (float)w / 2, y - (float)h / 2)) /
+                              (size * k->scale),
                           .slope = slope_of(g, x, y, w, h),
                           .born = now,
                           .hp = hp,
@@ -485,7 +530,8 @@ static void settle(game *g, uint64_t now) {
 
 /* The drone flying left moves the picture to the right. Turning on the spot does the same: the
  * picture alone cannot tell the two apart. The averaged sideways speed picks the view; the two
- * thresholds keep it from flickering. */
+ * thresholds of each keep it from flickering. A monster that walks shows its side when the flight asks for
+ * nothing. The view changes step by step, so that the monster is seen turning. */
 static void turn_step(game *g, uint64_t now, float width) {
     if (g->stepped && now > g->stepped) {
         const float us = (float)(now - g->stepped), share = us / (us + G_TURN_SMOOTH_US);
@@ -495,12 +541,62 @@ static void turn_step(game *g, uint64_t now, float width) {
         g->shifted = 0;
     g->stepped = now;
     const float v = g->speed * (float)g->turning; /* > 0: face left */
-    if (g->view == ART_LEFT && v < G_TURN_OFF) g->view = ART_FRONT;
-    if (g->view == ART_RIGHT && v > -G_TURN_OFF) g->view = ART_FRONT;
-    if (v > G_TURN_ON)
-        g->view = ART_LEFT;
-    else if (v < -G_TURN_ON)
-        g->view = ART_RIGHT;
+    const float fast = fabsf(v);
+    const int side = v > 0 ? -1 : 1,
+              was = g->want * side > 0 ? abs(g->want) : 0; /* 0: it was the other side */
+    if (fast > G_SIDE_ON || (was == 2 && fast > G_SIDE_OFF))
+        g->want = 2 * side;
+    else if (fast > G_TURN_ON || (was && fast > G_TURN_OFF))
+        g->want = side;
+    else
+        g->want = 0;
+    int want = g->want;
+    for (int i = 0; i < G_MONSTERS && !want; i++)
+        if (alive(&g->a[i]) && g->a[i].stride != 0) want = g->a[i].stride > 0 ? 2 : -2;
+    static const int VIEW[] = { ART_LEFT_SIDE, ART_LEFT, ART_FRONT, ART_RIGHT, ART_RIGHT_SIDE };
+    int at = 0;
+    while (VIEW[at] != g->view) at++;
+    if (at - 2 == want || now - g->viewed < G_TURN_US) return;
+    g->view = VIEW[at + (want > at - 2 ? 1 : -1)];
+    g->viewed = now;
+}
+
+/* ---- walking --------------------------------------------------------------------------------- */
+
+/* A few steps to one side, a rest, a few steps back: over the ground, along the horizon. */
+static void walk(game *g, g_monster *a, uint64_t now, float passed, int card_w, int card_h) {
+    const bool flies = G_KIND[a->kind].flies;
+    if (!g->walking || !g->tracking || a->attack_at || a->away || now - a->born < 2 * G_GROW_US ||
+        (a->hit_at && now - a->hit_at < 400000u)) {
+        if (a->stride != 0) a->walk_until = now + 600000u;
+        a->stride = 0;
+        return;
+    }
+    if (!a->walk_until) a->walk_until = now + 1000000u + (uint64_t)(chance(g) * 1000000.0f);
+    if (now >= a->walk_until) {
+        if (a->stride != 0) {
+            a->stride = 0;
+            a->walk_until = now + 1200000u + (uint64_t)(chance(g) * 2200000.0f);
+        } else { /* back where it came from, or into the picture, or as chance has it */
+            const float aside = (a->x - (float)card_w / 2) / (float)card_w, luck = chance(g);
+            const bool right = fabsf(a->strayed) > .7f ? a->strayed < 0
+                               : fabsf(aside) > .28f   ? aside < 0
+                                                       : luck < .5f;
+            a->stride = (flies ? .35f : .5f) * (right ? 1.0f : -1.0f);
+            a->walk_until = now + 700000u + (uint64_t)(chance(g) * 1000000.0f);
+        }
+    }
+    if (a->stride == 0) return;
+    const float steps = a->stride * passed, was_x = a->x, was_y = a->y;
+    a->strayed += steps;
+    a->went += steps;
+    a->x += steps * a->size * cosf(g->skyline.lean);
+    a->y -= steps * a->size * sinf(g->skyline.lean);
+    a->slope = slope_of(g, a->x, a->y, card_w, card_h);
+    for (int i = 0; i < T_PLACES; i++) { /* in every remembered view too */
+        a->home[i].x += a->x - was_x;
+        a->home[i].y += a->y - was_y;
+    }
 }
 
 /* ---- fireballs, attacks, pick-ups ------------------------------------------------------------ */
@@ -780,7 +876,7 @@ static void shoot(game *g, uint64_t now, int at, int card_w, int card_h) {
     g->health = healed > G_HEALTH ? G_HEALTH : healed;
     event_at(g, voice(g, a, G_KIND[a->kind].die), a->x, card_w);
     if (a->blown) event_at(g, PK_S_GIBS, a->x, card_w);
-    if (arm->sound == PK_S_ROCKET || arm->sound == PK_S_BFG) event_at(g, PK_S_BOOM, a->x, card_w);
+    if (arm->sound == PK_S_MISSILE || arm->sound == PK_S_SKAG) event_at(g, PK_S_BOOM, a->x, card_w);
     leave_drop(g, now, a, card_w, card_h);
     next_weapon(g, now);
 }
@@ -829,7 +925,10 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
     schedule_spawn(g, now, retire(g, now, card_w, card_h), card_w, card_h);
     if (!g->tracking || since > G_GAP_US) hold_fire(g, now, since);
     for (int i = 0; i < G_MONSTERS && !g->over_at; i++)
-        if (alive(&g->a[i])) act(g, now, &g->a[i], passed, card_w, card_h);
+        if (alive(&g->a[i])) {
+            act(g, now, &g->a[i], passed, card_w, card_h);
+            walk(g, &g->a[i], now, passed, card_w, card_h);
+        }
     if (!g->over_at) balls_step(g, now, card_w, card_h);
     if (g->over_at) { /* everything stops */
         memset(g->ball, 0, sizeof g->ball);

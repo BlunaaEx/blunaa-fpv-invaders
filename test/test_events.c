@@ -97,18 +97,18 @@ static void test_pain(void) {
     g.ammo = 50;
     run_for(&g, &now, 3 * G_PAIN_US);
     assert(g.shots > 20 && heard[PK_S_LIGHTNING] == (int)g.shots);
-    assert(heard[PK_S_PAIN_MANCUBUS] == 3);
+    assert(heard[PK_S_PAIN_SLUG] == 3);
     /* the shot that kills brings the death cry instead */
     one(&g, 14, 1, true);
     run_for(&g, &now, G_AIM_US + 2 * STEP);
-    assert(g.kills == 1 && !heard[PK_S_PAIN_MANCUBUS] && heard[PK_S_DIE_MANCUBUS] == 1);
+    assert(g.kills == 1 && !heard[PK_S_PAIN_SLUG] && heard[PK_S_DIE_SLUG] == 1);
     /* pieces only where the picture shows them: by a strong weapon, or every second kill */
     assert(!g.a[0].blown && !heard[PK_S_GIBS]);
     one(&g, 14, 1, true);
     g.weapon = 3; /* the rocket launcher */
     g.ammo = 1;
     run_for(&g, &now, G_AIM_US + 2 * STEP);
-    assert(g.a[0].blown && heard[PK_S_GIBS] == 1 && heard[PK_S_BOOM] == 1 && heard[PK_S_ROCKET] == 1);
+    assert(g.a[0].blown && heard[PK_S_GIBS] == 1 && heard[PK_S_BOOM] == 1 && heard[PK_S_MISSILE] == 1);
 }
 
 /* Each attack: its cry at the beginning, its shot in the middle, what reaches you. */
@@ -164,7 +164,7 @@ static void test_reload(void) {
         else
             assert(n == 2 && order[0] == PK_S_PUMP && order[1] == PK_S_BREAK_SHUT);
     }
-    assert(!strcmp(G_ARMS[G_BREAKS].name, "SUPER SHOTGUN"));
+    assert(!strcmp(G_ARMS[G_BREAKS].name, "DOUBLE SHOTGUN"));
     /* nothing left to load: a click, then the next weapon; a saw starts up instead */
     for (int weapon = 6; weapon < 8; weapon++) {
         one(&g, 0, 3, false);
@@ -204,7 +204,7 @@ static void test_sides(void) {
         for (int i = 0; i < 20; i++) {
             game_step(&g, now += STEP, W, H);
             for (int k = 0; k < g.nevents; k++) {
-                assert(g.sides[k] == (g.events[k] == PK_S_ACT_DEMON ? -100 : 0));
+                assert(g.sides[k] == (g.events[k] == PK_S_ACT_WORM ? -100 : 0));
                 heard_left += g.sides[k] == -100;
             }
         }

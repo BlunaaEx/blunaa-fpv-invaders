@@ -56,13 +56,16 @@
 #define G_EVENTS       12       /* sounds of one step */
 #define G_QUIET        (-1)     /* in place of a PK_S_*: no sound */
 /* the monsters turn while the drone flies sideways; speeds in card widths per second */
-#define G_TURN_ON        .12f      /* faster than this: show a turned view */
+#define G_TURN_ON        .12f /* faster than this: show a turned view */
+#define G_SIDE_ON        .38f /* ... and faster than this one from the side */
+#define G_SIDE_OFF       .28f
+#define G_TURN_US        90000u    /* from one view to the next it takes this long */
 #define G_TURN_OFF       .05f      /* slower than this: front view again */
 #define G_TURN_SMOOTH_US 250000.0f /* the speed is averaged over about this */
 #define G_SETTLE_HALF_US 80000.0f  /* soft correction: after this long half of a jump is made up */
 
-enum { G_SHELLS, G_BULLETS, G_ROCKETS, G_CELLS, G_POOLS }; /* what the guns use up */
-enum { G_BALL, G_BULLET_SHOT, G_BITE };                    /* how a monster attacks */
+enum { G_SHELLS, G_BULLETS, G_MISSILES, G_CELLS, G_POOLS }; /* what the guns use up */
+enum { G_BALL, G_BULLET_SHOT, G_BITE };                     /* how a monster attacks */
 
 /* One weapon, in the order they are handed out. */
 typedef struct {
@@ -108,6 +111,7 @@ extern const g_kind G_KIND[G_KINDS];
 typedef struct {
     float x, y, size; /* centre and width on the card, px */
     float slope;      /* its middle: how far below the horizon as a share of its distance (horizon.h) */
+    float hover;      /* if it flies: how far below its middle the ground is, in sizes; see game_hover */
     float ox, oy, os; /* soft correction: still to be made up, added to x, y, size when shown */
     uint64_t born, hit_at, died, away; /* when it appeared, was last hit, was killed, left the card; 0: not */
     uint64_t attack_at, next_attack;   /* when the running attack began, 0 none; when the next one does */
@@ -119,8 +123,14 @@ typedef struct {
     bool blown;                        /* killed by an explosion: it bursts into pieces */
     int hp, max_hp, kind;              /* hit points left and full; kind 0..G_KINDS-1 */
     bool used;                         /* the slot holds a monster (living or dying) */
-    bool calm;                         /* in the copy to be drawn: "Fewer flashes" */
-    float lean, ground; /* there too: the direction of down (horizon.h); how round its shadow is, 0: none */
+    float stride;                      /* it walks: sizes a second to the right, < 0 left, 0 it stands */
+    uint64_t walk_until;               /* until when it walks or stands */
+    float strayed, went;               /* walked in all, and since game_went; sizes, right > 0 */
+    /* only in the copy to be drawn: */
+    bool calm;          /* "Fewer flashes" */
+    float lean, ground; /* the direction of down (horizon.h); how round its shadow is, 0: none */
+    bool standing;      /* it does not move its feet */
+    uint8_t shade[3];   /* the light it is in: blue, green, red in sixteenths; all 0: as painted */
     struct {
         unsigned serial;
         float x, y, size, slope;
@@ -182,16 +192,20 @@ typedef struct {
     bool tilted;     /* it comes from the drone's pitch and roll, not from the assumption that it hovers */
     bool show_level; /* draw it, to check the setting "Camera angle" */
     bool small_gun;
-    bool calm;       /* "Fewer flashes": nothing large flashes several times a second */
-    int level;       /* G_EASY.. */
-    bool soft;       /* glide into a remembered place instead of jumping there */
-    bool coarse;     /* large monsters are drawn from the nearest source pixel */
-    bool on_plane;   /* the living monster is shown on a display plane of its own (anchor.h) */
-    float max_share; /* largest size a monster is shown and aimed at, as a share of the
+    bool calm;        /* "Fewer flashes": nothing large flashes several times a second */
+    int level;        /* G_EASY.. */
+    bool soft;        /* glide into a remembered place instead of jumping there */
+    bool coarse;      /* large monsters are drawn from the nearest source pixel */
+    bool on_plane;    /* the living monster is shown on a display plane of its own (anchor.h) */
+    float max_share;  /* largest size a monster is shown and aimed at, as a share of the
                                       * card's height; 0: no limit */
-    int turning;     /* setting: 1 faces the way the drone flies, -1 away from it, 0 never */
+    bool walking;     /* setting: the monsters walk a few steps now and then */
+    uint8_t shade[3]; /* the light around the living monster, as its own; all 0: not used */
+    int turning;      /* setting: 1 faces the way the drone flies, -1 away from it, 0 never */
     /* turned views */
-    int view;             /* ART_FRONT, ART_LEFT or ART_RIGHT (views.h) */
+    int view;             /* ART_FRONT, ART_LEFT .. (views.h) */
+    int want;             /* the view the flight asks for: -2 from the left side .. 0 front .. 2 */
+    uint64_t viewed;      /* when the view last changed */
     float shifted, speed; /* sideways scene movement: since the last step in card px; averaged, widths/s */
     uint64_t stepped;     /* time of the last step */
 } game;
@@ -226,6 +240,28 @@ void game_carry(game *g, motion m, int place, int card_w, int card_h);
 /* The horizon of this picture. real: from the drone's pitch and roll; what stands on the ground or hangs
  * in the air then keeps its height against it. Otherwise it only says where new monsters appear. */
 void game_horizon(game *g, horizon z, bool real, int card_w, int card_h);
+
+/* How far the monster has walked over the ground since this was last asked, sizes to the right. */
+static inline float game_went(g_monster *a) {
+    const float went = a->went;
+    a->went = 0;
+    return went;
+}
+/* The shadow of a flying monster: its middle on the card and its half axes. false: none. */
+bool game_shadow(const game *g, const g_monster *a, int card_w, int card_h, float *x, float *y, float *rx,
+                 float *ry);
+
+/* How far below the monster's middle the ground is, in sizes. */
+static inline float game_hover(const g_monster *a) {
+    return G_KIND[a->kind].flies ? a->hover : G_KIND[a->kind].feet;
+}
+/* The place on the ground under the monster, card px: its feet, or where its shadow is. */
+void game_ground(const game *g, const g_monster *a, float *x, float *y);
+/* That place is seen dx, dy px beside where the game has it: the monster is moved there and stays at this
+ * height against the horizon from now on. larger: so many times as large as the game has it. glide:
+ * it gets there softly (soft correction). place: the current reference view, in which it is noted anew. */
+void game_stand(game *g, g_monster *a, float dx, float dy, float larger, bool glide, int place, int card_w,
+                int card_h);
 
 /* The monster counts as there: on the card, or out of sight only a short while. false: the slot is
  * empty, or the monster was left behind and is only remembered. */

@@ -67,7 +67,7 @@ static void ammo_sign(surface s, float x, float y, int pool) {
             gfx_poly(s, tip, 3, 0xFFC08050u, 0xFFC08050u);
             box(s, u, y + 14, 12, 30, COL_AMBER);
         }
-    else if (pool == G_ROCKETS) {
+    else if (pool == G_MISSILES) {
         const pt tip[] = { { x + 14, y + 16 }, { x + 26, y - 2 }, { x + 38, y + 16 } };
         gfx_poly(s, tip, 3, COL_RED, COL_RED);
         box(s, x + 14, y + 16, 24, 22, 0xFFB8C2CCu);
@@ -124,7 +124,9 @@ static void field_weapon(surface s, const game *g, int bar) {
     /* bottom right: weapon and ammunition */
     const float right = fw - 396;
     panel(s, right, fh - 200, 360, 164);
-    gfx_text(s, right + 24, fh - 186, 22, arm->name, arm->colour);
+    /* as wide as the field at most: "MISSILE LAUNCHER" is written a little smaller */
+    const float size = fminf(22, 312 / gfx_text_width(arm->name, 1));
+    gfx_text(s, right + 24, fh - 186 + (22 - size) / 2, size, arm->name, arm->colour);
     if (!arm->mag) {
         gfx_text(s, right + 24, fh - 130, 44, "MELEE", COL_WHITE);
     } else {

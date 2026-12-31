@@ -127,3 +127,51 @@ surface art_view(int kind, int view, int frame) {
     slot[old].used = turn;
     return (surface){ slot[old].px, ART_SIDE, ART_SIDE, NULL };
 }
+
+static uint32_t in_light(uint32_t c, const uint8_t shade[3]) {
+    uint32_t out = c & 0xFF000000u;
+    for (int k = 0; k < 3; k++) {
+        const uint32_t v = (c >> (8 * k) & 255) * shade[k] / 16;
+        out |= (v > 255 ? 255 : v) << (8 * k);
+    }
+    return out;
+}
+
+surface art_lit(int kind, int view, int frame, const uint8_t shade[3], int feet) {
+    static struct {
+        uint64_t key;
+        unsigned used;
+        uint32_t *px;
+    } slot[4];
+    static unsigned turn;
+    const surface art = art_view(kind, view, frame);
+    if (!art.px || (shade[0] == 16 && shade[1] == 16 && shade[2] == 16 && !feet)) return art;
+    const uint64_t key = (uint64_t)((kind * PK_VIEWS + view) * PK_FRAMES + frame + 1) << 40 |
+                         (uint64_t)(unsigned)feet << 24 | (uint64_t)shade[0] << 16 | (uint64_t)shade[1] << 8 |
+                         shade[2];
+    int old = 0;
+    turn++;
+    for (int i = 0; i < 4; i++) {
+        if (slot[i].key == key) {
+            slot[i].used = turn;
+            return (surface){ slot[i].px, ART_SIDE, ART_SIDE, NULL };
+        }
+        if (slot[i].used < slot[old].used) old = i;
+    }
+    if (!slot[old].px && !(slot[old].px = malloc((size_t)ART_SIDE * ART_SIDE * 4))) return art;
+    uint32_t *px = slot[old].px;
+    for (int i = 0; i < ART_SIDE * ART_SIDE; i++) px[i] = art.px[i] ? in_light(art.px[i], shade) : 0;
+    /* the soles: away over some rows, by cubes of uneven height, as in grass */
+    for (int y = feet ? feet - ART_FADE : ART_SIDE; y < ART_SIDE; y++)
+        for (int x = 0; x < ART_SIDE; x++) {
+            uint32_t *p = &px[y * ART_SIDE + x];
+            if (!*p) continue;
+            const unsigned blade = (unsigned)(x / ART_CUBE) * 2654435761u >> 28; /* 0..15 */
+            const int deep = y - (feet - ART_FADE) + (int)blade / 2 - 4;
+            const int left = 255 - (deep < 0 ? 0 : deep > ART_FADE ? ART_FADE : deep) * 200 / ART_FADE;
+            *p = (*p & 0x00FFFFFFu) | (*p >> 24) * (uint32_t)left / 255 << 24;
+        }
+    slot[old].key = key;
+    slot[old].used = turn;
+    return (surface){ px, ART_SIDE, ART_SIDE, NULL };
+}
