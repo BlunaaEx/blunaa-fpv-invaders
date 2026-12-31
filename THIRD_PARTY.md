@@ -1,6 +1,6 @@
 # Material of others in this repository
 
-Blunaa's own code is AGPL-3.0-or-later with the term in `NOTICE`. The files below carry material of others, which stays under its own licence. Written 29.12.2026, last changed 31.12.2026; not legal advice.
+Blunaa's own code is AGPL-3.0-or-later with the term in `NOTICE`. The files below carry material of others, which stays under its own licence. Written 29.12.2026, last changed 01.01.2027; not legal advice.
 
 `src/pack_data.c` and `src/pack.h` are written by `tools/pack_assets.py` from these sources:
 
@@ -13,6 +13,8 @@ Blunaa's own code is AGPL-3.0-or-later with the term in `NOTICE`. The files belo
 | within those: chainsaw | "Chainsaw" by loafbrr_1, [OpenGameArt](https://opengameart.org/content/chainsaw) | CC0 |
 
 Code: `src/ui/osd_tap.c` and `src/ui/osd_grid.c` are written here, after the [HUD mod](https://github.com/evan-zubov/tinkerglass-mod-hud) of evan-zubov (AGPL-3.0-or-later), which is based on Pitch Ladder of [tinkerglass](https://github.com/tinkerglass-org/tinkerglass), © 2026 Zuim and contributors (AGPL-3.0-or-later): where in the goggles the messages pass, how they are laid out and how to get in between.
+
+`src/panel.c` (the display's picture) and `src/core.c` (the processor) are written here after [Whoop Gates](https://github.com/Quintin-Online/tinkerglass-mod-whoopgates) by Quintin, version 1.0.0 (AGPL-3.0-or-later), its folders see/picture and fly/run; the names of the display's registers also after tinkerglass, screen.ts of host/core (AGPL-3.0-or-later). The switches in `src/ui/osd_grid.c` and `src/trigger.c`, and the idea of `src/motion.c`, are after fr0g_trigger.c and fr0g_ar_show.c of [fr0gzero-Goggle](https://github.com/fr0gzero/fr0gzero-Goggle), commit 8f0c2c7 (MIT, below).
 
 Changes made here: monsters scaled to at most 48 pixels and drawn as cubes; sounds cut to 1.6 s and faded out there, some made louder or quieter; pictures re-coded.
 

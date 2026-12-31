@@ -1,4 +1,4 @@
-# Blunaa - FPV Invaders 3.6.0 (alpha)
+# Blunaa - FPV Invaders 4.0.0 (alpha)
 
 AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) 0.4.0 mod: monsters appear in the drone's live picture and stay where they are while you fly.
 
@@ -49,21 +49,39 @@ Good to know:
 - tinkerglass is about to change this (its changelog, "Unreleased", as of 2026-12-31). From its next version on there is no "Just try it": every install stays on the goggles, with start at power-on off after the first one. The mod then no longer needs a page of its own: in tinkerglass's web app, Developer mode → "Show and install untrusted mods" → choose the file `tinkerglass-mod.zip` of a [release](https://github.com/BlunaaEx/blunaa-fpv-invaders/releases). An [automatic check](https://github.com/BlunaaEx/blunaa-fpv-invaders/actions/workflows/tinkerglass_main.yml) tries the mod against tinkerglass's newest state every week.
 
 ## Play
-- Small test card for 3 seconds, then the game. No markers, no remote control.
+- Small test card for 3 seconds, then the game. No markers needed.
 - One monster at a time, 18 kinds from easy to hard, each with sounds of its own (seen, hurt, attacking, killed); a pause of 3–6 s before the next. What walks appears with its feet below the horizon, the three kinds that fly appear above it; all have a shadow on the ground. Now and then they walk a few steps.
 - Their place is kept by following distinctive corners in the picture and the piece of ground right under them. They **can drift**; dark or plain surroundings and very fast turns lose it.
-- Shooting is automatic while the crosshair rests on a monster; a magazine is reloaded by itself.
+- Shooting is automatic while the crosshair rests on a monster; a magazine is reloaded by itself. If you would rather shoot yourself: [with a switch of your radio](#shooting-with-a-switch-of-your-radio).
 - **Every kill brings the next of 13 weapons** (nine from fr0gOS Live AR, four from Freedoom), so that all can be tried. After all 18 kinds a new round begins ("ROUND 2"): the monsters take more hits (up to three times as many from the fifth round on), attack a little sooner and are worth more. The new weapon gets at least one magazine. The saws only cut what is close.
 - Monsters fight back: bullets (8) miss if you fly or turn away while the gun is raised, fireballs fly to where you looked (20; turn away or shoot them in the second half of their flight), biters come closer (15). A kill gives 10 health. At 0: game over with score, kills, round, dodged shots and time; after 6 s a new game.
 - While "LOST" is shown the game cannot follow the picture. Nothing attacks you then, fireballs stop in the air, and for 1.5 s after that you are left alone.
 - A killed monster leaves ammunition or health: hold the crosshair on it, or fly up to it.
 - A weapon without any ammunition left makes way for the next one.
 - Setting "Difficulty" (Easy, Normal, Hard): what a hit costs, how often monsters attack, how far you have to move to dodge a bullet, how much health a kill gives. Each has its own best score, shown at game over and kept on the goggles.
-- Settings (tinkerglass → Mods → the mod): Difficulty, Predict movement, Display delay, Measure display delay, Late correction, Own display plane, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Walking monsters, Follow the ground, Match the light, Use drone tilt, Camera angle, Show horizon, Music, Record game sound, Small gun, Fewer flashes, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
+- Settings (tinkerglass → Mods → the mod): Difficulty, Trigger, Picture from, Come first, Keep the movement, Predict movement, Display delay, Measure display delay, Late correction, Own display plane, Soft correction, Remember places, Two threads, Sound volume, Turning monsters, Walking monsters, Follow the ground, Match the light, Use drone tilt, Camera angle, Show horizon, Music, Record game sound, Small gun, Fewer flashes, Largest monster, Coarse large monsters, Lens correction (leave 0, not measured).
 - A strong hit stops the monster for a blink (0.04 to 0.11 s), so that it is felt.
 - **Sound** comes from the side where the monster is. It needs a USB-C sound adapter (without one the game is silent). Turn the volume down before putting headphones on.
 - **Music:** upload a WAV file (16 bit, mono or stereo, up to 40 MB) on the mod's page under "Music file", then switch the game on. No music is part of this repository. For a mono file: `ffmpeg -i song.mp3 -ac 1 -ar 22050 -c:a pcm_s16le music.wav`.
-- **Download report** in the app (before restarting the goggles) includes the game's log of this run and the five before: every monster, kill, weapon change and hit, drawing times, sound card, memory, battery temperature and, if it crashed, where. `tools/read_report.py <report.json>` sums it up.
+- **Download report** in the app (before restarting the goggles) includes the game's log of this run and the five before: every monster, kill, weapon change and hit, drawing times, sound card, memory, battery temperature and, if it crashed, where. `tools/read_report.py <report.json>` sums it up. How the picture moved in the last three minutes is in it too, as numbers without picture or place; `tools/read_motion.py` says how well the look-ahead fitted.
+
+## Shooting with a switch of your radio
+Needs Betaflight 4.2 or newer, whose OSD comes to the goggles as text (as below). It writes two switches of the radio into the OSD, and the game reads them there. Nothing changes on the radio or its link. **Not tried on goggles yet.**
+
+1. Choose two switches that do **nothing else** on your drone: not arming, not a flight mode (Betaflight Configurator, tab Modes). For the trigger best one that springs back.
+2. Props off. In Betaflight's CLI, for AUX 5 as the trigger and AUX 6 for the weapon (counted from 0 with the four sticks first, so AUX 1 is 4):
+
+       set osd_rcchannels = 8,8,9,9
+       set osd_framerate_hz = 30
+       save
+
+   Each is there twice so that a number still being written is not taken for a switch that moved. Without a switch for the weapon: `8,8,8,8`. The second line makes the trigger quicker (12 is usual); leave it out if your Betaflight does not know it.
+3. Tab OSD: switch on **RC channels** and put the four numbers, one under the other, at an edge where nothing touches them. They stay visible.
+4. In the mod's settings: **Trigger → Radio switch**. Trigger let go is about -1000, pulled about 1000; reverse the channel on the radio if it is the other way round.
+
+- Hold it to keep shooting. You can miss now, and ammunition counts. Moving the weapon's switch brings the next weapon each time; then a kill does not change it.
+- While the numbers are not there, the game shoots by itself. The log says what it sees (`trigger:` line).
+- The switches come after the video link and the OSD, so there is a small delay.
 
 ## Drone tilt: monsters that stand on the ground
 The game takes the horizon to be where it is when the drone hovers. With the drone's pitch and roll it knows better: monsters lean with the ground in a curve, keep their height when the nose goes up or down, and stay on the ground while the picture is lost. The flight controller already sends these numbers to the goggles, if its OSD shows them; the mod only reads along.
@@ -78,6 +96,9 @@ The game takes the horizon to be where it is when the drone hovers. With the dro
 - Climbing, sinking and flying sideways are not in these numbers. There the game goes by the ground it sees under the monster ("Follow the ground").
 - Without the readings nothing is lost: everything works as before. "Use drone tilt" off: the readings are not used.
 - The log says whether they arrive (`tilt:` and `horizon:` lines).
+
+## Where the picture comes from
+DJI's media service hands the drone's pictures to the game. The same pictures are in the display's memory while they are shown. Which of the two has them earlier is not documented, so the game measures it in the first seconds ("Picture from: Automatic") and takes the earlier one; the log says what came out (`source:` lines). If the display shows nothing new for three seconds, the service is asked again. The memory (`/dev/mem`) is opened for reading only, and only addresses that the kernel lists as memory are read. **Not tried on goggles yet**; Whoop Gates reads the picture this way in flight. If something looks wrong: "Media service".
 
 ## A video with sound
 DJI's recorder films what the goggles show, but without sound. While it records, the mod keeps the game's sound (effects and music) as a WAV file on the same SD card: `FPV_INVADERS/DJI_0012.wav` belongs to `DJI_0012.MOV`. About 6 MB a minute, stereo music twice as much. It needs no sound adapter and does not depend on the volume.

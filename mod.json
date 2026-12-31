@@ -2,10 +2,10 @@
   "schema": 3,
   "sdk": "^1.0.0",
   "id": "blunaa_fpv_invaders",
-  "name": "Blunaa - FPV Invaders v3.6.0",
-  "version": "3.6.0",
+  "name": "Blunaa - FPV Invaders v4.0.0",
+  "version": "4.0.0",
   "summary": "AR monster shooter over the drone's camera picture.",
-  "description": "Monsters appear at random and stay with the picture as the camera moves (estimated from the picture, so they can drift). Keep the crosshair on one to shoot; every kill brings the next of 13 weapons. They shoot back. Visual only: nothing is sent to the drone. While it runs it uses the display plane of DJI's arhome service and stops that service (setting Own display plane). Experimental. Pictures and sounds: Freedoom (BSD-3-Clause), fr0gOS Live AR (MIT), Xonotic (GPL), chainsaw by loafbrr_1 (CC0); notices: github.com/BlunaaEx/blunaa-fpv-invaders.",
+  "description": "Monsters appear at random and stay with the picture as the camera moves (estimated from the picture, so they can drift). Keep the crosshair on one to shoot, or shoot with a switch of your radio (setting Trigger); every kill brings the next of 13 weapons. They shoot back. Visual only: nothing is sent to the drone. While it runs it uses the display plane of DJI's arhome service and stops that service (setting Own display plane). Experimental. Pictures and sounds: Freedoom (BSD-3-Clause), fr0gOS Live AR (MIT), Xonotic (GPL), chainsaw by loafbrr_1 (CC0); notices: github.com/BlunaaEx/blunaa-fpv-invaders.",
   "authors": [
     {
       "name": "blunaa"
@@ -21,11 +21,12 @@
   "default": false,
   "maturity": "alpha",
   "capabilities": [
-    "reads the drone's camera picture through DJI's media data service",
+    "reads the drone's camera picture through DJI's media data service, or from the display's memory, which it only reads (can be chosen)",
     "shows a picture over the UI (overlay card)",
     "stops DJI's arhome service while it runs and draws on its display plane (can be switched off)",
     "reads the battery temperature from DJI's system log",
-    "reads pitch, roll and heading from the flight controller's OSD messages inside the goggles' UI; the game uses them (can be switched off)",
+    "reads pitch, roll, heading and two switches of the radio from the flight controller's OSD messages inside the goggles' UI; the game uses them (can be switched off)",
+    "takes its turn on the processor before ordinary programs (can be switched off)",
     "reads names and sizes of DJI's recordings and writes its own sound files to the goggles' SD card (can be switched off)"
   ],
   "images": [
@@ -96,7 +97,7 @@
   },
   "menu": [
     {
-      "label": "Blunaa - FPV Invaders v3.6.0",
+      "label": "Blunaa - FPV Invaders v4.0.0",
       "subtitle": "AR monster shooter",
       "run": "fpv_invaders",
       "args": [],

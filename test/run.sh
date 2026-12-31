@@ -271,7 +271,7 @@ stop; echo "program: shooting with a switch of the radio ok"
 # the pictures are on the display earlier than the media service has them: after measuring the game takes
 # them from there; how the picture moved is written at the end
 fresh; panel_env; start display
-await 'grep -q "source: the service hands a picture over [1-9][0-9.]* ms after the display begins to show it" run/game.log'
+await 'test -s run/game.log && grep -q "source: the service hands a picture over [1-9][0-9.]* ms after the display begins to show it" run/game.log'
 await 'grep -q "source: pictures from the display: it has them earlier" run/game.log'
 await 'grep -q "source: automatic, pictures from the display, .*(40 found on both), changed 1 times" run/game.log'
 await 'grep -q "core: .*following worked [0-9.]* ms and waited" run/game.log || grep -q "core: .*not told by the kernel" run/game.log'
@@ -287,14 +287,14 @@ echo "program: pictures from the display once it is known to be earlier ok"
 
 # earlier in the media service: it stays with that, and knows by how much
 fresh; panel_env; export FAKE_LATE=1; start display
-await 'grep -q "source: the service hands" run/game.log'
+await 'test -s run/game.log && grep -q "source: the service hands" run/game.log'
 await 'grep -q "source: automatic, pictures from the service, .*changed 0 times" run/game.log'
 stop; unset FPV_MEM FPV_REGCFG FPV_IOMEM FAKE_LATE
 echo "program: pictures stay with the media service when that is not later ok"
 
 # both ways and the measuring under the thread sanitizer
 fresh; panel_env; FAKE_DRONE=display TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan" & APP_PID=$!
-await 'grep -q "source: the service hands\|source: which of the two" run/game.log'
+await 'test -s run/game.log && grep -q "source: the service hands\|source: which of the two" run/game.log'
 await 'grep -q "source: automatic, pictures" run/game.log'
 TSAN_OPTIONS=halt_on_error=1 "$B/app_tsan"; wait "$APP_PID" || fail "display: thread sanitizer"; APP_PID=
 ! grep -q "ThreadSanitizer" run/game.log || fail "display: thread sanitizer report"
@@ -495,6 +495,9 @@ if command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/
     arm mixer $(srcs pack_data)
     arm game $(srcs $WORLD $RENDER)
     arm frame $(srcs $FRAME track)
+    arm trigger $(srcs trigger)
+    arm panel $(srcs panel) # with the instructions for the processor's cache
+    rm -f mem planes regcfg iomem
     $A -D_GNU_SOURCE "$M/test/test_fuzz.c" $(srcs report settings best trigger core panel $WORLD tilt mixer record dvr $RENDER ui/osd_grid) -lm -lpthread -o a_fuzz
     qemu-aarch64 ./a_fuzz 300
 else
@@ -504,7 +507,9 @@ fi
 echo "== manifest"
 python3 "$M/test/test_manifest.py"
 python3 "$M/test/test_project.py"
-python3 "$M/test/test_read_report.py" "$B/plane.log" "$B/crash.log" "$B/tilt.log"
+python3 "$M/test/test_read_report.py" "$B/plane.log" "$B/crash.log" "$B/tilt.log" "$B/display.log"
+"$B/t_motion" "$B/swing.log"
+python3 "$M/test/test_read_motion.py" "$B/motion.log" "$B/swing.log"
 sh "$M/test/test_start_release.sh"
 cp "$TG/host/cli/src/build.ts" build.ts
 python3 "$M/tools/patch_build.py" build.ts
@@ -523,7 +528,7 @@ fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
     echo "== line coverage"
-    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane layers:layers overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound mixer:mixer record:test_record dvr:test_record track:track horizon:horizon tilt:tilt ground:ground light:light; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane layers:layers overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound mixer:mixer record:test_record dvr:test_record track:track horizon:horizon tilt:tilt ground:ground light:light trigger:trigger panel:panel source:test_source core:core motion:motion osd_grid:osd_grid; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
     for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
 fi
 cd /

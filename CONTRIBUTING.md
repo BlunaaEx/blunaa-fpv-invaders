@@ -19,7 +19,8 @@ cppcheck, shellcheck, ruff, codespell.
 - Every change to code comes with a test that fails without it.
 - One change per commit; the first line says what is different afterwards, the text why.
 - A change the player notices gets a line in `CHANGELOG.md`.
-- A new version changes `mod.json` (name, version, menu label), `README.md`, `CHANGELOG.md`, `docs/RELEASE_NOTES.md` and the status paper in `docs/` together. `test/test_manifest.py` checks it.
+- A new version changes `mod.json` (name, version, menu label), `README.md`, `CHANGELOG.md`, `src/version.h` and `docs/RELEASE_NOTES.md` together. `test/test_manifest.py` checks it.
+- Everything here is public: no working papers, no reports from goggles, no recordings, no links to chats. The same test checks it.
 
 ## Moving to a newer tinkerglass
 

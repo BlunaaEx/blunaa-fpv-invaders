@@ -60,6 +60,8 @@ def findings(log: str, version: tuple[int, ...]) -> list[str]:
     out += [f"{what}: {n}" for what, n in counts.items() if n != "0"]
     if re.search(r"UI at place 1\b|UI needs its place", log):
         out.append("the goggles' UI and the plane wanted the same place")
+    if "real time given up" in log:
+        out.append("a picture took so long that following and drawing no longer came first")
     memory = numbers(r"machine: memory (\d+) kB", log)
     if len(memory) > 12 and memory[-1] > 1.3 * memory[len(memory) // 2]:  # the first minutes fill it
         out.append(f"memory still grows: {memory[len(memory) // 2] / 1024:.0f} to {memory[-1] / 1024:.0f} MB")
@@ -91,7 +93,7 @@ def run_text(name: str, log: str) -> list[str]:
             f"  game       {log.count('spawn:')} monsters came, {log.count('kill:')} killed, games over: {len(over)}",
             *(f"             {line}" for line in over),
             f"  frames     {spread(apart, 'ms')} apart",
-            f"  delay      {spread(numbers(r'send [0-9]+ ms; delay ([0-9]+) ms', log), 'ms')} from the camera",
+            f"  delay      {spread(numbers(r'send [0-9]+ ms; delay ([0-9]+) ms', log), 'ms')} from picture to output",
             f"  screen     plane {'in use' if plane == '1' else 'not in use'}; "
             + spread(numbers(r"on the screen ([\d.]+) ms after", log), "ms", 1)
             + " after handing over",
@@ -99,6 +101,16 @@ def run_text(name: str, log: str) -> list[str]:
             f"loops {last(r'loops ([0-9]+)', log)}, effects {last(r'effects ([0-9]+)', log)}",
             f"  memory     {spread([kb / 1024 for kb in numbers(r'machine: memory ([0-9]+) kB', log)], 'MB')}",
         ]
+        source = last(r"source: (.*)$", log, "")
+        if source:  # since 4.0.0
+            out.append(f"  picture    {source}")
+        core = last(r"core: (.*)$", log, "")
+        if core:
+            out.append(f"  processor  {core}")
+        if "trigger: by a switch 1" in log:
+            pulls = sum(numbers(r"; pulled (\d+) times", log))
+            seen = "in the OSD" if "trigger: by a switch 1, in the OSD 1" in log else "never in the OSD"
+            out.append(f"  trigger    by a switch, {seen}, pulled {pulls:.0f} times")
         parts = re.findall(r"tilt: used 1, .* pitch (\d), roll (\d), heading (\d) in the OSD", log)
         if parts:  # since 3.5.0
             there = [w for w, on in zip(("pitch", "roll", "heading"), parts[-1], strict=True) if on == "1"]

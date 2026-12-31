@@ -5,6 +5,24 @@ the numbers [Semantic Versioning](https://semver.org/): a new first number when 
 differently for the player, the second for new functions, the third for corrections.
 Mod, README and release notes carry the same version.
 
+## 4.0.0 - 2027-01-01
+Not tested on goggles yet.
+
+### Added
+- Setting "Trigger": shoot with a switch of your radio instead of automatically, and change the weapon with a second one. Betaflight writes both into the OSD (element RC channels), where the game reads them; nothing has to be changed on the radio or its link. Without them the game shoots by itself, as before. After fr0gOS.
+- Setting "Picture from": the game can take the drone's pictures from the display's memory, where they are shown, instead of DJI's media service. "Automatic" measures at the start which of the two has them earlier. The memory is only read, and only where the kernel says that it is memory. After Whoop Gates.
+- Setting "Come first": following and drawing get their turn on the processor before the goggles' ordinary programs and behind DJI's real-time ones. They rest after every picture; if one ever takes more than half a second, this ends for the rest of the run. After Whoop Gates.
+- Setting "Keep the movement": how the picture moved in the last three minutes goes into the report, as numbers only. `tools/read_motion.py` compares rules for the look-ahead on it. After fr0gOS.
+- The log tells where the pictures come from, how old they are, and how long the two threads worked and waited for the processor.
+
+### Changed
+- The look-ahead counts from the moment the display began to show a picture, as far as that is known. Until now the time a picture had waited before it was taken over was missing.
+- If you choose the weapon yourself, a kill does not bring the next one, and what is dropped fits the one in your hands.
+- Working papers are no longer part of the repository.
+
+### Security
+- What the game is told about the drone is believed only if it comes from a program of the system and can be true. Before, any program on the goggles could have made the monsters lean.
+
 ## 3.6.0 - 2026-12-31
 Not tested on goggles yet.
 

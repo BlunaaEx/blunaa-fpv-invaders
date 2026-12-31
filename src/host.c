@@ -128,7 +128,7 @@ void host_log_crashes(void) {
 #define LOG_PART (64 * 1024) /* kept of each */
 
 static pthread_mutex_t log_mu = PTHREAD_MUTEX_INITIALIZER; /* for the next four, after log_to */
-static bool log_file;     /* stderr is the file of log_to */
+static bool log_file;                                      /* stderr is the file of log_to */
 static long log_unlooked; /* bytes written since its size was last looked at */
 static long log_missing;  /* taken out of it so far, bytes */
 static off_t log_head;    /* where its beginning ends, once something has been taken out */

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Host test: tools/read_report.py on logs that the program has just written.
-argv: the log of a run on the plane, of a run that ended in a crash, of a run with flight data."""
+argv: the log of a run on the plane, of a run that ended in a crash, of a run with flight data, of one with
+the pictures from the display."""
 
 import json
 import pathlib
@@ -12,7 +13,7 @@ import tempfile
 TOOL = pathlib.Path(__file__).resolve().parent.parent / "tools" / "read_report.py"
 VERSION = json.loads((TOOL.parent.parent / "mod.json").read_text(encoding="utf-8"))["version"]
 GAME = "blunaa_fpv_invaders/game"
-good, crashed, flown = (pathlib.Path(p).read_text(encoding="utf-8") for p in sys.argv[1:4])
+good, crashed, flown, shown = (pathlib.Path(p).read_text(encoding="utf-8") for p in sys.argv[1:5])
 
 status = {
     "version": "0.4.0",
@@ -69,9 +70,16 @@ with_data = read(report(1, {f"{GAME}.log": flown})).stdout
 assert "flight     pitch, roll, heading from the flight controller's OSD, " in with_data, with_data
 assert "ms late; the tracker sees " in with_data and "of a tilt" in with_data
 
+assert "picture    automatic, pictures from the service, " in newest and "processor  " in newest, newest
+assert "trigger" not in newest
+out = read(report(1, {f"{GAME}.log": shown})).stdout
+assert "picture    automatic, pictures from the display, " in out and "found on both)" in out, out
+by_hand = good + "trigger: by a switch 1, in the OSD 1, weapon by a switch 0; pulled 7 times, weapon changed 0\n"
+assert "trigger    by a switch, in the OSD, pulled 7 times" in read(report(1, {f"{GAME}.log": by_hand})).stdout
+
 # what deserves a look
 bad = good.replace(" 0 dropped, 0 faults", " 3 dropped, 2 errors").replace("gaps 0, faults 0", "gaps 7, errors 1")
-bad = bad.replace("spawn:", "") + "battery 47.5 C\nscreen: 60.0 pictures a second, the goggles' UI at place 1\n"
+bad = bad.replace("spawn:", "") + "core: real time given up; x\nbattery 47.5 C\nscreen: 60.0 pictures a second, the goggles' UI at place 1\n"
 seen = read(report(2, {f"{GAME}.log": bad}, last_crash="2026-12-31 ui", ram=False, armed=False)).stdout
 for line in (
     "pictures dropped by the plane: 3",
@@ -81,6 +89,7 @@ for line in (
     "no monster appeared",
     "wanted the same place",
     "the battery got 48 C warm",
+    "no longer came first",
     "the goggles' UI crashed: 2026-12-31 ui",
     "installed), start at power-on off",
 ):
