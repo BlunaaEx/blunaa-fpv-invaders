@@ -1,21 +1,25 @@
-# Security Policy
+# Security
 
-## Supported Versions
+**Supported:** the newest [release](https://github.com/BlunaaEx/blunaa-fpv-invaders/releases). There are no
+corrections for older ones.
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+**Found a weakness?** Please do not describe it in a public issue.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+1. [Report it privately](https://github.com/BlunaaEx/blunaa-fpv-invaders/security/advisories/new) (Security →
+   Report a vulnerability). Only the owner sees it.
+2. If that page is not there: open an issue that says only that you have a security report, without details.
 
-## Reporting a Vulnerability
+This is a hobby project of one person: there is no promised time for an answer.
 
-Use this section to tell people how to report a vulnerability.
+**What counts here**
+- The game harms the goggles or leaves something behind on them, reads or changes what is not its own, or sends
+  something to the drone.
+- A prepared music or settings file makes it do something else than play it or refuse it.
+- The web page, the workflows or the release archive could be changed by somebody else.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+**What belongs elsewhere:** tinkerglass itself → [tinkerglass](https://github.com/tinkerglass-org/tinkerglass);
+the goggles and the drone → DJI.
+
+**Check a download:** every release archive is signed by the workflow that built it:
+
+    gh attestation verify tinkerglass-mod.zip --repo BlunaaEx/blunaa-fpv-invaders

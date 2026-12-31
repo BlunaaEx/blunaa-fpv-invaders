@@ -5,6 +5,7 @@
 import json
 import pathlib
 import re
+import subprocess
 
 root = pathlib.Path(__file__).resolve().parent.parent
 
@@ -57,13 +58,14 @@ assert version in readme, "README names another version"
 assert f"## {version} " in text("CHANGELOG.md"), "no entry for this version in CHANGELOG.md"
 notes = text("docs/RELEASE_NOTES.md")
 assert notes.startswith(f"**Blunaa - FPV Invaders {version}"), "release notes are of another version"
-# mod and documents carry the same version
-papers = [
-    tuple(map(int, x[1].split(".")))
-    for f in (root / "docs").glob("STATUS_*.md")
-    if (x := re.search(r"_v([0-9.]+)\.md$", f.name))
-]
-assert ".".join(map(str, max(papers))) == version, "newest status paper and mod differ in version"
+# the repository is public: working papers, reports of goggles, recordings and links to chats stay out of it
+PUBLIC = {"ARCHITECTURE.md", "README.md", "RELEASE_NOTES.md"}
+assert {f.name for f in (root / "docs").iterdir() if f.is_file()} == PUBLIC, "docs/ holds other papers"
+CHAT = re.compile("claude[.]ai/|chatgpt[.]com/|chat[.]openai[.]com/")
+listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=False).stdout.decode()
+for f in filter(pathlib.Path.is_file, (root / name for name in listed.split("\0") if name)):
+    assert f.suffix.lower() not in {".wav", ".mp3", ".mp4", ".mov", ".pdf", ".ppm"}, f"{f.name} does not belong here"
+    assert not CHAT.search(f.read_text(encoding="utf-8", errors="ignore")), f"{f.name}: a link to a chat"
 
 # licence and attribution
 assert mod["license"] == "AGPL-3.0-or-later"

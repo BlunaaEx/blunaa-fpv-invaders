@@ -3,7 +3,7 @@
 All notable changes of the mod. The layout follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 the numbers [Semantic Versioning](https://semver.org/): a new first number when something works
 differently for the player, the second for new functions, the third for corrections.
-Mod and documents carry the same version.
+Mod, README and release notes carry the same version.
 
 ## 3.3.0 - 2026-12-31
 Not tested on goggles yet. First official release on GitHub. Pictures and rules are those of 3.2.2.
@@ -67,7 +67,6 @@ Not tested on goggles yet.
 - Large monsters are drawn with the processor's vector unit; colours differ by at most 2 of 255.
 - The look-ahead that is left at a late correction reaches exactly to the moment on the screen.
 - Saws show "MELEE" instead of "NO AMMO".
-- Documents of earlier versions are in `docs/archiv/`.
 
 ### Fixed
 - A score of five or more digits ran into the word "SCORE".

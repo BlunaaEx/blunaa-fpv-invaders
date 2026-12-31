@@ -15,7 +15,7 @@ AR monster shooter for DJI Goggles 3, as a [tinkerglass](https://github.com/tink
 | play | [Install](#install) and [Play](#play) below |
 | understand the code | `docs/ARCHITECTURE.md` |
 | change something | `CONTRIBUTING.md` |
-| know the state and risks (German) | newest `docs/STATUS_*` |
+| report a weakness | [SECURITY.md](SECURITY.md) |
 | know what a release contains | [Releases](https://github.com/BlunaaEx/blunaa-fpv-invaders/releases), `docs/RELEASE_NOTES.md` |
 
 The workflow builds tinkerglass 0.4.0 with this mod and publishes its web app with GitHub Pages

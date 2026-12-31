@@ -1,0 +1,56 @@
+name: Something does not work
+description: The game does not start, looks wrong, stutters or crashes
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not fly to find out more.** Try again on the table, without propellers.
+        If the goggles do not start as they should: tap BACK repeatedly from power-on for about 25 seconds.
+  - type: input
+    id: version
+    attributes:
+      label: Version of the game
+      description: It is in the name in the goggles' menu, for example "Blunaa - FPV Invaders v3.3.0"
+    validations:
+      required: true
+  - type: input
+    id: goggles
+    attributes:
+      label: Goggles and their firmware
+      placeholder: DJI Goggles 3, 01.00.1600
+    validations:
+      required: true
+  - type: input
+    id: drone
+    attributes:
+      label: Drone or air unit, and its lens
+      placeholder: DJI O4 Air Unit, standard lens
+  - type: dropdown
+    id: installed
+    attributes:
+      label: How it is installed
+      options:
+        - Tried until the restart
+        - Installed
+        - I do not know
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: A photo through the goggles helps.
+    validations:
+      required: true
+  - type: textarea
+    id: again
+    attributes:
+      label: How does it happen again?
+      placeholder: Always, sometimes, once. What you did before.
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: >-
+        Before you restart the goggles: web app of the game, "Download report", and drop the file here. It
+        holds the logs of the goggles and of the game. tinkerglass keeps serial numbers out of it, but it is
+        public here: look into it first.
