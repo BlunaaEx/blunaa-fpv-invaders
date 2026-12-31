@@ -5,6 +5,7 @@
  * clear and everything anew, and the newer one, only the cells that changed and blanks as 0.
  * DJI's own function is in a library of its own (fake_ui.c), as on the goggles.
  */
+#define _GNU_SOURCE
 #include <assert.h>
 #include <dlfcn.h>
 #include <math.h>
@@ -13,10 +14,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include "bridge.h"
 #include "tilt.h"
 #include "ui/osd_tap.c"
 
+uint64_t now_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
+}
 static char logged[400];
 void vlog(const char *fmt, ...) {
     va_list a;
@@ -174,6 +181,77 @@ static void test_changes(void) {
     assert((g.note.has & TILT_PITCH) && g.note.pitch == 333);
 }
 
+/* ---- the radio's switches ---------------------------------------------------------------------- */
+
+static void four(osd_grid *g, int row, int col, int trigger, int guns, uint64_t now) {
+    for (int i = 0; i < 4; i++) {
+        char t[8];
+        snprintf(t, sizeof t, "%5d", i < 2 ? trigger : guns);
+        text(g, row + i, col, t, now);
+    }
+}
+
+static void test_switches(void) {
+    osd_grid g = { 0 };
+    uint64_t now = 1000000;
+    /* somewhere in the middle it could be anything; at an end it is a switch */
+    four(&g, 5, 10, 0, 0, now);
+    four(&g, 5, 10, 500, -1000, now += 80000);
+    assert(!g.note.has);
+    four(&g, 5, 10, -1000, -1000, now += 80000);
+    assert(g.note.has == TILT_TRIGGER && g.note.trigger == -1000);
+    /* the older way: cleared and written anew. In between, and half written, it stays as it was */
+    clear(&g, now += 80000);
+    assert(g.note.has == TILT_TRIGGER && g.note.trigger == -1000);
+    text(&g, 5, 10, " 1000", now);
+    text(&g, 6, 10, "-1000", now);
+    assert(g.note.trigger == -1000);
+    four(&g, 5, 10, 1000, -1000, now += 1000);
+    assert(g.note.trigger == 1000 && g.note.guns == -1000 && !(g.note.has & TILT_GUNS));
+    /* they differ for longer than the writing takes: two switches, and that stays known */
+    four(&g, 5, 10, 1003, -998, now += 250000);
+    assert(g.note.has == (TILT_TRIGGER | TILT_GUNS) && g.note.trigger == 1003);
+    four(&g, 5, 10, -1000, -1000, now += 80000);
+    assert(g.note.has == (TILT_TRIGGER | TILT_GUNS));
+    /* the newer way: only the cells that changed, blanks as 0; radios go a little beyond 1000 */
+    put(&g, 5, 10, "\0", 1, now += 80000);
+    put(&g, 6, 10, "\0", 1, now);
+    assert(g.note.trigger == 1000);
+    text(&g, 5, 13, "24", now += 80000);
+    assert(g.note.trigger == 1000);
+    text(&g, 6, 13, "24", now);
+    assert(g.note.trigger == 1024);
+    /* nothing changes for a second, then something else does: still there */
+    text(&g, 1, 1, "LQ", now += 1000000);
+    assert(g.note.has == (TILT_TRIGGER | TILT_GUNS) && g.note.trigger == 1024);
+    /* taken out of the layout: let go of after a moment; and found where it is put */
+    clear(&g, now += 80000);
+    text(&g, 1, 1, "LQ", now += 200000);
+    assert(g.note.has & TILT_TRIGGER);
+    text(&g, 1, 1, "LQ", now += 100000);
+    assert(!g.note.has && !g.note.trigger);
+    four(&g, OSD_ROWS - 4, OSD_COLS - 5, 1000, 0, now += 80000);
+    assert(g.note.has == TILT_TRIGGER && g.note.trigger == 1000 && g.note.guns == 0);
+    /* what only looks like it */
+    static const char *const NOT[][4] = {
+        { "-1000", "-1000", "-1000", "-100A" }, { "-1000", " 1000", "-1000", "-1000" },
+        { "-1000", "-1000", " 1000", "  900" }, { "-1300", "-1300", "-1300", "-1300" },
+        { "-1000", "-1000", "-1000", "- 100" }, { "A1000", "A1000", " 1000", " 1000" },
+        { "    -", "    -", "    -", "    -" }, { "11000", "11000", "11000", "11000" },
+    };
+    for (size_t i = 0; i < sizeof NOT / sizeof *NOT; i++) {
+        osd_grid h = { 0 };
+        for (int k = 0; k < 4; k++) text(&h, 3 + k, 20, NOT[i][k], 1000);
+        assert(!h.note.has);
+    }
+    osd_grid h = { 0 }; /* another number right behind it, and too near the lower edge */
+    four(&h, 3, 20, 1000, 1000, 1000);
+    text(&h, 3, 25, "7", 1000);
+    osd_grid low = { 0 };
+    for (int i = 0; i < 3; i++) text(&low, OSD_ROWS - 3 + i, 5, " 1000", 1000);
+    assert(!low.note.has);
+}
+
 /* ---- the way into the UI and out to the game ------------------------------------------------- */
 
 /* what fake_ui.c got */
@@ -188,6 +266,20 @@ static int message_to_ui(const void *data, uint32_t len) {
     m->len = len;
     memcpy(m->data, data, len);
     return DisplayPortProcess((void *)1, m, (void *)2);
+}
+
+/* sends it as another user. false: that is not possible here (only root can) */
+static bool from_an_app(const tilt_note *n, const struct sockaddr_un *to, socklen_t len) {
+    const pid_t child = fork();
+    if (!child) {
+        const int s = socket(AF_UNIX, SOCK_DGRAM, 0);
+        if (setgid(10123) || setuid(10123)) _exit(2);
+        _exit(sendto(s, n, sizeof *n, 0, (const struct sockaddr *)to, len) == (ssize_t)sizeof *n ? 0 : 1);
+    }
+    int how = 0;
+    assert(child > 0 && waitpid(child, &how, 0) == child && WIFEXITED(how) && WEXITSTATUS(how) != 1);
+    if (WEXITSTATUS(how)) puts("tap: another user as the sender NOT TESTED (needs root)");
+    return !WEXITSTATUS(how);
 }
 
 static void test_way(void) {
@@ -230,13 +322,57 @@ static void test_way(void) {
     pthread_mutex_lock(&mu);
     assert(message_to_ui("\x02", 1) == 77 && grid.note.messages == messages);
     pthread_mutex_unlock(&mu);
-    /* a stranger's datagram */
+    /* the radio's switches */
+    switches s;
+    tilt_switches(&s);
+    assert(!s.there && !s.two && !s.trigger);
+    for (int i = 0; i < 4; i++) {
+        char m[] = "\x03\x05\x0A\0 1000";
+        m[1] = (char)(5 + i);
+        message_to_ui(m, 9);
+    }
+    tilt_switches(&s);
+    assert(s.there && !s.two && s.trigger == 1000 && s.guns == 1000);
+    assert(tilt_latest(&a) && a.valid && a.turned); /* and nothing of the rest is lost */
+    tilt_counts();
+    /* a stranger's datagrams: too short, too long, no note, numbers that cannot be */
     struct sockaddr_un to;
     const socklen_t len = tilt_address(&to);
-    const tilt_note wrong = { .magic = 1, .has = 7, .pitch = 900 };
-    assert(sendto(sock, &wrong, sizeof wrong, 0, (struct sockaddr *)&to, len) == sizeof wrong);
-    assert(sendto(sock, &wrong, 5, 0, (struct sockaddr *)&to, len) == 5);
+    const tilt_note good = { .magic = TILT_MAGIC, .has = 3, .pitch = 111, .at = clock_now() };
+    tilt_note bad[9];
+    for (int i = 0; i < 9; i++) bad[i] = good;
+    bad[0].magic = 1;
+    bad[1].has = 32;
+    bad[2].pitch = 1801;
+    bad[3].roll = INT32_MIN;
+    bad[4].heading = 360;
+    bad[5].heading = -1;
+    bad[6].trigger = 1251;
+    bad[7].guns = -1251;
+    bad[8].at = good.at + 60000000u;
+    for (int i = 0; i < 9; i++)
+        assert(sendto(sock, &bad[i], sizeof bad[i], 0, (struct sockaddr *)&to, len) == sizeof bad[i]);
+    char large_note[sizeof good + 1] = { 0 };
+    memcpy(large_note, &good, sizeof good);
+    assert(sendto(sock, large_note, sizeof large_note, 0, (struct sockaddr *)&to, len) > 0);
+    assert(sendto(sock, &good, 5, 0, (struct sockaddr *)&to, len) == 5);
     assert(tilt_latest(&a) && a.valid && a.pitch > -.1f);
+    assert(tilt_counts().refused == 11);
+    /* the same from us is believed: it was the numbers */
+    assert(sendto(sock, &good, sizeof good, 0, (struct sockaddr *)&to, len) == sizeof good);
+    assert(tilt_latest(&a) && fabsf(a.pitch + .1937f) < .001f && !a.turned);
+    /* somebody who sends without end does not hold the game up */
+    const int flood = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK, 0);
+    int more = 0;
+    while (more < 100 && sendto(flood, &bad[0], sizeof bad[0], 0, (struct sockaddr *)&to, len) > 0) more++;
+    tilt_counts();
+    assert(tilt_latest(&a) && tilt_counts().refused == (unsigned)(more < 32 ? more : 32));
+    while (tilt_latest(&a) && tilt_counts().refused) {}
+    close(flood);
+    /* an app: what it sends is thrown away */
+    assert(tilt_trusts(0, 0) && tilt_trusts(1000, 0) && tilt_trusts(1001, 1001));
+    assert(!tilt_trusts(2000, 0) && !tilt_trusts(10123, 1000));
+    if (from_an_app(&good, &to, len)) assert(tilt_latest(&a) && tilt_counts().refused == 1);
     /* switched off: nothing more, and the name is free for the next start */
     tilt_listen(false);
     assert(!tilt_latest(&a) && !tilt_counts().on);
@@ -257,7 +393,8 @@ int main(void) {
     test_damaged();
     test_whole_screens();
     test_changes();
+    test_switches();
     test_way();
-    puts("tap: numbers, both ways Betaflight writes, DJI's message untouched, notes to the game ok");
+    puts("tap: numbers, switches, both ways Betaflight writes, DJI's message untouched, notes to the game ok");
     return 0;
 }

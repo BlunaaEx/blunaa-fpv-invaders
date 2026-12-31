@@ -2,8 +2,8 @@
 /*
  * The part of the mod that runs inside the goggles' UI (dji_glasses), as small as it can be. The UI
  * hands every OSD message of the flight controller to a function called DisplayPortProcess. This
- * library is loaded before the one that has it, so the message comes by here first: pitch and roll
- * are noted (osd_grid.c) and sent to the game, and DJI's function gets the message as it was.
+ * library is loaded before the one that has it, so the message comes by here first: pitch, roll and
+ * two switches are noted (osd_grid.c) and sent to the game, and DJI's function gets the message as it was.
  *
  * Nothing is changed, nothing waits, no memory is asked for. If the game does not run, the note
  * goes nowhere and the next one is tried a second later.
@@ -53,7 +53,7 @@ static void tell(uint64_t now) {
     const tilt_note *n = &grid.note;
     if (now < quiet_until) return;
     if (n->has == sent.has && n->pitch == sent.pitch && n->roll == sent.roll && n->heading == sent.heading &&
-        now - sent.at < EVERY_US)
+        n->trigger == sent.trigger && n->guns == sent.guns && now - sent.at < EVERY_US)
         return;
     if (sock < 0) sock = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     struct sockaddr_un to;
@@ -85,6 +85,6 @@ PUBLIC int DisplayPortProcess(void *client, message *m, void *user) {
 }
 
 PUBLIC int tg_mod_init(const tg_host *host) {
-    TG_LOG(host, TG_INFO, "listens for pitch and roll in the flight controller's OSD");
+    TG_LOG(host, TG_INFO, "listens for pitch, roll and two switches in the flight controller's OSD");
     return 0;
 }
