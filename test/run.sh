@@ -185,6 +185,10 @@ await() { i=0; until eval "$1"; do i=$((i + 1)); [ $i -lt 150 ] || fail "timeout
 stop() { "$B/app"; wait "$APP_PID" || fail "exit code after switch-off"; APP_PID=
          [ ! -e root/display/overlay ] && [ ! -L root/display/overlay ] && [ ! -e run/status ] || fail "left files behind"; }
 export FPV_TESTCARD_MS=300
+# With the usual setting a monster rarely lives for more than a few seconds in these pictures, which hardly move.
+# What is looked at here are pictures with a monster in them and the first gun: so as it was before 4.1.0.
+printf 'aim=Turning and height\n' > patient.conf
+export TG_CONFIG_FILE="$B/patient.conf"
 export TG_RUN_ROOT=root TG_RUN_DIR=run      # relative to the scenario directory
 export FPV_RAM=none FPV_DISPLAY=planes      # the card in the run directory; planes: see planes()
 # the display's memory and what the kernel says about it, as fake_drone.c makes them
@@ -258,7 +262,8 @@ await 'grep "horizon: from the drone" run/game.log | tail -n 1 | grep -q "drone 
 grep -q "check: everything asked for 1; an OSD 1, pitch and roll 1, heading 1" run/game.log || fail "the list of flight data"
 ! grep -qE "$marked" run/game.log || fail "tilt: a regular log line reads as an error"
 cp run/game.log "$B/tilt.log"
-unset TG_CONFIG_FILE
+grep -q "aim by turning only 1" run/game.log || fail "the usual way to aim"
+TG_CONFIG_FILE="$B/patient.conf"
 stop; echo "program: pitch and roll from the flight controller's OSD ok"
 
 # the player shoots with a switch of his radio; without it in the OSD the game does it by itself
@@ -270,7 +275,7 @@ await 'grep -qE "trigger: .*weapon changed [1-9]" run/game.log && grep -q "weapo
 grep -q "tilt: used 0" run/game.log || fail "the tilt switch"
 wait $HELPER || fail "the UI did not get all of its messages"; HELPER=
 grep -q "check: everything asked for [01]; .*switches [01]" run/game.log || fail "the list with switches"
-unset TG_CONFIG_FILE
+TG_CONFIG_FILE="$B/patient.conf"
 stop; echo "program: shooting with a switch of the radio ok"
 
 # the pictures are on the display earlier than the media service has them: after measuring the game takes
@@ -286,7 +291,7 @@ cp run/game.log "$B/display.log"
 stop
 grep -q "motion: [1-9][0-9]* pictures written to run/motion.log" run/game.log || fail "movement not written"
 head -n 1 run/motion.log | grep -q "^motion 2, FPV Invaders" || fail "movement file"
-sed -n 2p run/motion.log | grep -q "^with card 1440 1080 scale [68].0000 camera 15 display [0-9]* difficulty 1 aim 1 " || fail "what the game worked with"
+sed -n 2p run/motion.log | grep -q "^with card 1440 1080 scale [68].0000 camera 15 display [0-9]* difficulty 1 aim 0 " || fail "what the game worked with"
 mv run/motion.log "$B/motion.log"
 unset FPV_MEM FPV_REGCFG FPV_IOMEM
 echo "program: pictures from the display once it is known to be earlier ok"
@@ -357,7 +362,7 @@ grep -q "switches: predict 0, memory 0, threads 0, late 0, plane 0, small gun 1,
 grep -q "views 1, recognised 0" run/game.log || fail "memory switch"
 grep -q "tilt: used 0" run/game.log && grep -q "ground: used 0" run/game.log && grep -q "light: used 0, .*walking 0" run/game.log || fail "tilt, ground, light, walking switches"
 await 'grep -q "settings: predict 0, display delay 10 ms, soft correction 1, coarse large monsters 0, aim by turning only 0" run/game.log'
-unset TG_CONFIG_FILE
+TG_CONFIG_FILE="$B/patient.conf"
 stop; echo "program: all switches off, one thread ok"
 
 # a crash leaves its reason in the log, and the next start works
@@ -478,7 +483,7 @@ kill $CAMERA; wait $CAMERA 2>/dev/null || true
 await 'grep -q "recording: DJI_0005.wav: video ended, [0-9.]* s of sound" run/game.log'
 ! grep -qE "$marked" run/game.log || fail "recording: a regular log line reads as an error"
 python3 "$M/test/check_sound.py" sd/FPV_INVADERS/DJI_0005.wav 2500 || fail "the sound file"
-unset TG_DATA_DIR TG_CONFIG_FILE FPV_SDCARD
+unset TG_DATA_DIR FPV_SDCARD; TG_CONFIG_FILE="$B/patient.conf"
 stop; echo "program: sound recorded beside the video ok"
 
 fresh; : > root/display/overlay.lock

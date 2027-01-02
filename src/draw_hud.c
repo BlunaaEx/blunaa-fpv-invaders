@@ -27,7 +27,7 @@ static void panel_draw(surface s, float x, float y, float w, float h) {
     draw_line(s, x, y + k, x + k, y, 2.5f, COL_CYAN);
 }
 
-#define PANELS 5
+#define PANELS 6
 /* Panels never change: each size is drawn once and then copied. PANELS sizes at most, none larger
  * than 420x164 (plus a 2 px margin). */
 static void panel(surface s, float x, float y, int w, int h) {
@@ -108,32 +108,32 @@ static void field_score(surface s, const game *g) {
 
 /* one line of the list: what it is and whether it is there; needed: the game does without it badly */
 static float item(surface s, float x, float y, const char *what, bool there, bool needed) {
-    gfx_text(s, x, y, 17, what, COL_WHITE);
+    gfx_text(s, x, y, 20, what, COL_WHITE);
     const char *const word = there ? "OK" : "MISSING";
-    gfx_text(s, x + 372 - gfx_text_width(word, 17), y, 17, word,
+    gfx_text(s, x + 372 - gfx_text_width(word, 20), y, 20, word,
              there    ? COL_GREEN
              : needed ? COL_RED
                       : COL_AMBER);
-    return y + 24;
+    return y + 28;
 }
 
 /* what the flight controller's OSD tells the game (check.h) */
 static void flight_data(surface s, unsigned check) {
     const float mid = (float)s.w / 2, x = mid - 186;
-    panel(s, mid - 210, 110, 420, 136);
+    panel(s, mid - 210, 110, 420, 164);
     middle(s, mid, 122, 20, "FLIGHT DATA", COL_WHITE);
-    float y = 150;
+    float y = 156;
     if (!(check & CHECK_OSD)) {
-        middle(s, mid, y + 8, 20, "NO OSD FROM THE DRONE", COL_RED);
-        y += 48;
+        middle(s, mid, y + 10, 24, "NO OSD RECEIVED", COL_RED);
+        y += 56;
     } else {
         if (check & CHECK_ASK_TILT) {
-            y = item(s, x, y, "PITCH AND ROLL", check & CHECK_TILT, true);
+            y = item(s, x, y, "PITCH ROLL", check & CHECK_TILT, true);
             y = item(s, x, y, "HEADING", check & CHECK_HEADING, false);
         }
         if (check & CHECK_ASK_SWITCHES) y = item(s, x, y, "RC CHANNELS", check & CHECK_SWITCHES, true);
     }
-    if (!check_good(check)) middle(s, mid, y, 17, "SEE BETAFLIGHT: OSD", COL_AMBER);
+    if (!check_good(check)) middle(s, mid, y, 20, "SEE BETAFLIGHT: OSD", COL_AMBER);
 }
 
 static void field_health(surface s, const game *g) {

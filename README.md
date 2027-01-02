@@ -98,7 +98,7 @@ The game takes the horizon to be where it is when the drone hovers. With the dro
 
 - Climbing, sinking and flying sideways are not in these numbers. There the game goes by the ground it sees under the monster ("Follow the ground").
 - Without the readings nothing is lost: everything works as before. "Use drone tilt" off: the readings are not used.
-- Whether they arrive is shown at the start ("FLIGHT DATA") and in the log (`check:`, `tilt:` and `horizon:` lines). "NO OSD FROM THE DRONE": no text has come at all: the OSD does not go over MSP DisplayPort, or the part of the mod inside the goggles' user interface does not run.
+- Whether they arrive is shown at the start ("FLIGHT DATA") and in the log (`check:`, `tilt:` and `horizon:` lines). "NO OSD RECEIVED": no text has come at all: the OSD does not go over MSP DisplayPort, or the part of the mod inside the goggles' user interface does not run.
 
 ## Where the picture comes from
 DJI's media service hands the drone's pictures to the game. The same pictures are in the display's memory while they are shown. Which of the two has them earlier is not documented, so the game measures it in the first seconds ("Picture from: Automatic") and takes the earlier one; the log says what came out (`source:` lines). If the display shows nothing new for three seconds, the service is asked again. The memory (`/dev/mem`) is opened for reading only, and only addresses that the kernel lists as memory are read. **Not tried on goggles yet**; Whoop Gates reads the picture this way in flight. If something looks wrong: "Media service".
