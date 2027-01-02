@@ -245,6 +245,12 @@ void draw_lock(surface s, const g_monster *a, uint64_t since, uint64_t now) {
     }
 }
 
+void draw_threat(surface s, const g_monster *a, float threat) {
+    const float r = a->size * (1.15f - .5f * threat);
+    const uint32_t c = a->attack_at ? COL_RED : COL_AMBER; /* red: now is the time to get away */
+    for (int i = 0; i < 4; i++) gfx_arc(s, a->x, a->y, r, 4, (float)i / 4 + .03f, (float)i / 4 + .22f, c);
+}
+
 void draw_arrow(surface s, const g_monster *a) {
     const float w = (float)s.w, h = (float)s.h;
     if (a->x >= 0 && a->x < w && a->y >= 0 && a->y < h) return;
@@ -270,9 +276,12 @@ static bool raising(const game *g, uint64_t now) {
     return g->unlocked_at && now - g->unlocked_at < RAISE_US + RISE_US;
 }
 
+/* With the sight below the middle the gun goes down too, or it would hide what it is aimed at. */
+static float lowered(const game *g) { return fminf(fmaxf(.5f * g->slid * g->sight, 0), 120); }
+
 bool draw_gun_moves(const game *g, uint64_t now) {
     const g_weapon *arm = &G_ARMS[g->weapon];
-    if (g->reload_at || arm->melee || raising(g, now)) return true;
+    if (g->reload_at || arm->melee || raising(g, now) || lowered(g) >= 1) return true;
     if (!g->shots) return false;
     const uint64_t t = now - g->shot_at;
     return t < firing_time(g, arm) || (PK_GUN[g->weapon].n[ART_PUMP] && t < arm->shot_us);
@@ -287,10 +296,10 @@ static pt muzzle_of(surface s, int which, float k) {
                  (float)s.h + ((float)y + (float)p.h * .4f) * k };
 }
 
-/* what flies from the gun to the crosshair */
-static void shot_effect(surface s, int which, uint64_t t, float k) {
+/* what flies from the gun to where it is aimed at */
+static void shot_effect(surface s, int which, uint64_t t, float k, pt aim, float low) {
     const uint32_t tint = G_ARMS[which].colour & 0xFFFFFFu;
-    const pt aim = { (float)s.w / 2, (float)s.h / 2 }, m = muzzle_of(s, which, k);
+    const pt at = muzzle_of(s, which, k), m = { at.x, at.y + low };
     const float done = (float)t / FIRING_US;
     if (which == 5) { /* lightning: a jagged bolt */
         pt last = m;
@@ -369,9 +378,15 @@ void draw_gun(surface s, const game *g, uint64_t now) {
         group = ART_PUMP;
         frame = (int)((t - FIRING_US) * (uint64_t)pumps / (arm->shot_us - FIRING_US));
     }
+    const float low = lowered(g);
+    down += low;
     const float cx = (float)s.w / 2, h = (float)s.h + down;
     int x = 0, y = 0;
-    if (firing && !arm->melee && (!still || which == 5)) shot_effect(s, which, still ? 0 : t, k);
+    if (firing && !arm->melee && (!still || which == 5)) {
+        pt aim;
+        game_sight(g, s.w, s.h, &aim.x, &aim.y);
+        shot_effect(s, which, still ? 0 : t, k, aim, low);
+    }
     surface p = art_gun(which, group, frame, &x, &y);
     if (!p.px) p = art_gun(which, ART_IDLE, 0, &x, &y);
     if (p.px) gfx_sprite_coarse(s, p, cx + (float)x * k, h + (float)y * k, (float)p.w * k, (float)p.h * k, 0);
@@ -386,8 +401,7 @@ void draw_gun(surface s, const game *g, uint64_t now) {
     }
 }
 
-void draw_crosshair(surface s, const game *g) {
-    const float cx = (float)s.w / 2, cy = (float)s.h / 2;
+void draw_crosshair(surface s, const game *g, float cx, float cy) {
     const uint32_t c = g->target >= 0 ? COL_RED : 0xE0E6FBFFu;
     for (int i = 0; i < 4; i++) {
         const float dx = i == 0 ? -1 : i == 1 ? 1 : 0, dy = i == 2 ? -1 : i == 3 ? 1 : 0;

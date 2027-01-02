@@ -17,7 +17,7 @@ from PIL import Image, ImageFilter
 REPO = pathlib.Path(__file__).resolve().parent.parent
 W, H = 1440, 1080
 NAMES = ["aim", "fireball", "hit", "game_over"]
-SOURCES = ["game", "horizon", "render", "draw_world", "draw_hud", "gfx", "art", "pack_data"]
+SOURCES = ["game", "horizon", "render", "draw_world", "draw_hud", "check", "gfx", "art", "pack_data"]
 
 
 def noise(rng: np.random.Generator, w: int, h: int, cell: int) -> np.ndarray:

@@ -7,6 +7,7 @@
 #include <string.h>
 #include "card_write.h"
 #include "art.h"
+#include "check.h"
 #include "draw.h"
 #include "game.h"
 #include "render.h"
@@ -63,6 +64,13 @@ static void one(game *g, float x, float y, float size) {
     game_init(g, 1);
     g->next_spawn = G_NEVER;
     g->a[0] = peaceful(x, y, size, HP);
+}
+
+/* The first monster begins its attack with the next step, at `now` or later: it has taken aim already. */
+static void attacks(game *g, uint64_t now) {
+    g->a[0].next_attack = 0;
+    g->a[0].struck = false;
+    g->a[0].aims_at = now - G_LEVEL[g->level].warn - 1;
 }
 
 static void test_move(void) {
@@ -378,7 +386,9 @@ static void test_weapons(void) {
         seen |= 1u << g.weapon;
         if (g.unlocked_at == now) assert(g.ammo == arm->mag && !g.reload_at);
     }
-    assert(g.kills == 2 * G_WEAPONS && seen == (1u << G_WEAPONS) - 1 && g.score == 2 * G_WEAPONS * G_POINTS);
+    unsigned points = 0; /* never hit: kills in a row count more and more */
+    for (unsigned n = 1; n <= 2 * G_WEAPONS; n++) points += G_POINTS * (n < 12 ? 1 + n / 3 : 5);
+    assert(g.kills == 2 * G_WEAPONS && seen == (1u << G_WEAPONS) - 1 && g.score == points);
 
     unsigned kinds = 0;
     game_init(&g, 2);
@@ -425,7 +435,7 @@ static void test_attacks(void) {
     uint64_t now = 1000000;
     /* a zombie's bullet hits if you stay where you are */
     one(&g, 100, 100, 150);
-    g.a[0].next_attack = 0;
+    attacks(&g, now);
     game_step(&g, now, W, H);
     run_for(&g, &now, G_ATTACK_US);
     assert(g.health == G_HEALTH - 8 && g.hurt_at && g.a[0].next_attack > now);
@@ -434,7 +444,7 @@ static void test_attacks(void) {
         for (int far = 0; far < 2; far++) {
             one(&g, 700, 100, 150);
             g.level = level;
-            g.a[0].next_attack = 0;
+            attacks(&g, now);
             game_step(&g, now, W, H);
             const float px = (G_LEVEL[level].dodge + (far ? .01f : -.01f)) * H;
             game_move(&g, (motion){ 1, 0, px / 4, 0 }, 4, W, H);
@@ -448,10 +458,10 @@ static void test_attacks(void) {
     g.a[0].kind = 6;
     g.a[0].next_attack = 0;
     game_step(&g, now, W, H);
-    run_for(&g, &now, G_ATTACK_US);
-    assert(g.health == G_HEALTH && g.a[0].size > 150);
+    run_for(&g, &now, G_ATTACK_US + G_LEVEL[G_NORMAL].warn);
+    assert(g.health == G_HEALTH && g.a[0].size > 150 && !g.a[0].aims_at);
     g.a[0].size = 400;
-    run_for(&g, &now, G_ATTACK_US);
+    run_for(&g, &now, G_ATTACK_US + G_LEVEL[G_NORMAL].warn);
     assert(g.health == G_HEALTH - 15);
     /* what has come closer stays close when an earlier view is recognised */
     one(&g, 100, 100, 150);
@@ -467,7 +477,7 @@ static void test_attacks(void) {
     for (int away = 0; away < 2; away++) {
         one(&g, 100, 100, 150);
         g.a[0].kind = 4;
-        g.a[0].next_attack = 0;
+        attacks(&g, now);
         game_step(&g, now, W, H);
         run_for(&g, &now, G_ATTACK_US);
         assert(g.ball[0].used && g.health == G_HEALTH);
@@ -489,11 +499,13 @@ static void test_attacks(void) {
     g.health = 5;
     g.score = 900;
     g.kills = 9;
-    g.a[0].next_attack = 0;
+    g.by_hand = true; /* and does not shoot: a hit could put it off */
+    attacks(&g, now);
     g.a[0].hp = g.a[0].max_hp = 1000;
     game_step(&g, now += STEP, W, H);
     run_for(&g, &now, G_ATTACK_US);
     assert(g.over_at && g.health == 0 && g.score == 900);
+    g.by_hand = false;
     const unsigned shots = g.shots;
     run_for(&g, &now, G_OVER_US / 2);
     assert(g.shots == shots && g.over_at);
@@ -564,6 +576,7 @@ static void test_rounds(void) {
         /* the points go with the hit points */
         a->x = W / 2, a->y = H / 2, a->size = 300, a->hp = 1, a->next_attack = G_NEVER;
         const unsigned score = g.score;
+        g.row = 0;
         for (int i = 0; i < 100 && !a->died; i++) game_step(&g, now += STEP, W, H);
         assert(a->died && g.score - score == (unsigned)(G_POINTS * before / 3));
         now += G_DEATH_US;
@@ -575,13 +588,264 @@ static void test_rounds(void) {
         one(&g, 100, 100, 150);
         g.spawned = late ? 4 * G_KINDS + 1 : 1;
         g.health = G_HEALTH;
-        g.a[0].next_attack = 0;
         now = 1000000;
+        attacks(&g, now);
         game_step(&g, now, W, H);
+        assert(g.a[0].attack_at);
         while (g.a[0].attack_at) game_step(&g, now += STEP, W, H);
-        pause[late] = g.a[0].next_attack - now;
+        pause[late] = g.a[0].next_attack - now + G_LEVEL[g.level].warn;
     }
     assert(pause[1] < pause[0] && pause[1] > pause[0] / 2);
+}
+
+/* ---- aiming by turning only ------------------------------------------------------------------- */
+
+static void test_turn_only(void) {
+    game g;
+    uint64_t now = 1000000;
+    for (int only = 0; only < 2; only++) { /* below the crosshair, as what stands on the ground is */
+        one(&g, 740, 800, 200);
+        g.turn_only = only;
+        g.a[0].hp = 1000;
+        run_for(&g, &now, G_AIM_US + 2 * STEP);
+        assert(g.target == (only ? 0 : -1) && g.shots == (unsigned)only);
+    }
+    /* the sight goes to its height, stays there as it moves, and comes back */
+    one(&g, 740, 800, 200);
+    g.turn_only = true;
+    g.a[0].hp = 1000;
+    float x, y, last = H / 2;
+    game_sight(&g, W, H, &x, &y);
+    assert(x == W / 2 && y == H / 2);
+    for (int i = 0; i < 5; i++) {
+        game_step(&g, now += STEP, W, H);
+        game_sight(&g, W, H, &x, &y);
+        assert(x == W / 2 && y >= last && y <= 800);
+        last = y;
+    }
+    assert(y == 800);
+    game_move(&g, (motion){ 1, 0, 0, 10 }, 4, W, H);
+    game_step(&g, now += STEP, W, H);
+    game_sight(&g, W, H, &x, &y);
+    assert(y == 840);
+    g.a[0].x = 1100;
+    for (int i = 0; i < 5; i++) game_step(&g, now += STEP, W, H);
+    game_sight(&g, W, H, &x, &y);
+    assert(g.target == -1 && y == H / 2);
+    /* left and right count, and it has to be in the picture */
+    assert(game_aimed(&g, 720 + 99, 100, 200, W, H) && !game_aimed(&g, 720 + 101, 540, 200, W, H));
+    assert(game_aimed(&g, 720, 1079, 200, W, H) && !game_aimed(&g, 720, 1081, 200, W, H));
+    /* "straight down" leans with the horizon */
+    g.skyline = (horizon){ 50, .3f };
+    assert(game_aimed(&g, 720 + 300 * sinf(.3f), 540 + 300 * cosf(.3f), 60, W, H));
+    assert(!game_aimed(&g, 720, 840, 60, W, H));
+    one(&g, 720 + 300 * sinf(.3f), 540 + 300 * cosf(.3f), 60);
+    g.turn_only = true;
+    g.skyline = (horizon){ 50, .3f };
+    g.a[0].hp = 1000;
+    run_for(&g, &now, G_AIM_US);
+    game_sight(&g, W, H, &x, &y);
+    assert(g.target == 0 && fabsf(x - g.a[0].x) < .1f && fabsf(y - g.a[0].y) < .1f);
+    /* a pick-up is taken the same way, a fireball has to be met */
+    one(&g, 100, 100, 100);
+    g.turn_only = true;
+    g.drop[0] = (g_drop){
+        .x = 730, .y = 900, .size = 100, .first = 100, .born = now, .used = true, .pool = G_SHELLS
+    };
+    run_for(&g, &now, 500000u + G_COLLECT_US + 3 * STEP);
+    assert(!g.drop[0].used && g.took_at);
+    g.ball[0] = (g_ball){ 720, 900, 720, 900, now - G_BALL_US / 2, true, false, PK_S_FIREBALL_HIT };
+    game_step(&g, now += STEP, W, H);
+    assert(g.ball[0].used && !g.shots);
+    /* a new monster does not appear in the line of fire; the end of a game takes the sight back */
+    for (uint32_t seed = 1; seed < 200; seed++) {
+        game_init(&g, seed);
+        g.turn_only = true;
+        game_step(&g, 1, W, H);
+        game_step(&g, G_SPAWN_US, W, H);
+        assert(g.a[0].used && fabsf(g.a[0].x - W / 2) >= g.a[0].size);
+    }
+    one(&g, 720, 800, 400);
+    g.turn_only = true;
+    g.by_hand = true;
+    g.a[0].hp = 1000;
+    g.health = 1;
+    attacks(&g, now);
+    run_for(&g, &now, G_ATTACK_US);
+    game_sight(&g, W, H, &x, &y);
+    assert(g.over_at && y == H / 2);
+    g.a[0].aims_at = now; /* and nothing threatens any more */
+    g.a[0].struck = false;
+    assert(game_threat(&g, &g.a[0], now + 1000) < 0);
+}
+
+/* The reason for it: a drone that hovers with its camera pointing up 15 degrees has nearly everything that
+ * stands on the ground below its crosshair, however it turns. */
+static void test_hovering(void) {
+    const float focal = HORIZON_FOCAL * W;
+    const horizon level = horizon_of(0, 0, .2617994f, focal);
+    int walkers = 0, reached[2] = { 0, 0 };
+    for (uint32_t seed = 1; seed <= 2000; seed++) {
+        game g;
+        game_init(&g, seed);
+        g.spawned = seed % G_KINDS;
+        game_horizon(&g, level, true, W, H);
+        game_step(&g, 1, W, H);
+        game_step(&g, G_SPAWN_US, W, H);
+        const g_monster *a = &g.a[0];
+        assert(a->used);
+        if (G_KIND[a->kind].flies) continue;
+        walkers++;
+        /* turned towards it: in the middle, as far below the horizon as its distance asks for */
+        float x = 0, y = 0;
+        horizon_put(level, focal, horizon_slope(level, focal, a->x - W / 2, a->y - H / 2), &x, &y);
+        for (int only = 0; only < 2; only++) {
+            g.turn_only = only;
+            reached[only] += game_aimed(&g, W / 2 + x, H / 2 + y, a->size, W, H);
+        }
+    }
+    assert(walkers > 1500 && reached[0] < walkers / 10 && reached[1] == walkers);
+}
+
+/* ---- attacks that can be seen coming ----------------------------------------------------------- */
+
+static void test_threat(void) {
+    game g;
+    for (int level = 0; level < G_LEVELS; level++)
+        for (int kind = 0; kind < 7; kind += 2) { /* a gun, a fireball, a bite */
+            uint64_t now = 5000000;
+            one(&g, 1000, 300, 400);
+            g.level = level;
+            g.a[0].kind = kind;
+            g.a[0].next_attack = 0;
+            game_step(&g, now, W, H);
+            const uint64_t began = now;
+            assert(g.a[0].aims_at == now && game_threat(&g, &g.a[0], now) == 0);
+            float last = -1;
+            while (!g.a[0].struck) { /* the ring closes steadily and is closed when it happens */
+                const float t = game_threat(&g, &g.a[0], now);
+                assert(t > last && t <= 1 && !g.hurt_at && !g.ball[0].used);
+                last = t;
+                assert(!g.a[0].attack_at == (now - began < G_LEVEL[level].warn));
+                game_step(&g, now += STEP, W, H);
+            }
+            assert(last > .9f && (g.hurt_at || g.ball[0].used) && game_threat(&g, &g.a[0], now) < 0);
+            assert(now - began >= G_LEVEL[level].warn + 300000u);
+            /* the time it takes to aim is not added to the pause */
+            while (g.a[0].attack_at) game_step(&g, now += STEP, W, H);
+            const float pause = (float)(g.a[0].next_attack - now + G_LEVEL[level].warn) / 1e6f;
+            assert(pause >= 3 * G_LEVEL[level].pause - .01f && pause <= 5 * G_LEVEL[level].pause + .01f);
+        }
+    assert(G_LEVEL[G_EASY].warn > G_LEVEL[G_NORMAL].warn && G_LEVEL[G_NORMAL].warn > G_LEVEL[G_HARD].warn);
+    /* turned away from while it aims: it gives up, for a moment */
+    uint64_t now = 5000000;
+    one(&g, 1000, 300, 200);
+    g.a[0].next_attack = 0;
+    game_step(&g, now, W, H);
+    game_move(&g, (motion){ 1, 0, 300, 0 }, 4, W, H);
+    run_for(&g, &now, 2 * STEP);
+    assert(!g.a[0].aims_at && !g.a[0].attack_at && g.a[0].next_attack > now);
+    /* so it does when the picture is lost; and it stands still while it aims */
+    one(&g, 1000, 300, 200);
+    g.walking = true;
+    g.a[0].next_attack = 0;
+    g.a[0].stride = .5f;
+    game_step(&g, now += STEP, W, H);
+    game_step(&g, now += STEP, W, H);
+    assert(g.a[0].aims_at && g.a[0].stride == 0);
+    g.tracking = false;
+    game_step(&g, now += STEP, W, H);
+    assert(!g.a[0].aims_at);
+
+    /* the ring: amber and wide at first, red and close at the end */
+    static uint32_t px[W * H];
+    int from[2] = { W, W };
+    for (int late = 0; late < 2; late++) {
+        one(&g, 720, 540, 200);
+        g.a[0].aims_at = 4000000;
+        g.a[0].attack_at = late ? 5000000 : 0;
+        game_canvas_reset();
+        game_draw(&g, late ? 5400000 : 4050000, px, W, H);
+        const uint32_t colour = late ? COL_RED : COL_AMBER;
+        for (int y = 400; y < 480; y++)
+            for (int x = 0; x < 620; x++)
+                if (px[y * W + x] == colour && x < from[late]) from[late] = x;
+    }
+    assert(from[0] < from[1] && from[1] < 620);
+}
+
+/* A hit puts a monster off its attack, more or less often; not one that is not about to attack. */
+static void test_flinch(void) {
+    static const struct {
+        int kind, weapon;
+    } CASE[] = { { 5, 0 }, { 0, 0 }, { 0, 2 }, { 13, 0 }, { 15, 6 } };
+    for (size_t c = 0; c < sizeof CASE / sizeof *CASE; c++) {
+        const g_weapon *arm = &G_ARMS[CASE[c].weapon];
+        int off = 0;
+        enum { TRIES = 3000 };
+        for (uint32_t seed = 1; seed <= TRIES; seed++) {
+            game g;
+            one(&g, 720, 540, 200);
+            g.rng = seed * 2654435761u;
+            g.a[0].kind = CASE[c].kind;
+            g.a[0].hp = 1000;
+            g.a[0].aims_at = 5000000;
+            g.weapon = CASE[c].weapon;
+            g.ammo = 1;
+            g.target = 0;
+            g.aim_since = 1;
+            game_step(&g, 5100000, W, H);
+            assert(g.hits == 1);
+            off += !g.a[0].aims_at;
+            if (!g.a[0].aims_at) assert(g.a[0].next_attack > 5100000 + 1000000);
+        }
+        const float want = (float)G_KIND[CASE[c].kind].flinch / 256 *
+                           (arm->shot_us < 900000 ? (float)arm->shot_us / 900000 : 1);
+        assert(fabsf((float)off / TRIES - want) < .03f);
+    }
+    /* nothing to put off: before, and once it has done its work */
+    for (int done = 0; done < 2; done++) {
+        game g;
+        one(&g, 720, 540, 200);
+        g.a[0].kind = 5;
+        g.a[0].hp = 1000;
+        g.a[0].struck = done;
+        g.a[0].attack_at = done ? 5000000 : 0;
+        g.target = 0;
+        g.aim_since = 1;
+        game_step(&g, 5100000, W, H);
+        assert(g.hits == 1 && g.a[0].next_attack == G_NEVER && !g.a[0].attack_at == !done);
+    }
+}
+
+/* Kills in a row without being hit count more and more; a hit taken ends that. */
+static void test_row(void) {
+    game g;
+    uint64_t now = 1000000;
+    game_init(&g, 1);
+    g.next_spawn = G_NEVER;
+    unsigned score = 0;
+    for (unsigned n = 1; n <= 16; n++) {
+        g.a[0] = peaceful(720, 540, 300, 1);
+        g.a[0].max_hp = 3;
+        g.a[0].born = 0;
+        memset(g.drop, 0, sizeof g.drop);
+        while (!g.a[0].died) game_step(&g, now += STEP, W, H);
+        const unsigned times = n < 12 ? 1 + n / 3 : 5;
+        assert(g.row == n && game_times(&g) == (int)times && g.score - score == G_POINTS * times);
+        assert((g.rose_at == now) == (n % 3 == 0 && n <= 12));
+        score = g.score;
+    }
+    g.a[0] = peaceful(100, 100, 150, 3);
+    attacks(&g, now);
+    run_for(&g, &now, G_ATTACK_US);
+    assert(g.hurt_at && g.row == 0 && game_times(&g) == 1 && g.score == score);
+    g.row = 7;
+    g.health = 1;
+    attacks(&g, now);
+    run_for(&g, &now, G_ATTACK_US);
+    run_for(&g, &now, G_OVER_US + STEP);
+    assert(!g.over_at && g.row == 0 && !g.rose_at);
 }
 
 /* While the picture is not being followed nobody can dodge: no attack goes on, fireballs hang in the
@@ -592,7 +856,7 @@ static void test_lost(void) {
     for (int kind = 0; kind < G_KINDS; kind++) {
         one(&g, 100, 100, 400);
         g.a[0].kind = kind;
-        g.a[0].next_attack = 0;
+        attacks(&g, now);
         game_step(&g, now += STEP, W, H);
         assert(g.a[0].attack_at == now);
         g.tracking = false;
@@ -600,13 +864,13 @@ static void test_lost(void) {
         assert(g.health == G_HEALTH && !g.a[0].attack_at && !g.ball[0].used && !g.dodged);
         g.tracking = true;
         run_for(&g, &now, G_FIND_US - 2 * STEP);
-        assert(!g.a[0].attack_at);
+        assert(!g.a[0].attack_at && !g.a[0].aims_at);
         run_for(&g, &now, 3 * STEP);
-        assert(g.a[0].attack_at);
+        assert(g.a[0].aims_at && !g.a[0].attack_at);
     }
     /* the same after a gap in the video, although the picture is followed */
     one(&g, 100, 100, 400);
-    g.a[0].next_attack = 0;
+    attacks(&g, now);
     game_step(&g, now += STEP, W, H);
     assert(g.a[0].attack_at == now);
     game_step(&g, now += 5000000, W, H);
@@ -705,7 +969,7 @@ static void test_best(void) {
     g.level = G_HARD;
     game_step(&g, now += STEP, W, H);
     assert(g.easiest == G_NORMAL);
-    g.health = 1, g.a[0].next_attack = 0, g.a[0].hp = g.a[0].max_hp = 1000;
+    attacks(&g, now), g.by_hand = true, g.health = 1, g.a[0].hp = g.a[0].max_hp = 1000;
     game_step(&g, now += STEP, W, H);
     run_for(&g, &now, G_ATTACK_US);
     assert(g.over_at && g.beaten && g.best[G_NORMAL] == 600 && g.best[G_HARD] == 800);
@@ -947,7 +1211,7 @@ static void test_names(void) {
 static void test_hud_fields(void) {
     enum { CROSS = 2 }; /* game_redrawn: 1 is the gun */
 #define FIELD(f) (1u << (2 + (f)))
-    enum { STEPS = 24 };
+    enum { STEPS = 32 };
     uint32_t *a = malloc((size_t)W * H * 4), *seen[STEPS], *b = malloc((size_t)W * H * 4);
     game g, at[STEPS];
     unsigned redone[STEPS];
@@ -1004,6 +1268,27 @@ static void test_hud_fields(void) {
             g.played = 187000000u;
             break;
         case 23: g.over_at = 0; break;
+        case 24: /* kills count twice now */
+            g.row = 3;
+            g.rose_at = now - 1000;
+            break;
+        case 25: g.rose_at = now - G_NOTE_US; break;
+        case 26: g.row = 0; break;
+        case 27: /* the list of flight data */
+            g.check = CHECK_SHOWN | CHECK_ASK_TILT | CHECK_OSD | CHECK_TILT | CHECK_HEADING;
+            break;
+        case 28: g.check = CHECK_SHOWN | CHECK_ASK_TILT; break;
+        case 29: g.check = CHECK_SHOWN | CHECK_ASK_TILT | CHECK_ASK_SWITCHES | CHECK_OSD | CHECK_TILT; break;
+        case 30: /* the sight has gone down to a monster, the gun with it */
+            g.check = 0;
+            g.weapon = 0;
+            g.ammo = 8;
+            g.a[0].x = 720, g.a[0].y = 740;
+            g.turn_only = true;
+            g.target = 0;
+            g.slid = 1, g.sight = 200;
+            break;
+        case 31: g.slid = 0; break;
         case 13:
             g.weapon = 12;
             g.ammo = 0;
@@ -1044,6 +1329,14 @@ static void test_hud_fields(void) {
     assert(written > 100);
     for (int y = 480; y < 600; y++)
         for (int x = W / 2 - 60; x < W / 2 + 60; x++) assert(seen[22][y * W + x] == seen[23][y * W + x]);
+    assert(redone[24] == (FIELD(HUD_SCORE) | FIELD(HUD_CENTRE)) && redone[25] == FIELD(HUD_CENTRE) &&
+           redone[26] == FIELD(HUD_SCORE));
+    for (int i = 27; i < 30; i++)
+        assert((redone[i] & FIELD(HUD_CENTRE)) && memcmp(seen[i], seen[i - 1], (size_t)W * H * 4) != 0);
+    /* the crosshair is where the sight is, and nowhere else; the gun does not cover it */
+    assert((redone[30] & CROSS) && (redone[31] & CROSS));
+    assert(seen[30][740 * W + 720] == COL_RED && !(seen[30][540 * W + 720] >> 24));
+    assert(seen[31][540 * W + 720] == COL_RED && seen[31][740 * W + 720] != COL_RED);
     assert((redone[16] & FIELD(HUD_CENTRE)) && memcmp(seen[15], seen[16], (size_t)W * H * 4));
     for (int i = 0; i < STEPS; i++) {
         game_canvas_reset();
@@ -1627,10 +1920,16 @@ int main(void) {
     test_best();
     test_rounds();
     test_lost();
+    test_turn_only();
+    test_hovering();
+    test_threat();
+    test_flinch();
+    test_row();
     test_hit_stop();
     test_played();
     test_pictures();
-    puts("game: spawn, the ground, camera motion, aim, shot, reload, weapons, monsters, attacks, pick-ups, "
+    puts("game: spawn, the ground, camera motion, aim, aiming by turning, attacks seen coming, shot, reload, "
+         "weapons, monsters, attacks, pick-ups, "
          "HUD and "
          "clipping ok");
     return 0;

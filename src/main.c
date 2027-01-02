@@ -25,6 +25,7 @@
 #include "bridge.h"
 #include "camera.h"
 #include "card_write.h"
+#include "check.h"
 #include "core.h"
 #include "frame.h"
 #include "game.h"
@@ -39,6 +40,7 @@
 #include "sound.h"
 #include "source.h"
 #include "tilt.h"
+#include "tilt_note.h"
 #include "trigger.h"
 #include "tg_contract.h"
 #include "tg_popup.h"
@@ -58,7 +60,8 @@ typedef struct {
     const char *settings_file;
     game g;
     follower follow;
-    trigger finger; /* the radio's switches */
+    trigger finger;  /* the radio's switches */
+    checklist check; /* which flight data there are */
     tally t;
     uint64_t test_us;    /* how long the test card is shown */
     uint64_t read_at;    /* when the settings were last read */
@@ -88,6 +91,7 @@ static void apply_settings(program *p, uint64_t now) {
     p->follow.no_ground = !set->ground;
     p->follow.no_light = !set->match_light;
     g->walking = set->walking;
+    g->turn_only = set->aim;
     g->level = set->difficulty;
     g->turning = set->turning;
     g->max_share = set->monster_size < 100 ? (float)set->monster_size / 100.0f : 0;
@@ -136,8 +140,25 @@ static void take_orders(program *p, uint64_t now) {
     p->g.swap = o.swap;
 }
 
+/* which of the numbers that the settings ask for are in the OSD */
+static void look_over(program *p, uint64_t now) {
+    unsigned has, there = 0;
+    if (tilt_there(&has)) there |= CHECK_OSD;
+    if ((has & (TILT_PITCH | TILT_ROLL)) == (TILT_PITCH | TILT_ROLL)) there |= CHECK_TILT;
+    if (has & TILT_HEADING) there |= CHECK_HEADING;
+    if (has & TILT_TRIGGER) there |= CHECK_SWITCHES;
+    const unsigned asked = (p->set.tilt ? CHECK_ASK_TILT : 0u) | (p->set.trigger ? CHECK_ASK_SWITCHES : 0u);
+    const unsigned was = p->g.check;
+    p->g.check = check_step(&p->check, there, asked, now);
+    if (p->g.check && !was)
+        vlog("check: everything asked for %d; an OSD %d, pitch and roll %d, heading %d, switches %d",
+             check_good(p->g.check), (p->g.check & CHECK_OSD) != 0, (p->g.check & CHECK_TILT) != 0,
+             (p->g.check & CHECK_HEADING) != 0, (p->g.check & CHECK_SWITCHES) != 0);
+}
+
 /* for the report: how the picture moved, and what the game knew about it */
-static void keep_motion(const program *p, const sighting *v, const attitude *flight, int late_us) {
+static void keep_motion(const program *p, const sighting *v, const attitude *flight, int late_us,
+                        const motion_with *with) {
     const ground *u = &p->follow.under;
     const int flags = v->known * MOTION_KNOWN | v->rough * MOTION_ROUGH | v->returned * MOTION_RETURNED |
                       source_report().display * MOTION_DISPLAY | (u->held && !u->guessed) * MOTION_GROUND;
@@ -149,7 +170,8 @@ static void keep_motion(const program *p, const sighting *v, const attitude *fli
                                .late_us = late_us,
                                .tilt = flight,
                                .dx = u->dx,
-                               .dy = u->dy });
+                               .dy = u->dy },
+                with);
 }
 
 /* The game for one picture: rules, drawing, output. Notes the times in the counters. */
@@ -166,6 +188,7 @@ static void play(program *p, const sighting *v, uint64_t now, int w, int h) {
     tilt_latest(&flight);
     if (!p->set.tilt) flight.valid = flight.turned = false;
     take_orders(p, now);
+    look_over(p, now);
     static picture pic;
     frame_update(g, &p->follow, v, now, p->last_at ? v->at - p->last_at : 0, ahead, k, w, h, &flight,
                  camera_picture(v->at, &pic) ? &pic : NULL);
@@ -185,7 +208,12 @@ static void play(program *p, const sighting *v, uint64_t now, int w, int h) {
 
     const uint64_t late = (on_plane ? placed : done) - v->at; /* what the monster went out with */
     p->latency_us = p->latency_us ? (p->latency_us * 7 + late) / 8 : late;
-    if (p->set.motion) keep_motion(p, v, &flight, (int)late);
+    if (p->set.motion) {
+        const settings *set = &p->set;
+        keep_motion(p, v, &flight, (int)late,
+                    &(motion_with){ w, h, k, set->camera_angle, (int)((until - v->age_us) / 1000),
+                                    set->difficulty, set->aim, set->predict, set->soft, set->lens });
+    }
     p->t.draw_us += drawn - now;
     p->t.send_us += done - drawn;
     if (done - now > p->t.worst_us) {
@@ -255,6 +283,7 @@ static const char *loop(program *p, char *why, size_t n) {
                 camera_forget();
                 anchor_hide();
                 (void)motion_write(p->moved, p->moved_before); /* landed, most likely */
+                check_again(&p->check);
             }
             continue;
         }
@@ -277,10 +306,11 @@ static void begin(program *p, const char *run) {
     write_status(p->status, "green", "Running", "Aim at a monster to shoot");
     vlog("assets: %d monsters, %d weapons, %d pictures, %d sounds", G_KINDS, G_WEAPONS, PK_IMAGE_N,
          PK_SOUNDS);
-    /* what stays: the music uploaded in the web app (mod.json "data") and the highest scores */
+    /* what stays: the music uploaded in the web app (mod.json "data") and the highest scores. Those of the versions
+     * before 4.1.0 are in best.txt, which is left alone: kills in a row did not count more then. */
     const char *data = env_or("TG_DATA_DIR", run);
     mkdir(data, 0755);
-    snprintf(p->best_file, sizeof p->best_file, "%s/best.txt", data);
+    snprintf(p->best_file, sizeof p->best_file, "%s/scores.txt", data);
     best_read(p->best_file, p->best);
     memcpy(p->g.best, p->best, sizeof p->best);
     vlog("best: easy %u, normal %u, hard %u", p->best[G_EASY], p->best[G_NORMAL], p->best[G_HARD]);

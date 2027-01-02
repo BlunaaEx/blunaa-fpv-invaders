@@ -45,6 +45,13 @@ static void one(game *g, int kind, int hp, bool aimed) {
     heard_clear();
 }
 
+/* The first monster begins its attack with the next step, at `now` or later: it has taken aim already. */
+static void attacks(game *g, uint64_t now) {
+    g->a[0].next_attack = 0;
+    g->a[0].struck = false;
+    g->a[0].aims_at = now - G_LEVEL[g->level].warn - 1;
+}
+
 /* Every kind has its voices; soldiers and imps change theirs from round to round. */
 static void test_voices(void) {
     static int see[3][G_KINDS], die[3][G_KINDS];
@@ -120,6 +127,8 @@ static void test_attacks(void) {
         one(&g, kind, 1000, false);
         g.a[0].next_attack = 0;
         step(&g, &now);
+        assert(g.a[0].aims_at == now && !g.a[0].attack_at && n == 0); /* it takes aim without a sound */
+        while (!g.a[0].attack_at) step(&g, &now);
         assert(g.a[0].attack_at == now);
         assert(n == (k->act != G_QUIET) && (!n || order[0] == k->act));
         heard_clear();
@@ -199,7 +208,7 @@ static void test_sides(void) {
     for (int out = 0; out < 2; out++) {
         one(&g, 6, 1000, false);
         g.a[0].x = out ? -300 : 0;
-        g.a[0].next_attack = 0;
+        attacks(&g, now);
         int heard_left = 0;
         for (int i = 0; i < 20; i++) {
             game_step(&g, now += STEP, W, H);
@@ -219,7 +228,7 @@ static void test_death(void) {
             game g;
             uint64_t now = 1000000;
             one(&g, 6, 1000, false); /* bites for 15 */
-            g.a[0].next_attack = 0;
+            attacks(&g, now);
             g.health = strong ? 5 : 14;
             g.score = 500;
             g.best[g.level] = best ? 100 : 900;

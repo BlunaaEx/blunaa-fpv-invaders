@@ -25,7 +25,7 @@ check() {
     $CC $F "obj/test_$name.o" "$@" -o "t_$name"
     "./t_$name"
 }
-RENDER="render draw_world draw_hud gfx art pack_data"
+RENDER="render draw_world draw_hud check gfx art pack_data"
 SOUND="sound mixer record dvr"
 WORLD="game horizon"
 FRAME="frame $WORLD ground light"
@@ -70,6 +70,9 @@ LD_PRELOAD="$B/ui/osd_tap.so" ./fake_glasses 1
 
 echo "== the radio's switches"
 check trigger obj/trigger.o
+
+echo "== the list of flight data"
+check check obj/check.o
 
 echo "== switch-off"
 check host $(objs host) -lpthread
@@ -239,8 +242,9 @@ await '"$B/check_overlay" root/display/overlay 1440 tracked 2>/dev/null'
 grep -q "tracked [1-9]" run/game.log || fail "nothing tracked"
 grep -q "ms per frame" run/game.log || fail "no timing"
 await 'grep -q "ground: used 1, looked for [1-9][0-9]* times, found [1-9]" run/game.log'
-grep -q "light: used 1, blue [1-9]" run/game.log || fail "the light is not logged"
+await 'grep -q "light: used 1, blue [1-9]" run/game.log' # while there is a monster to be lit
 ! grep -qE "$marked" run/game.log || fail "a regular log line reads as an error"
+await 'grep -q "check: everything asked for 0; an OSD 0," run/game.log'
 grep -q "tilt: used 1, OSD messages 0" run/game.log && grep -q "horizon: from the drone 0" run/game.log || fail "the horizon is not logged"
 stop; echo "program: moving picture is followed, monsters appear ok"
 
@@ -251,6 +255,7 @@ await 'grep -q "tilt: used 1, OSD messages [1-9][0-9]*, readings [1-9][0-9]*, pi
 await 'grep -q "horizon: from the drone 1" run/game.log && grep -q "horizon: pitch .* ms late" run/game.log'
 wait $HELPER || fail "the UI did not get all of its messages"; HELPER=
 await 'grep "horizon: from the drone" run/game.log | tail -n 1 | grep -q "drone 0"'
+grep -q "check: everything asked for 1; an OSD 1, pitch and roll 1, heading 1" run/game.log || fail "the list of flight data"
 ! grep -qE "$marked" run/game.log || fail "tilt: a regular log line reads as an error"
 cp run/game.log "$B/tilt.log"
 unset TG_CONFIG_FILE
@@ -264,6 +269,7 @@ await 'grep -q "trigger: by a switch 1, in the OSD 1, weapon by a switch 1; pull
 await 'grep -qE "trigger: .*weapon changed [1-9]" run/game.log && grep -q "weapon: SHOTGUN -> DOUBLE SHOTGUN" run/game.log'
 grep -q "tilt: used 0" run/game.log || fail "the tilt switch"
 wait $HELPER || fail "the UI did not get all of its messages"; HELPER=
+grep -q "check: everything asked for [01]; .*switches [01]" run/game.log || fail "the list with switches"
 unset TG_CONFIG_FILE
 stop; echo "program: shooting with a switch of the radio ok"
 
@@ -279,7 +285,8 @@ await '"$B/check_overlay" root/display/overlay 1440 tracked 2>/dev/null'
 cp run/game.log "$B/display.log"
 stop
 grep -q "motion: [1-9][0-9]* pictures written to run/motion.log" run/game.log || fail "movement not written"
-head -n 1 run/motion.log | grep -q "^motion 1, FPV Invaders" || fail "movement file"
+head -n 1 run/motion.log | grep -q "^motion 2, FPV Invaders" || fail "movement file"
+sed -n 2p run/motion.log | grep -q "^with card 1440 1080 scale [68].0000 camera 15 display [0-9]* difficulty 1 aim 1 " || fail "what the game worked with"
 mv run/motion.log "$B/motion.log"
 unset FPV_MEM FPV_REGCFG FPV_IOMEM
 echo "program: pictures from the display once it is known to be earlier ok"
@@ -344,12 +351,12 @@ rc=0; wait "$APP_PID" || rc=$?; APP_PID=
 [ $rc = 1 ] && [ ! -e run/status ] && [ ! -e root/display/overlay ] || fail "dead service: rc=$rc"
 echo "program: media service died ok"
 
-fresh; printf 'threads=0\nfirst=0\nmotion=0\nfrom=Media service\npredict=0\nmemory=0\nlate=0\nplane=0\nsmall_gun=1\nlens=3\ncalm=true\ntilt=0\nground=0\nmatch_light=0\nwalking=0\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
+fresh; printf 'threads=0\nfirst=0\nmotion=0\nfrom=Media service\npredict=0\nmemory=0\nlate=0\nplane=0\nsmall_gun=1\nlens=3\ncalm=true\ntilt=0\nground=0\nmatch_light=0\nwalking=0\naim=Turning and height\n' > conf; TG_CONFIG_FILE=conf; export TG_CONFIG_FILE; start pan
 await 'grep -q "monsters [1-9]" run/game.log'
 grep -q "switches: predict 0, memory 0, threads 0, late 0, plane 0, small gun 1, fewer flashes 1, lens 3 %" run/game.log || fail "switches"
 grep -q "views 1, recognised 0" run/game.log || fail "memory switch"
 grep -q "tilt: used 0" run/game.log && grep -q "ground: used 0" run/game.log && grep -q "light: used 0, .*walking 0" run/game.log || fail "tilt, ground, light, walking switches"
-await 'grep -q "settings: predict 0, display delay 10 ms, soft correction 1, coarse large monsters 0" run/game.log'
+await 'grep -q "settings: predict 0, display delay 10 ms, soft correction 1, coarse large monsters 0, aim by turning only 0" run/game.log'
 unset TG_CONFIG_FILE
 stop; echo "program: all switches off, one thread ok"
 
@@ -446,7 +453,7 @@ LD_LIBRARY_PATH="$B/hal" "$B/app"; wait "$APP_PID" || fail "after a power cut: e
 echo "program: power cut in the middle of a game, next start ok"
 
 # music: a file beside the log is named in it
-fresh; mkdir data; echo "normal 500" > data/best.txt; TG_DATA_DIR=data; export TG_DATA_DIR
+fresh; mkdir data; echo "normal 500" > data/scores.txt; TG_DATA_DIR=data; export TG_DATA_DIR
 python3 -c 'import wave; w = wave.open("data/music.wav", "wb"); w.setparams((2, 2, 22050, 0, "NONE", "")); w.writeframes(bytes(88200))'
 start ""
 await 'grep -q "sound: music data/music.wav, 22050 Hz, 2 channels, 1 s" run/game.log'
@@ -508,6 +515,7 @@ python3 "$M/test/test_project.py"
 python3 "$M/test/test_read_report.py" "$B/plane.log" "$B/crash.log" "$B/tilt.log" "$B/display.log"
 "$B/t_motion" "$B/swing.log"
 python3 "$M/test/test_read_motion.py" "$B/motion.log" "$B/swing.log"
+TG="$TG" python3 "$M/test/test_replay_flight.py" "$B/motion.log"
 sh "$M/test/test_start_release.sh"
 cp "$TG/host/cli/src/build.ts" build.ts
 python3 "$M/tools/patch_build.py" build.ts
@@ -526,7 +534,7 @@ fi
 
 if [ "${COVERAGE:-}" = 1 ]; then
     echo "== line coverage"
-    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane layers:layers overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound mixer:mixer record:test_record dvr:test_record track:track horizon:horizon tilt:tilt ground:ground light:light trigger:trigger panel:panel source:test_source core:core motion:motion osd_grid:osd_grid; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
+    for s in main:main host:host settings:settings report:report best:best camera:camera frame:frame anchor:anchor plane:plane layers:layers overlay:overlay game:game render:render draw_world:draw_world draw_hud:draw_hud gfx:gfx art:art sound:test_sound mixer:mixer record:test_record dvr:test_record track:track horizon:horizon tilt:tilt ground:ground light:light trigger:trigger check:check panel:panel source:test_source core:core motion:motion osd_grid:osd_grid; do gcov -n -o obj "obj/${s%:*}.gcda" 2>/dev/null | grep -A1 "src/${s#*:}.c'" || true; done
     for s in drone:test_drone mdc:test_mdc; do gcov -n -o obj "obj/${s#*:}.gcda" 2>/dev/null | grep -A1 "src/${s%:*}.c'" || true; done
 fi
 cd /

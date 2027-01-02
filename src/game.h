@@ -44,17 +44,20 @@
 #define G_COLLECT_US   600000u   /* crosshair this long on a pick-up takes it */
 #define G_EYE          .64f      /* the drone's height above the ground, in sizes of a zombie: about 1.6 m */
 #define G_ATTACK_US    600000u   /* one attack, start to end; it hits in the middle */
-#define G_BULLET_US    450000u /* a gun is aimed this long before it goes off: the time to get out of the way */
+#define G_BULLET_US    450000u /* a gun is raised this long before it goes off: the time to get out of the way */
 #define G_NOTE_US      900000u /* how long "HEALTH", "AMMO", "DODGED" and "SOUND REC" are shown */
 #define G_MARK_US      200000u /* how long the white square at the start of a sound recording is */
 #define G_PAIN_US      900000u /* a monster cries out at most this often: guns fire up to 11 times a second */
-#define G_FIND_US      1500000u /* after the picture was lost: this long until a monster attacks again */
-#define G_GAP_US       500000u  /* pictures missing for longer: the same */
-#define G_CALM_US      500000u  /* "Fewer flashes": a hit is shown at most this often */
-#define G_ROUND_US     2500000u /* how long "ROUND 2" is shown */
-#define G_ROUNDS       5        /* from this round on it gets no harder */
-#define G_EVENTS       12       /* sounds of one step */
-#define G_QUIET        (-1)     /* in place of a PK_S_*: no sound */
+#define G_FIND_US      1500000u  /* after the picture was lost: this long until a monster attacks again */
+#define G_GAP_US       500000u   /* pictures missing for longer: the same */
+#define G_CALM_US      500000u   /* "Fewer flashes": a hit is shown at most this often */
+#define G_ROUND_US     2500000u  /* how long "ROUND 2" is shown */
+#define G_ROUNDS       5         /* from this round on it gets no harder */
+#define G_EVENTS       12        /* sounds of one step */
+#define G_ROW          3         /* so many kills in a row without being hit count once more, */
+#define G_ROW_MOST     5         /* ... up to so many times */
+#define G_SLIDE_US     120000.0f /* the sight is at the monster's height, or back in the middle, after this */
+#define G_QUIET        (-1)      /* in place of a PK_S_*: no sound */
 /* the monsters turn while the drone flies sideways; speeds in card widths per second */
 #define G_TURN_ON        .12f /* faster than this: show a turned view */
 #define G_SIDE_ON        .38f /* ... and faster than this one from the side */
@@ -83,11 +86,12 @@ extern const int G_POOL_FULL[G_POOLS];
 /* How hard the monsters make it, the setting "Difficulty". */
 enum { G_EASY, G_NORMAL, G_HARD, G_LEVELS };
 typedef struct {
-    int damage;  /* what a hit costs, in % of normal */
-    float pause; /* time between two attacks, times normal */
-    int heal;    /* health for a kill */
-    float dodge; /* a bullet misses if you moved the picture this far while it was aimed, share of
+    int damage;    /* what a hit costs, in % of normal */
+    float pause;   /* time between two attacks, times normal */
+    int heal;      /* health for a kill */
+    float dodge;   /* a bullet misses if you moved the picture this far while it was aimed, share of
                       * the card's height */
+    uint32_t warn; /* a monster takes aim this long before it begins to attack, us: a ring closes on it */
 } g_level;
 extern const g_level G_LEVEL[G_LEVELS];
 
@@ -104,6 +108,7 @@ typedef struct {
     int pain;      /* it is hit and lives on */
     int act;       /* it begins to attack */
     int shot, hit; /* its gun goes off or its fireball leaves; its bite or fireball reaches you */
+    int flinch;    /* of 256: how likely a shot of the shotgun puts it off an attack (as in Doom) */
 } g_kind;
 extern const g_kind G_KIND[G_KINDS];
 
@@ -114,18 +119,19 @@ typedef struct {
     float hover;      /* if it flies: how far below its middle the ground is, in sizes; see game_hover */
     float ox, oy, os; /* soft correction: still to be made up, added to x, y, size when shown */
     uint64_t born, hit_at, died, away; /* when it appeared, was last hit, was killed, left the card; 0: not */
-    uint64_t attack_at, next_attack;   /* when the running attack began, 0 none; when the next one does */
-    uint64_t cried_at;                 /* when it last cried out in pain, 0: not yet */
-    uint64_t shown_hit;                /* the last hit that is shown by a flash and flying pieces, 0: none */
-    uint64_t stop_us;                  /* hit stop: this long after hit_at it stands still */
-    float aim_x, aim_y;                /* where the monster was when it began to attack, px */
-    bool struck;                       /* the running attack has done its work */
-    bool blown;                        /* killed by an explosion: it bursts into pieces */
-    int hp, max_hp, kind;              /* hit points left and full; kind 0..G_KINDS-1 */
-    bool used;                         /* the slot holds a monster (living or dying) */
-    float stride;                      /* it walks: sizes a second to the right, < 0 left, 0 it stands */
-    uint64_t walk_until;               /* until when it walks or stands */
-    float strayed, went;               /* walked in all, and since game_went; sizes, right > 0 */
+    uint64_t aims_at; /* since when it takes aim, 0: it does not; stays until the attack has done its work */
+    uint64_t attack_at, next_attack; /* when the running attack began, 0 none; when it next takes aim */
+    uint64_t cried_at;               /* when it last cried out in pain, 0: not yet */
+    uint64_t shown_hit;              /* the last hit that is shown by a flash and flying pieces, 0: none */
+    uint64_t stop_us;                /* hit stop: this long after hit_at it stands still */
+    float aim_x, aim_y;              /* where the monster was when it began to attack, px */
+    bool struck;                     /* the running attack has done its work */
+    bool blown;                      /* killed by an explosion: it bursts into pieces */
+    int hp, max_hp, kind;            /* hit points left and full; kind 0..G_KINDS-1 */
+    bool used;                       /* the slot holds a monster (living or dying) */
+    float stride;                    /* it walks: sizes a second to the right, < 0 left, 0 it stands */
+    uint64_t walk_until;             /* until when it walks or stands */
+    float strayed, went;             /* walked in all, and since game_went; sizes, right > 0 */
     /* only in the copy to be drawn: */
     bool calm;          /* "Fewer flashes" */
     float lean, ground; /* the direction of down (horizon.h); how round its shadow is, 0: none */
@@ -170,8 +176,11 @@ typedef struct {
     int health;                                         /* 0..G_HEALTH */
     uint64_t hurt_at, over_at, took_at; /* last hit taken; game over since; last pick-up; 0: none */
     uint64_t dodged_at;                 /* a bullet has just missed, 0: not yet */
+    unsigned row;                       /* kills since the last hit taken */
+    uint64_t rose_at;                   /* when a kill last began to count more, 0: not yet */
     uint64_t marked_at;      /* when a sound recording began (record.h), set from outside; 0: never */
     unsigned dodged;         /* how many did */
+    unsigned check;          /* CHECK_* (check.h): what is told about the flight data, set from outside */
     unsigned best[G_LEVELS]; /* highest scores, kept from round to round and set at the start */
     int easiest;             /* the easiest level of this round: that is where its score counts */
     g_ball ball[G_BALLS];
@@ -200,6 +209,10 @@ typedef struct {
     float max_share; /* largest size a monster is shown and aimed at, as a share of the
                                       * card's height; 0: no limit */
     bool walking;    /* setting: the monsters walk a few steps now and then */
+    /* setting: only left and right count when aiming. Nose up or down is flying forward or back, and a camera
+     * that points up has what stands on the ground below the crosshair: so the sight finds the height. */
+    bool turn_only;
+    float slid, sight; /* it has gone this share of the way, 0..1, to this far below the crosshair, px */
     /* the radio's switches (trigger.h) */
     bool by_hand;     /* the player shoots, when `pulled`; false: the game does by itself */
     bool pulled;      /* the trigger is held */
@@ -220,6 +233,17 @@ void game_init(game *g, uint32_t seed);
 
 /* Which round of all the kinds this is, 0 the first. Each is harder than the one before. */
 int game_round(const game *g);
+
+/* How many times a kill counts now: once, and once more after every G_ROW kills in a row without a hit taken. */
+int game_times(const game *g);
+
+/* How far a monster's attack has come, 0 it takes aim .. 1 it happens; < 0: it does not attack. */
+float game_threat(const game *g, const g_monster *a, uint64_t now);
+
+/* Whether something of this size, shown at x, y, is aimed at. */
+bool game_aimed(const game *g, float x, float y, float size, int card_w, int card_h);
+/* Where the sight is: on the crosshair, or with turn_only at the height of the monster that is aimed at. */
+void game_sight(const game *g, int card_w, int card_h, float *x, float *y);
 
 /* The time by which the monster is drawn: that of the last hit while it stands still after it. */
 uint64_t game_still(const g_monster *a, uint64_t now);

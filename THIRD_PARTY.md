@@ -16,6 +16,8 @@ Code: `src/ui/osd_tap.c` and `src/ui/osd_grid.c` are written here, after the [HU
 
 `src/panel.c` (the display's picture) and `src/core.c` (the processor) are written here after [Whoop Gates](https://github.com/Quintin-Online/tinkerglass-mod-whoopgates) by Quintin, version 1.0.0 (AGPL-3.0-or-later), its folders see/picture and fly/run; the names of the display's registers also after tinkerglass, screen.ts of host/core (AGPL-3.0-or-later). The switches in `src/ui/osd_grid.c` and `src/trigger.c`, and the idea of `src/motion.c`, are after fr0g_trigger.c and fr0g_ar_show.c of [fr0gzero-Goggle](https://github.com/fr0gzero/fr0gzero-Goggle), commit 8f0c2c7 (MIT, below).
 
+Ideas, written here without their code: aiming by turning only, the ring that closes, a hit that puts off an attack and kills in a row (`src/game.c`) after the game Lockdown, and `src/check.c` after the quad check, both of [fpvOS ModKit](https://github.com/gehee/fpvOS_modkit), commit 1c2d180 (games MIT, the rest GPL-3.0); `tools/replay.c` after g3ar_replay.c of [g3ar](https://github.com/hambats/g3ar), commit fafe9e5 (MIT). How likely a hit puts a monster off its attack: the numbers are Doom's.
+
 Changes made here: monsters scaled to at most 48 pixels and drawn as cubes; sounds cut to 1.6 s and faded out there, some made louder or quieter; pictures re-coded.
 
 Names of monsters and weapons are those of the Freedoom manual; "sailor" is from its DeHackEd file, "lightning gun" and "railgun" are plain words.

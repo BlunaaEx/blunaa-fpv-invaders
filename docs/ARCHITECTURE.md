@@ -35,6 +35,7 @@ One program, `fpv_invaders`, in C, and a small library in the goggles' user inte
 | Horizon | `horizon.c` | where the horizon is, from pitch, roll and what the tracker saw | monsters, where the numbers come from |
 | Processor | `core.c` | whose turn it is; how long a thread worked and waited | what the threads do |
 | Flight data | `tilt.c`, `tilt_note.h`, `ui/osd_tap.c`, `ui/osd_grid.c` | pitch, roll, heading and two switches out of the OSD text, from the UI's process to the game | what they are used for |
+| Check | `check.c` | which flight data are there, and for how long that is shown | where they come from, drawing |
 | Trigger | `trigger.c` | two switches as orders: shoot, next weapon | weapons, where the switches come from |
 | Link | `frame.c` | applies one sighting to the world and starts the sounds | files, devices |
 | Rendering | `render.c`, `draw_world.c`, `draw_hud.c`, `draw.h`, `gfx.c`, `art.c` | layers, tiles, shapes, pre-drawn pictures; reads the world only | devices |
@@ -102,9 +103,19 @@ The tracker knows one movement for the whole picture. When the drone flies sidew
 
 `light_of` (`camera.c`) makes means over 16 x 12 fields of the picture, brightness and colour. `light_step` takes those around the monster, changes slowly and gives sixteenths, so that the monster is drawn again only when it is worth it. `art_lit` makes the picture: colours times these shares, and the lowest rows fading out.
 
+## Aiming (`game_aimed`, `game_sight` in `game.c`)
+
+- With `turn_only` a thing is aimed at when it is on the line through the crosshair across the horizon, no farther aside than half its width, and in the picture. On that line lies all that the nose points to, whatever its height (pinhole camera).
+- `sight` is how far along that line the monster is, `slid` (0 to 1 within `G_SLIDE_US`) how much of the way the sight has gone. While it is not in the middle, the crosshair is drawn with what moves, and the gun is lowered by part of the way.
+- Fireballs have to be met by the crosshair itself: they fly to a little beside it.
+
+## Attacks (`act` in `game.c`)
+
+`next_attack` -> `aims_at` (the ring closes, `g_level.warn`) -> `attack_at` (gun raised, `aim_x`, `aim_y` noted: from here on moving away counts) -> `struck` -> pause. The time for aiming is taken off the pause. `put_off` breaks it off: a hit (`g_kind.flinch`, Doom's pain chance, times the share of 0.9 s that a shot of the gun takes), turning away, a lost picture.
+
 ## Walking and turning (`walk`, `turn_step` in `game.c`)
 
-Steps go along the horizon, so the feet stay at the same distance. Never far: after .7 sizes it turns back. No steps while it attacks, was just hit or the picture is lost. The view is chosen from the flight's sideways speed, or from the steps when that asks for nothing, and changes by one of the five views at a time.
+Steps go along the horizon, so the feet stay at the same distance. Never far: after .7 sizes it turns back. No steps while it takes aim or attacks, was just hit or the picture is lost. The view is chosen from the flight's sideways speed, or from the steps when that asks for nothing, and changes by one of the five views at a time.
 
 ## The part inside the goggles' UI (`ui/`)
 
@@ -177,7 +188,7 @@ A crash (`host_log_crashes`) writes two lines and lets the program end as it wou
 
 ## The movement (`motion.c`)
 
-One line per picture: time, movement, how old the picture was, how long it took, pitch and roll, what the ground added. It is kept in memory and written once, as `motion.log`, when the video ends or the game is switched off; the one before is `motion.prev.log`. `tools/read_motion.py` holds rules for the look-ahead against what really came.
+One line per picture: time, movement, how old the picture was, how long it took, pitch and roll, what the ground added. It is kept in memory and written once, as `motion.log`, when the video ends or the game is switched off; the one before is `motion.prev.log`. The second line says what the game worked with. `tools/replay_flight.py` puts it all through the game again (`tools/replay.c`): the pictures it writes show the camera picture that was on the screen at a moment and over it the card that had arrived by then, so a monster is off its place as it was on the goggles. `tools/read_motion.py` holds rules for the look-ahead against what really came.
 
 ## Tests
 
@@ -190,7 +201,8 @@ One line per picture: time, movement, how old the picture was, how long it took,
 | the display's picture, and which source is earlier | `test/test_panel.c`, `test/test_source.c`, `test/panel_files.h` |
 | the turn on the processor | `test/test_core.c` |
 | the radio's switches | `test/test_trigger.c`, `test/test_game.c` |
-| the movement for the report | `test/test_motion.c`, `test/test_read_motion.py` |
+| the list of flight data | `test/test_check.c`, `test/run.sh` |
+| the movement for the report, and playing it again | `test/test_motion.c`, `test/test_read_motion.py`, `test/test_replay_flight.py` |
 | the part inside the UI, and its way to the game | `test/test_tap.c`, `test/fake_ui.c`, `test/fake_glasses.c` |
 | overlay file | `test/test_overlay.c` |
 | tracking, fast loops, settings, prediction, capture | the other `test/test_*.c` |

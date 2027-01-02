@@ -170,8 +170,10 @@ static void report_world(const game *g) {
     int balls = 0, drops = 0;
     for (int i = 0; i < G_BALLS; i++) balls += g->ball[i].used;
     for (int i = 0; i < G_DROPS; i++) drops += g->drop[i].used;
-    vlog("game: weapon %s, health %d, score %u, fireballs %d, pick-ups %d, difficulty %d",
-         G_ARMS[g->weapon].name, g->health, g->score, balls, drops, g->level);
+    vlog("game: weapon %s, health %d, score %u, fireballs %d, pick-ups %d, difficulty %d; %u kills in a row, "
+         "each counts %d times; dodged %u",
+         G_ARMS[g->weapon].name, g->health, g->score, balls, drops, g->level, g->row, game_times(g),
+         g->dodged);
 }
 
 static void report_sound(void) {
@@ -256,8 +258,9 @@ void report_block(tally *t, uint64_t now, const game *g, const sighting *v, uint
          (int)t->biggest, t->folded);
     vlog("follow: %lu of %lu pictures only by their shift as a whole, fastest %d px a picture (of %d)",
          t->rough, n, (int)t->fastest, v->shrink ? v->fw / v->shrink : 0);
-    vlog("settings: predict %d, display delay %d ms, soft correction %d, coarse large monsters %d",
-         set->predict, set->display_delay, set->soft, set->coarse);
+    vlog("settings: predict %d, display delay %d ms, soft correction %d, coarse large monsters %d, aim by "
+         "turning only %d",
+         set->predict, set->display_delay, set->soft, set->coarse, set->aim);
     uint64_t part[3];
     game_draw_times(part);
     vlog("drawing per frame: monsters %lu us, gun %lu us, readouts %lu us; monster pictures built %u, worst "

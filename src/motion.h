@@ -31,10 +31,21 @@ typedef struct {
     int track_us;         /* how long following it took */
     int late_us;          /* from then until what was drawn for it was handed over */
     const attitude *tilt; /* the drone's, or NULL */
-    float dx, dy;         /* what the ground added, card px */
+    float dx, dy;         /* what the ground added, tracker px */
 } motion_row;
 
-void motion_keep(const motion_row *r);
+/* What the game worked with, so that the flight can be played again (tools/replay_flight.py). */
+typedef struct {
+    int w, h;    /* the card, px */
+    float k;     /* card px per tracker px */
+    int camera;  /* settings: Camera angle, */
+    int display; /* ... the delay that was added to the look-ahead, ms, */
+    int level;   /* ... Difficulty (G_EASY ..), */
+    int aim;     /* ... Aim */
+    int predict, soft, lens;
+} motion_with;
+
+void motion_keep(const motion_row *r, const motion_with *with);
 /* Writes what there is to path and starts afresh; an older file there becomes older. false: nothing to
  * write, or it cannot be written. */
 bool motion_write(const char *path, const char *older);

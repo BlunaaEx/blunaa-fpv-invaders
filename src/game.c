@@ -26,51 +26,56 @@ const int G_POOL_FULL[G_POOLS] = { 32, 200, 20, 200 };
 
 const g_kind G_KIND[G_KINDS] = {               /* the order of MONSTERS in tools/pack_assets.py */
     /* name, hit points, attack, size, feet, flies, voices: see, die,
-     *     pain, act, shot, hit */
+     *     pain, act, shot, hit, flinch: Doom's pain chance */
     { "ZOMBIE",          3, G_BULLET_SHOT, 1.00f, 0.34f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
-      PK_S_PAIN_HUMAN, G_QUIET, PK_S_GUN, G_QUIET },
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_GUN, G_QUIET, 200 },
     { "SHOTGUN ZOMBIE",        3, G_BULLET_SHOT, 1.00f, 0.52f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
-      PK_S_PAIN_HUMAN, G_QUIET, PK_S_SHOTGUN, G_QUIET },
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_SHOTGUN, G_QUIET, 170 },
     { "SAILOR",         4, G_BULLET_SHOT, 1.00f, 0.50f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
-      PK_S_PAIN_HUMAN, G_QUIET, PK_S_GUN, G_QUIET },
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_GUN, G_QUIET, 170 },
     { "MINIGUN ZOMBIE",          4, G_BULLET_SHOT, 1.05f, 0.43f, false, 3, PK_S_SEE_HUMAN_1, PK_S_DIE_HUMAN_1,
-      PK_S_PAIN_HUMAN, G_QUIET, PK_S_SHOTGUN, G_QUIET },
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_SHOTGUN, G_QUIET, 170 },
     { "SERPENTIPEDE",             5, G_BALL,        1.05f, 0.43f, false, 2, PK_S_SEE_SERPENTIPEDE_1, PK_S_DIE_SERPENTIPEDE_1,
-      PK_S_PAIN_HUMAN, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT, 200 },
     { "HATCHLING",       4, G_BITE,        0.80f, 0.39f, true,  1, PK_S_ACT_HATCHLING, PK_S_DIE_HATCHLING,
-      PK_S_PAIN_BEAST, PK_S_ACT_HATCHLING, G_QUIET, PK_S_BITE },
+      PK_S_PAIN_BEAST, PK_S_ACT_HATCHLING, G_QUIET, PK_S_BITE, 256 },
     { "FLESH WORM",           8, G_BITE,        1.10f, 0.47f, false, 1, PK_S_SEE_WORM, PK_S_DIE_WORM,
-      PK_S_PAIN_BEAST, PK_S_ACT_WORM, G_QUIET, PK_S_BITE },
+      PK_S_PAIN_BEAST, PK_S_ACT_WORM, G_QUIET, PK_S_BITE, 180 },
     { "STEALTH WORM",         8, G_BITE,        1.10f, 0.47f, false, 1, PK_S_SEE_WORM, PK_S_DIE_WORM,
-      PK_S_PAIN_BEAST, PK_S_ACT_WORM, G_QUIET, PK_S_BITE },
+      PK_S_PAIN_BEAST, PK_S_ACT_WORM, G_QUIET, PK_S_BITE, 180 },
     { "TRILOBITE",      10, G_BALL,        1.20f, 0.52f, true,  1, PK_S_SEE_TRILOBITE, PK_S_DIE_TRILOBITE,
-      PK_S_PAIN_BEAST, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+      PK_S_PAIN_BEAST, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT, 128 },
     { "PAIN BRINGER",         12, G_BALL,        1.20f, 0.52f, false, 1, PK_S_SEE_BRINGER, PK_S_DIE_BRINGER,
-      PK_S_PAIN_BEAST, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+      PK_S_PAIN_BEAST, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT, 50 },
     { "MATRIBITE", 10, G_BALL,        1.20f, 0.37f, true,  1, PK_S_SEE_MATRIBITE, PK_S_DIE_MATRIBITE,
-      PK_S_PAIN_MATRIBITE, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+      PK_S_PAIN_MATRIBITE, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT, 128 },
     { "OCTAMINATOR",       10, G_BALL,        1.25f, 0.52f, false, 1, PK_S_SEE_OCTAMINATOR, PK_S_DIE_OCTAMINATOR,
-      PK_S_PAIN_HUMAN, G_QUIET, PK_S_ACT_OCTAMINATOR, PK_S_BLAST },
+      PK_S_PAIN_HUMAN, G_QUIET, PK_S_ACT_OCTAMINATOR, PK_S_BLAST, 100 },
     { "TECHNOSPIDER",    14, G_BALL,        1.50f, 0.24f, false, 1, PK_S_SEE_TECHNOSPIDER, PK_S_DIE_TECHNOSPIDER,
-      PK_S_PAIN_BEAST, G_QUIET, PK_S_POLARIC, PK_S_FIREBALL_HIT },
+      PK_S_PAIN_BEAST, G_QUIET, PK_S_POLARIC, PK_S_FIREBALL_HIT, 128 },
     { "PAIN LORD",          18, G_BALL,        1.35f, 0.52f, false, 1, PK_S_SEE_LORD, PK_S_DIE_LORD,
-      PK_S_PAIN_BEAST, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+      PK_S_PAIN_BEAST, G_QUIET, PK_S_FIREBALL, PK_S_FIREBALL_HIT, 50 },
     { "COMBAT SLUG",       16, G_BALL,        1.45f, 0.30f, false, 1, PK_S_SEE_SLUG, PK_S_DIE_SLUG,
-      PK_S_PAIN_SLUG, PK_S_ACT_SLUG, PK_S_FIREBALL, PK_S_FIREBALL_HIT },
+      PK_S_PAIN_SLUG, PK_S_ACT_SLUG, PK_S_FIREBALL, PK_S_FIREBALL_HIT, 80 },
     { "NECROMANCER",       16, G_BALL,        1.30f, 0.52f, false, 1, PK_S_SEE_NECROMANCER, PK_S_DIE_NECROMANCER,
-      PK_S_PAIN_NECROMANCER, PK_S_ACT_NECROMANCER, PK_S_FLAME, PK_S_FLAME_HIT },
+      PK_S_PAIN_NECROMANCER, PK_S_ACT_NECROMANCER, PK_S_FLAME, PK_S_FLAME_HIT, 10 },
     { "ASSAULT TRIPOD",     30, G_BALL,        1.60f, 0.49f, false, 1, PK_S_SEE_TRIPOD, PK_S_DIE_TRIPOD,
-      PK_S_PAIN_BEAST, G_QUIET, PK_S_MISSILE, PK_S_BLAST },
+      PK_S_PAIN_BEAST, G_QUIET, PK_S_MISSILE, PK_S_BLAST, 20 },
     { "DREADNOUGHT",         30, G_BULLET_SHOT, 1.70f, 0.32f, false, 1, PK_S_SEE_DREADNOUGHT, PK_S_DIE_DREADNOUGHT,
-      PK_S_PAIN_BEAST, G_QUIET, PK_S_SHOTGUN, G_QUIET },
+      PK_S_PAIN_BEAST, G_QUIET, PK_S_SHOTGUN, G_QUIET, 40 },
 };
 // clang-format on
 
 const g_level G_LEVEL[G_LEVELS] = {
-    [G_EASY] = { .damage = 50, .pause = 1.5f, .heal = 15, .dodge = .07f },
-    [G_NORMAL] = { .damage = 100, .pause = 1, .heal = 10, .dodge = .12f },
-    [G_HARD] = { .damage = 150, .pause = .7f, .heal = 5, .dodge = .2f },
+    [G_EASY] = { .damage = 50, .pause = 1.5f, .heal = 15, .dodge = .07f, .warn = 1500000u },
+    [G_NORMAL] = { .damage = 100, .pause = 1, .heal = 10, .dodge = .12f, .warn = 1000000u },
+    [G_HARD] = { .damage = 150, .pause = .7f, .heal = 5, .dodge = .2f, .warn = 600000u },
 };
+
+int game_times(const game *g) {
+    const unsigned times = 1 + g->row / G_ROW;
+    return times < G_ROW_MOST ? (int)times : G_ROW_MOST;
+}
 
 int game_round(const game *g) { return g->spawned ? (int)((g->spawned - 1) / G_KINDS) : 0; }
 
@@ -145,7 +150,8 @@ static void new_round(game *g) {
     g->kills = g->score = g->shots = g->hits = g->spawned = 0;
     g->hurt_at = g->over_at = g->took_at = g->shot_at = g->unlocked_at = g->next_spawn = g->dodged_at = 0;
     g->round_at = g->played = 0;
-    g->dodged = 0;
+    g->dodged = g->row = 0;
+    g->rose_at = 0;
     g->easiest = g->level;
     g->beaten = false;
     g->occupied = false;
@@ -461,7 +467,8 @@ static void spawn(game *g, uint64_t now, int w, int h) {
         do { /* never right under the crosshair */
             const float side = chance(g), height = chance(g);
             place_new(g, k, size * k->scale, size, side, height, w, h, &x, &y);
-        } while (fabsf(x - (float)w / 2) < size && fabsf(y - (float)h / 2) < size && ++tries < 20);
+        } while (fabsf(x - (float)w / 2) < size && (g->turn_only || fabsf(y - (float)h / 2) < size) &&
+                 ++tries < 20);
         const int hp = toughened(k->hp, (int)(g->spawned / G_KINDS));
         *a = (g_monster){ .x = x,
                           .y = y,
@@ -585,8 +592,8 @@ static void turn_step(game *g, uint64_t now, float width) {
 /* A few steps to one side, a rest, a few steps back: over the ground, along the horizon. */
 static void walk(game *g, g_monster *a, uint64_t now, float passed, int card_w, int card_h) {
     const bool flies = G_KIND[a->kind].flies;
-    if (!g->walking || !g->tracking || a->attack_at || a->away || now - a->born < 2 * G_GROW_US ||
-        (a->hit_at && now - a->hit_at < 400000u)) {
+    if (!g->walking || !g->tracking || a->aims_at || a->attack_at || a->away ||
+        now - a->born < 2 * G_GROW_US || (a->hit_at && now - a->hit_at < 400000u)) {
         if (a->stride != 0) a->walk_until = now + 600000u;
         a->stride = 0;
         return;
@@ -634,6 +641,7 @@ bool game_ball(const game *g, const g_ball *b, uint64_t now, int card_w, int car
 
 /* damage: at normal difficulty */
 static void hurt(game *g, uint64_t now, int damage) {
+    g->row = 0;
     g->health -= damage * G_LEVEL[g->level].damage / 100;
     g->hurt_at = now;
     if (g->health > 0) {
@@ -694,7 +702,31 @@ static void throw_ball(game *g, uint64_t now, const g_monster *a, int card_w, in
     }
 }
 
-/* A living monster: comes closer if it bites or you hold the saw, and attacks in its own time. */
+/* from one attack to the next, shorter from round to round */
+static uint64_t rest(game *g) {
+    const int round = game_round(g) < G_ROUNDS - 1 ? game_round(g) : G_ROUNDS - 1;
+    return (uint64_t)((3000000.0f + chance(g) * 2000000.0f) * G_LEVEL[g->level].pause *
+                      (1 - .1f * (float)round));
+}
+
+/* from the beginning of an attack until it does its work */
+static uint64_t until_struck(const g_monster *a) {
+    return G_KIND[a->kind].attack == G_BULLET_SHOT ? G_BULLET_US : G_ATTACK_US / 2;
+}
+
+float game_threat(const game *g, const g_monster *a, uint64_t now) {
+    if (!a->aims_at || a->struck || a->died || g->over_at || now < a->aims_at) return -1;
+    return fminf((float)(now - a->aims_at) / (float)(G_LEVEL[g->level].warn + until_struck(a)), 1);
+}
+
+/* It gives up what it was about to do, and tries again after `later`. */
+static void put_off(g_monster *a, uint64_t now, uint64_t later) {
+    a->aims_at = a->attack_at = 0;
+    a->next_attack = now + later;
+}
+
+/* A living monster: comes closer if it bites or you hold the saw, and attacks in its own time. It takes aim
+ * first, so that there is time to see it and to do something about it. */
 static void act(game *g, uint64_t now, g_monster *a, float passed, int card_w, int card_h) {
     const g_kind *k = &G_KIND[a->kind];
     const float h = (float)card_h;
@@ -702,18 +734,28 @@ static void act(game *g, uint64_t now, g_monster *a, float passed, int card_w, i
     float grow = k->attack == G_BITE ? .06f : 0;
     if (G_ARMS[g->weapon].melee) grow += .08f;
     if (grow > 0 && a->size < .4f * h) approach(g, a, 1 + grow * passed, card_w, card_h);
-    if (!a->attack_at) {
+    if (!a->aims_at && !a->attack_at) {
         if (now < a->next_attack || a->away) return;
         if (k->attack == G_BITE && a->size < .3f * h) return; /* not close enough yet */
-        a->attack_at = now;
+        a->aims_at = now;
         a->struck = false;
+        return;
+    }
+    if (!a->attack_at) {
+        if (a->away) { /* nobody would see what is coming */
+            put_off(a, now, G_FIND_US);
+            return;
+        }
+        if (now - a->aims_at < G_LEVEL[g->level].warn) return;
+        a->attack_at = now;
         a->aim_x = a->x;
         a->aim_y = a->y;
         event_at(g, k->act, a->x, card_w);
         return;
     }
-    if (!a->struck && now - a->attack_at >= (k->attack == G_BULLET_SHOT ? G_BULLET_US : G_ATTACK_US / 2)) {
+    if (!a->struck && now - a->attack_at >= until_struck(a)) {
         a->struck = true;
+        a->aims_at = 0;
         if (k->attack == G_BITE) {
             event(g, k->hit);
             hurt(g, now, 15);
@@ -723,10 +765,9 @@ static void act(game *g, uint64_t now, g_monster *a, float passed, int card_w, i
             throw_ball(g, now, a, card_w, card_h);
     }
     if (now - a->attack_at >= G_ATTACK_US) {
-        a->attack_at = 0;
-        const int round = game_round(g) < G_ROUNDS - 1 ? game_round(g) : G_ROUNDS - 1;
-        a->next_attack = now + (uint64_t)((3000000.0f + chance(g) * 2000000.0f) * G_LEVEL[g->level].pause *
-                                          (1 - .1f * (float)round));
+        /* the time it takes to aim is part of the pause */
+        const uint64_t pause = rest(g), warn = G_LEVEL[g->level].warn;
+        put_off(a, now, pause > warn ? pause - warn : 0);
     }
 }
 
@@ -736,7 +777,7 @@ static void hold_fire(game *g, uint64_t now, uint64_t since) {
     for (int i = 0; i < G_MONSTERS; i++) {
         g_monster *a = &g->a[i];
         if (!alive(a)) continue;
-        if (!a->struck) a->attack_at = 0;
+        if (!a->struck) a->aims_at = a->attack_at = 0;
         if (a->next_attack < now + G_FIND_US) a->next_attack = now + G_FIND_US;
     }
     for (int i = 0; i < G_BALLS; i++)
@@ -816,7 +857,7 @@ static void drops_step(game *g, uint64_t now, bool aiming_free, int card_w, int 
             collect(g, now, d);
             continue;
         }
-        if (!aiming_free || dx > d->size / 2 || dy > d->size / 2 || now - d->born < 500000u) {
+        if (!aiming_free || !game_aimed(g, x, y, d->size, card_w, card_h) || now - d->born < 500000u) {
             d->aimed = 0;
             continue;
         }
@@ -829,14 +870,50 @@ static void drops_step(game *g, uint64_t now, bool aiming_free, int card_w, int 
 
 /* ---- shooting -------------------------------------------------------------------------------- */
 
+/* A point on the card seen from the crosshair: how far along the horizon and how far down from it. */
+static void from_crosshair(const game *g, float x, float y, int card_w, int card_h, float *along,
+                           float *down) {
+    const float dx = x - (float)card_w / 2, dy = y - (float)card_h / 2;
+    const float sinus = sinf(g->skyline.lean), cosine = cosf(g->skyline.lean);
+    *along = dx * cosine - dy * sinus;
+    *down = dx * sinus + dy * cosine;
+}
+
+/* With turn_only: all that lies in the direction the nose points to is on the line through the crosshair straight
+ * down and up, across the horizon. It has to be in the picture, though. */
+bool game_aimed(const game *g, float x, float y, float size, int card_w, int card_h) {
+    const float w = (float)card_w, h = (float)card_h;
+    if (!g->turn_only) return fabsf(x - w / 2) <= size / 2 && fabsf(y - h / 2) <= size / 2;
+    float along, down;
+    from_crosshair(g, x, y, card_w, card_h, &along, &down);
+    return fabsf(along) <= size / 2 && x >= 0 && x < w && y >= 0 && y < h;
+}
+
+void game_sight(const game *g, int card_w, int card_h, float *x, float *y) {
+    const float down = g->slid * g->sight;
+    *x = (float)card_w / 2 + down * sinf(g->skyline.lean);
+    *y = (float)card_h / 2 + down * cosf(g->skyline.lean);
+}
+
+/* Takes the sight to the height of the monster that is aimed at, or back to the crosshair. */
+static void slide(game *g, float passed, int card_w, int card_h) {
+    const bool on = g->turn_only && g->target >= 0;
+    if (on) {
+        const g_monster a = game_seen(g, &g->a[g->target], card_w, card_h);
+        float along;
+        from_crosshair(g, a.x, a.y, card_w, card_h, &along, &g->sight);
+    }
+    const float by = passed * 1e6f / G_SLIDE_US;
+    g->slid = on ? fminf(g->slid + by, 1) : fmaxf(g->slid - by, 0);
+}
+
 /* The monster under the crosshair (the nearest, that is largest, of several), -1 none. */
 static int under_crosshair(const game *g, uint64_t now, int card_w, int card_h) {
-    const float w = (float)card_w, h = (float)card_h;
     int under = -1;
     for (int i = 0; i < G_MONSTERS; i++) {
         if (!alive(&g->a[i]) || now - g->a[i].born < G_GROW_US) continue;
         const g_monster a = game_seen(g, &g->a[i], card_w, card_h);
-        if (fabsf(a.x - w / 2) > a.size / 2 || fabsf(a.y - h / 2) > a.size / 2) continue;
+        if (!game_aimed(g, a.x, a.y, a.size, card_w, card_h)) continue;
         if (under < 0 || g->a[i].size > g->a[under].size) under = i;
     }
     return under;
@@ -880,6 +957,11 @@ static void shoot(game *g, uint64_t now, int at, int card_w, int card_h) {
     if (!g->calm || !a->shown_hit || now - a->shown_hit >= G_CALM_US) a->shown_hit = now;
     a->hp -= arm->damage;
     if (a->hp > 0) {
+        /* A hit may put it off. What a fast gun does in the time of one shot of the shotgun counts as much as
+         * that, or nothing would ever shoot back at it. */
+        const float share = fminf((float)arm->shot_us / 900000.0f, 1);
+        if (a->aims_at && chance(g) * 256 < (float)G_KIND[a->kind].flinch * share)
+            put_off(a, now, rest(g) / 2);
         if (!a->cried_at || now - a->cried_at >= G_PAIN_US) {
             a->cried_at = now;
             event_at(g, G_KIND[a->kind].pain, a->x, card_w);
@@ -888,10 +970,13 @@ static void shoot(game *g, uint64_t now, int at, int card_w, int card_h) {
     }
     a->hp = 0;
     a->died = now;
-    a->attack_at = 0;
+    a->aims_at = a->attack_at = 0;
     a->blown = arm->damage >= 8 || (g->kills & 1);
     g->kills++;
-    g->score += (unsigned)(G_POINTS * a->max_hp / 3);
+    const int counted = game_times(g);
+    g->row++;
+    if (game_times(g) > counted) g->rose_at = now;
+    g->score += (unsigned)(G_POINTS * a->max_hp / 3 * game_times(g));
     const int healed = g->health + G_LEVEL[g->level].heal;
     g->health = healed > G_HEALTH ? G_HEALTH : healed;
     event_at(g, voice(g, a, G_KIND[a->kind].die), a->x, card_w);
@@ -940,6 +1025,7 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
     const bool swap = g->swap;
     g->swap = false;
     if (g->over_at) {
+        g->slid = 0;
         if (now - g->over_at >= G_OVER_US) new_round(g);
         return;
     }
@@ -969,6 +1055,7 @@ void game_step(game *g, uint64_t now, int card_w, int card_h) {
         g->target = under;
         g->aim_since = now;
     }
+    slide(g, passed, card_w, card_h);
     if (g->by_hand && !g->pulled) return;
     if (ball >= 0 && !close_only) {
         if (ready(g, now)) {

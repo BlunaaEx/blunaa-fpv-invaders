@@ -20,11 +20,13 @@ typedef struct {
 static row rows[MOTION_ROWS];
 static unsigned kept; /* since the last writing */
 static uint64_t began;
+static motion_with last;
 
 static int16_t whole(float v) { return (int16_t)lroundf(fmaxf(-32000, fminf(32000, v))); }
 static uint8_t ms_of(int us) { return (uint8_t)(us < 0 ? 0 : us > 255000 ? 255 : us / 1000); }
 
-void motion_keep(const motion_row *r) {
+void motion_keep(const motion_row *r, const motion_with *with) {
+    last = *with;
     if (!began || r->at < began) began = r->at;
     row *k = &rows[kept++ % MOTION_ROWS];
     *k = (row){ .ms = (uint32_t)((r->at - began) / 1000),
@@ -33,8 +35,8 @@ void motion_keep(const motion_row *r) {
                 .turn = whole(atan2f(r->step.b, r->step.a) * 10000),
                 .zoom = whole((hypotf(r->step.a, r->step.b) - 1) * 10000),
                 .age = whole((float)r->age_us / 1000),
-                .dx = whole(r->dx),
-                .dy = whole(r->dy),
+                .dx = whole(r->dx * 8),
+                .dy = whole(r->dy * 8),
                 .flags = (uint8_t)r->flags,
                 .track = ms_of(r->track_us),
                 .late = ms_of(r->late_us) };
@@ -61,9 +63,14 @@ bool motion_write(const char *path, const char *older) {
     const unsigned n = kept < MOTION_ROWS ? kept : MOTION_ROWS;
     fprintf(
         f,
-        "motion 1, FPV Invaders %s, %u pictures; ms, shift x y (1/8 px of the reduced picture), turn, zoom "
-        "(1/10000), flags, age, track, late (ms), ground x y (px), pitch roll (1/10 degree), heading\n",
+        "motion 2, FPV Invaders %s, %u pictures; ms, shift x y (1/8 px of the reduced picture), turn, zoom "
+        "(1/10000), flags, age, track, late (ms), ground x y (1/8 px), pitch roll (1/10 degree), heading\n",
         VERSION, n);
+    fprintf(f,
+            "with card %d %d scale %.4f camera %d display %d difficulty %d aim %d predict %d soft %d lens "
+            "%d\n",
+            last.w, last.h, (double)last.k, last.camera, last.display, last.level, last.aim, last.predict,
+            last.soft, last.lens);
     for (unsigned i = kept - n; i < kept; i++) {
         const row *k = &rows[i % MOTION_ROWS];
         fprintf(f, "%u %d %d %d %d %d %d %d %d %d %d", k->ms, k->tx, k->ty, k->turn, k->zoom, k->flags,

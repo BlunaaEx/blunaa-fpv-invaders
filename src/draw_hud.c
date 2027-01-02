@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* The readouts: tracking state, score, health, weapon and ammunition, banners, game over. */
+#include "check.h"
 #include "draw.h"
 #include <math.h>
 #include <string.h>
@@ -99,6 +100,40 @@ static void field_score(surface s, const game *g) {
     /* the more digits the smaller, so that they stay clear of the word: 139 px are free */
     const float size = fminf(34, 139 / gfx_text_width(n, 1));
     gfx_text(s, fw / 2 + 126 - gfx_text_width(n, size), 65 - size / 2, size, n, COL_AMBER);
+    if (game_times(g) > 1) { /* beside it: what a kill counts now */
+        const char times[] = { 'X', (char)('0' + game_times(g)), 0 };
+        gfx_text(s, fw / 2 + 168, 48, 34, times, COL_GREEN);
+    }
+}
+
+/* one line of the list: what it is and whether it is there; needed: the game does without it badly */
+static float item(surface s, float x, float y, const char *what, bool there, bool needed) {
+    gfx_text(s, x, y, 17, what, COL_WHITE);
+    const char *const word = there ? "OK" : "MISSING";
+    gfx_text(s, x + 372 - gfx_text_width(word, 17), y, 17, word,
+             there    ? COL_GREEN
+             : needed ? COL_RED
+                      : COL_AMBER);
+    return y + 24;
+}
+
+/* what the flight controller's OSD tells the game (check.h) */
+static void flight_data(surface s, unsigned check) {
+    const float mid = (float)s.w / 2, x = mid - 186;
+    panel(s, mid - 210, 110, 420, 136);
+    middle(s, mid, 122, 20, "FLIGHT DATA", COL_WHITE);
+    float y = 150;
+    if (!(check & CHECK_OSD)) {
+        middle(s, mid, y + 8, 20, "NO OSD FROM THE DRONE", COL_RED);
+        y += 48;
+    } else {
+        if (check & CHECK_ASK_TILT) {
+            y = item(s, x, y, "PITCH AND ROLL", check & CHECK_TILT, true);
+            y = item(s, x, y, "HEADING", check & CHECK_HEADING, false);
+        }
+        if (check & CHECK_ASK_SWITCHES) y = item(s, x, y, "RC CHANNELS", check & CHECK_SWITCHES, true);
+    }
+    if (!check_good(check)) middle(s, mid, y, 17, "SEE BETAFLIGHT: OSD", COL_AMBER);
 }
 
 static void field_health(surface s, const game *g) {
@@ -189,12 +224,18 @@ static void field_centre(surface s, const game *g, bool banner, int note) {
         panel(s, fw / 2 - 210, 140, 420, 96);
         middle(s, fw / 2, 154, 26, "NEW WEAPON", COL_WHITE);
         middle(s, fw / 2, 192, 26, arm->name, arm->colour);
-    }
-    static const char *const NOTE[] = { "", "AMMO", "HEALTH", "DODGED", "SOUND REC" };
+    } else if (g->check)
+        flight_data(s, g->check);
+    static const char *const NOTE[] = { "", "AMMO", "HEALTH", "DODGED", "SOUND REC", "", "" };
     if (note == NOTE_ROUND) {
         char round[20] = "ROUND ";
         number(round + 6, (unsigned)game_round(g) + 1);
         middle(s, fw / 2, fh / 2 + 110, 36, round, COL_AMBER);
+    } else if (note == NOTE_ROW) {
+        const char times[] = { 'K', 'I', 'L', 'L', 'S', ' ', 'C',
+                               'O', 'U', 'N', 'T', ' ', 'X', (char)('0' + game_times(g)),
+                               0 };
+        middle(s, fw / 2, fh / 2 + 110, 28, times, COL_GREEN);
     } else if (note)
         middle(s, fw / 2, fh / 2 + 110, 28, NOTE[note], COL_GREEN);
 }

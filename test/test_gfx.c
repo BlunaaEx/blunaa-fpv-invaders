@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* Host test: blending, the shapes, clipping, lettering and the drawn pictures. */
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +42,45 @@ static void test_coarse(void) {
     clear();
     gfx_sprite_coarse(S, src, 0, 0, .5f, 4, 0); /* too small: nothing */
     assert(painted(S) == 0);
+}
+
+/* An arc is drawn in pieces; it has to look as if every pixel of the picture had been asked, and only the tiles along
+ * it may be marked. */
+static void test_arc(void) {
+    enum { SIDE = 512, COLS = SIDE / GFX_TILE };
+    static uint32_t px[SIDE * SIDE];
+    static uint8_t dirty[COLS * COLS];
+    const surface s = { px, SIDE, SIDE, dirty };
+    unsigned seed = 5;
+    for (int n = 0; n < 60; n++) {
+        float v[6];
+        for (int i = 0; i < 6; i++) {
+            seed = seed * 1103515245u + 12345u;
+            v[i] = (float)(seed >> 16 & 0x7FFF) / 32768;
+        }
+        const float cx = 600 * v[0] - 40, cy = 600 * v[1] - 40, r = 5 + 295 * v[2], thick = 1 + 8 * v[3];
+        const float a0 = 2 * v[4] - 1, a1 = n % 5 ? a0 + .01f + .98f * v[5] : a0 + 1;
+        memset(px, 0, sizeof px);
+        memset(dirty, 0, sizeof dirty);
+        gfx_arc(s, cx, cy, r, thick, a0, a1, 0x80FFFFFFu);
+        int off = 0;
+        for (int y = 0; y < SIDE; y++)
+            for (int x = 0; x < SIDE; x++) {
+                const float dx = (float)x + .5f - cx, dy = (float)y + .5f - cy;
+                const float beside = fabsf(sqrtf(dx * dx + dy * dy) - r) - thick / 2;
+                float turn = atan2f(dy, dx) / 6.2831853f - a0;
+                turn -= floorf(turn);
+                const float cover = turn > a1 - a0 ? 0 : fminf(fmaxf(.5f - beside, 0), 1);
+                const int want = (int)(128 * cover), is = (int)(px[y * SIDE + x] >> 24);
+                off += abs(is - want) > 2;
+                if (is) assert(dirty[y / GFX_TILE * COLS + x / GFX_TILE]);
+            }
+        assert(off == 0);
+        int marked = 0;
+        for (int i = 0; i < COLS * COLS; i++) marked += dirty[i];
+        assert((float)marked <= 12 + 4 * (a1 - a0) * 6.3f * r / GFX_TILE);
+    }
+    gfx_arc(s, 100, 100, 50, 4, .5f, .5f, 0xFFFFFFFFu); /* nothing */
 }
 
 /* Turned: upright it is the plain copy, by a quarter turn its lower end is on the right. */
@@ -128,6 +168,7 @@ int main(void) {
     test_lit();
     test_coarse();
     test_turned();
+    test_arc();
     uint32_t d = 0;
     gfx_blend(&d, 0x80FF0000u, 255);
     assert(d == 0x80FF0000u); /* onto nothing: unchanged */

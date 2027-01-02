@@ -98,6 +98,13 @@ bool tilt_latest(attitude *a) {
     return true;
 }
 
+bool tilt_there(unsigned *has) {
+    take_all();
+    const bool there = newest.magic && now_us() - newest.at < SWITCHES_OLD_US;
+    *has = there ? newest.has : 0;
+    return there;
+}
+
 tilt_counts_t tilt_counts(void) {
     const tilt_counts_t c = { sock >= 0, notes, newest.messages - counted, newest.has, refused };
     notes = refused = 0;

@@ -40,6 +40,10 @@ none, careful, last, trend = (
 assert 30 < none < 40 and trend < last < careful < none, swing
 assert off(read(swinging, "--screen", "40").stdout, "no look-ahead") > none
 
+# the file says how large a pixel of the reduced picture is on the card
+double = read(swinging.replace("scale 6.0000", "scale 12.0000")).stdout
+assert abs(off(double, "no look-ahead") - 2 * none) < 0.2, double
+
 # in a report, in both formats, and the run before too
 name = "blunaa_fpv_invaders/motion"
 for lines in (str, str.splitlines):

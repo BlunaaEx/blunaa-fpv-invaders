@@ -17,7 +17,7 @@
 enum { PART_GUN, PART_CROSS, PART_HUD, PARTS = PART_HUD + HUD_FIELDS };
 /* What one part shows. While it is unchanged, the part is not redrawn. */
 typedef struct {
-    unsigned v[5];
+    unsigned v[6];
 } part_key;
 
 /* per tile: moving: painted in the front layer; moved: moving of the last picture; area: painted by
@@ -123,6 +123,13 @@ static void shift_layer(surface f, int dx, int dy) {
         for (int i = tx0 / GFX_TILE; i * GFX_TILE < tx1; i++) f.dirty[j * cols + i] = 1;
 }
 
+/* The sight has left the middle: then it is drawn with what moves. */
+static bool sight_away(const game *g, int w, int h) {
+    float x, y;
+    game_sight(g, w, h, &x, &y);
+    return !g->over_at && (fabsf(x - (float)w / 2) >= 1 || fabsf(y - (float)h / 2) >= 1);
+}
+
 /* The front layer: pick-ups, fireballs, monsters and the target lock, moved by the late correction;
  * then the arrows, which stay at the edge. */
 static void draw_moving(surface f, const game *g, uint64_t now) {
@@ -140,8 +147,24 @@ static void draw_moving(surface f, const game *g, uint64_t now) {
         const g_monster seen = game_seen(g, &g->a[g->target], f.w, f.h);
         draw_lock(f, &seen, g->aim_since, now);
     }
-    float dx, dy;
-    if (late_fn && late_fn(late_ctx, &dx, &dy)) shift_layer(f, (int)lroundf(dx), (int)lroundf(dy));
+    for (int i = 0; i < G_MONSTERS; i++) {
+        const g_monster *a = &g->a[i];
+        const float threat = game_present(a, now) ? game_threat(g, a, now) : -1;
+        if (threat < 0) continue;
+        const g_monster seen = game_seen(g, a, f.w, f.h);
+        draw_threat(f, &seen, threat);
+    }
+    float dx = 0, dy = 0;
+    if (late_fn && late_fn(late_ctx, &dx, &dy))
+        shift_layer(f, (int)lroundf(dx), (int)lroundf(dy));
+    else
+        dx = dy = 0;
+    if (sight_away(g, f.w, f.h)) { /* with the monster up and down, but not aside */
+        const float s = sinf(g->skyline.lean), c = cosf(g->skyline.lean), down = dx * s + dy * c;
+        float x, y;
+        game_sight(g, f.w, f.h, &x, &y);
+        draw_crosshair(f, g, x + down * s, y + down * c);
+    }
     for (int i = 0; i < G_MONSTERS; i++) {
         const g_monster *a = &g->a[i];
         if (!game_present(a, now) || a->died) continue;
@@ -158,7 +181,7 @@ typedef struct {
 } readout;
 
 /* The values each part would show now. */
-static readout keys_of(const game *g, uint64_t now, bool busy, part_key key[PARTS]) {
+static readout keys_of(const game *g, uint64_t now, bool busy, int w, int h, part_key key[PARTS]) {
     const g_weapon *arm = &G_ARMS[g->weapon];
     readout r = { -1, false, NOTE_NONE }; /* bar -1: not reloading */
     if (g->reload_at && arm->reload_us) {
@@ -171,6 +194,8 @@ static readout keys_of(const game *g, uint64_t now, bool busy, part_key key[PART
         r.note = NOTE_SOUND;
     else if (g->round_at && now - g->round_at < G_ROUND_US)
         r.note = NOTE_ROUND; /* which one changes only while none is shown */
+    else if (g->rose_at && now - g->rose_at < G_NOTE_US && g->row)
+        r.note = NOTE_ROW;
     else if (g->took_at && now - g->took_at < G_NOTE_US)
         r.note = g->took_health ? NOTE_HEALTH : NOTE_AMMO;
     else if (g->dodged_at && now - g->dodged_at < G_NOTE_US)
@@ -179,17 +204,19 @@ static readout keys_of(const game *g, uint64_t now, bool busy, part_key key[PART
 
     memset(key, 0, PARTS * sizeof *key); /* compared with memcmp */
     if (gun) key[PART_GUN] = (part_key){ { 1, (unsigned)g->weapon, g->small_gun } };
-    key[PART_CROSS] = (part_key){ { g->target >= 0 } };
+    key[PART_CROSS] = (part_key){ { g->target >= 0, sight_away(g, w, h) } };
     part_key *hud = key + PART_HUD;
     hud[HUD_TRACK] = (part_key){ { g->tracking } };
-    hud[HUD_SCORE] = (part_key){ { g->score } };
+    const unsigned counts = (unsigned)game_times(g);
+    hud[HUD_SCORE] = (part_key){ { g->score, counts } };
     hud[HUD_HEALTH] = (part_key){ { (unsigned)g->health } };
     hud[HUD_WEAPON] =
         (part_key){ { (unsigned)g->weapon, (unsigned)g->ammo, arm->mag ? (unsigned)g->pool[arm->pool] : 0,
                       (unsigned)r.bar, g->reload_at != 0 } };
     hud[HUD_CENTRE] =
         (part_key){ { over ? 1u + g->beaten : 0, over ? g->score : 0, over ? g->best[g->easiest] : 0,
-                      !over && r.banner ? 1 + (unsigned)g->weapon : 0, (unsigned)r.note } };
+                      !over && r.banner ? 1 + (unsigned)g->weapon : 0,
+                      (unsigned)r.note | (r.note == NOTE_ROW ? counts << 8 : 0), over ? 0 : g->check } };
     return r;
 }
 
@@ -210,7 +237,7 @@ static void add(uint8_t *to, const uint8_t *from) {
  */
 static void draw_kept(const game *g, uint64_t now, bool busy, bool fresh, int w, int h) {
     part_key key[PARTS];
-    const readout r = keys_of(g, now, busy, key);
+    const readout r = keys_of(g, now, busy, w, h, key);
     bool redo[PARTS] = { false }, any = false;
     redrawn = 0;
     for (int p = 0; p < PARTS; p++)
@@ -239,7 +266,7 @@ static void draw_kept(const game *g, uint64_t now, bool busy, bool fresh, int w,
             if (p == PART_GUN) {
                 if (!busy && !g->over_at) draw_gun(b, g, now);
             } else if (p == PART_CROSS) {
-                draw_crosshair(b, g);
+                if (!sight_away(g, w, h)) draw_crosshair(b, g, (float)w / 2, (float)h / 2);
             } else {
                 const uint64_t t = clock_us();
                 draw_hud_field(b, g, p - PART_HUD, r.bar, r.banner, r.note);

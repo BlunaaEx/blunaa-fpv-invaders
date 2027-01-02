@@ -5,6 +5,24 @@ the numbers [Semantic Versioning](https://semver.org/): a new first number when 
 differently for the player, the second for new functions, the third for corrections.
 Mod, README and release notes carry the same version.
 
+## 4.1.0 - 2027-01-02
+Not tested on goggles yet.
+
+### Added
+- Setting "Aim", "Turning only" unless you choose otherwise: only left and right count when aiming. Nose up or down is flying forward or back, and the camera points up. So since 3.5.0, where monsters stand on the ground, a hovering drone could hardly aim at one: of 3334 that walk 255 were in reach by turning (camera angle 15 degrees, 4:3), now all are. The sight goes to the monster's height, the gun stays in the middle and goes down a little with it. After Lockdown of fpvOS.
+- A ring closes on a monster that is about to attack: amber while it takes aim, red while the gun is raised. Until it attacks there are 1.5, 1 or 0.6 s more than before (Easy, Normal, Hard); the pauses are shorter by as much. After Lockdown of fpvOS.
+- A hit can put a monster off its attack. How likely that is depends on its kind, as in Doom, and not on how fast the gun is.
+- Kills in a row without being hit count more: twice from the third on, up to five times from the twelfth.
+- At the start, and whenever the video comes back, the game says for a few seconds which flight data it gets from the flight controller's OSD and which are missing. After the quad check of fpvOS.
+- `tools/replay_flight.py` plays a flight from a report again on a PC, through the game itself, and writes pictures or a film. After g3ar.
+
+### Changed
+- The highest scores begin anew, as kills in a row count more now. The old ones stay on the goggles in `best.txt`.
+- A monster does not walk while it takes aim, and gives up if you turn away from it.
+
+### Fixed
+- What the ground added to the movement was rounded so coarsely in the movement file that little was left of it.
+
 ## 4.0.0 - 2027-01-01
 Not tested on goggles yet.
 

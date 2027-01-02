@@ -9,7 +9,7 @@ TG=$(cd "${TG:?set TG to a tinkerglass checkout}" && pwd)
 M=$(cd "$(dirname "$0")/.." && pwd)
 B=$(mktemp -d)
 srcs() { for s in "$@"; do printf '%s/src/%s.c ' "$M" "$s"; done; }
-PARTS="report settings best trigger core panel game horizon tilt mixer record dvr render draw_world draw_hud gfx art pack_data ui/osd_grid"
+PARTS="report settings best trigger core panel game horizon tilt mixer record dvr render draw_world draw_hud check gfx art pack_data ui/osd_grid"
 cd "$B"
 clang -std=gnu11 -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -DLIBFUZZER \
     -Wno-unused-parameter -I "$M/src" -I "$M/test" -I "$TG/device/sdk" "$M/test/test_fuzz.c" \

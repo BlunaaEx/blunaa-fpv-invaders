@@ -112,17 +112,42 @@ void gfx_line(surface s, pt a, pt b_, float r0, float r1, uint32_t col) {
     }
 }
 
-void gfx_arc(surface s, float cx, float cy, float r, float thick, float a0, float a1, uint32_t col) {
-    const float out = r + thick / 2;
-    const box b = clip(s, cx - out, cy - out, cx + out, cy + out);
+/* One of n pieces of an arc: only the pixels around it are looked at and only its tiles are marked. With a
+ * large ring the square around all of it would be a third of the card. */
+static void arc_piece(surface s, float cx, float cy, float r, float thick, float a0, float a1, uint32_t col,
+                      int piece, int n) {
+    const float step = (a1 - a0) / (float)n, from = a0 + step * (float)piece, in = fmaxf(r - thick / 2, 0),
+                out = r + thick / 2;
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    /* its two ends, and where it is farthest right, down, left or up, if that lies between them */
+    for (int i = -1; i < 6; i++) {
+        float t = i == -1 ? from : i == 0 ? from + step : ceilf(from * 4) / 4 + (float)(i - 1) / 4;
+        if (i > 0 && t > from + step) break;
+        const float c = cosf(t * 6.2831853f), d = sinf(t * 6.2831853f);
+        x0 = fminf(x0, fminf(c * in, c * out));
+        x1 = fmaxf(x1, fmaxf(c * in, c * out));
+        y0 = fminf(y0, fminf(d * in, d * out));
+        y1 = fmaxf(y1, fmaxf(d * in, d * out));
+    }
+    const box b = clip(s, cx + x0, cy + y0, cx + x1, cy + y1);
     EACH(b) {
         const float dx = (float)x + .5f - cx, dy = (float)y + .5f - cy;
         const unsigned c = cover_of(fabsf(sqrtf(dx * dx + dy * dy) - r) - thick / 2);
         if (!c) continue;
         float turn = atan2f(dy, dx) / 6.2831853f - a0;
         turn -= floorf(turn);
-        if (turn <= a1 - a0) gfx_blend(AT(s, x, y), col, c);
+        if (turn > a1 - a0) continue;
+        int which = (int)(turn / step);
+        if (which >= n) which = n - 1;
+        if (which == piece) gfx_blend(AT(s, x, y), col, c); /* each pixel belongs to one piece */
     }
+}
+
+void gfx_arc(surface s, float cx, float cy, float r, float thick, float a0, float a1, uint32_t col) {
+    if (a1 <= a0) return;
+    const float length = (a1 - a0) * 6.2831853f * r;
+    const int n = length < 64 ? 1 : length > 64 * 64 ? 64 : (int)ceilf(length / 64);
+    for (int i = 0; i < n; i++) arc_piece(s, cx, cy, r, thick, a0, a1, col, i, n);
 }
 
 void gfx_glow(surface s, float cx, float cy, float r, uint32_t col) {

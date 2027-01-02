@@ -24,6 +24,9 @@ typedef struct {
 } switches;
 void tilt_switches(switches *s);
 
+/* What of all this the OSD shows now: TILT_* (tilt_note.h). false: there is no OSD. */
+bool tilt_there(unsigned *has);
+
 typedef struct {
     bool on;
     unsigned notes, messages; /* since the last call; messages: of the OSD, as the notes count them */

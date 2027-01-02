@@ -16,13 +16,14 @@ import bisect
 import json
 import math
 import pathlib
+import re
 import statistics
 import sys
 from typing import NamedTuple
 
 NAMES = ("blunaa_fpv_invaders/motion.prev.log", "blunaa_fpv_invaders/motion.log")  # oldest first
 KNOWN, ROUGH, RETURNED, DISPLAY, GROUND = 1, 2, 4, 8, 16
-CARD = 6  # px on the card for one of the reduced picture (camera picture 720 x 540)
+CARD = 6.0  # px on the card for one of the reduced picture (camera picture 720 x 540), where the file does not say
 
 
 class Row(NamedTuple):
@@ -37,12 +38,20 @@ class Row(NamedTuple):
     late: int  # ms: until what was drawn for it was handed over
 
 
+def scale_of(text: str) -> float:
+    """The same as the file has it (since 4.1.0)."""
+    found = re.search(r"^with .*\bscale ([\d.]+)", text, re.MULTILINE)
+    return float(found[1]) if found else CARD
+
+
 def parse(text: str) -> list[Row]:
     lines = text.splitlines()
-    if not lines or not lines[0].startswith("motion 1,"):
+    if not lines or not lines[0].startswith(("motion 1,", "motion 2,")):
         sys.exit("read_motion: not a file of this kind")
     rows = []
     for line in lines[1:]:
+        if line.startswith("with "):  # the settings (since 4.1.0), for replay_flight.py
+            continue
         n = [int(v) for v in line.split()]
         if len(n) >= 9:
             rows.append(Row(n[0], n[1] / 8, n[2] / 8, n[3] / 1e4, n[4] / 1e4, n[5], n[6], n[7], n[8]))
@@ -83,7 +92,7 @@ RULES = {
 }
 
 
-def errors(rows: list[Row], screen: float) -> dict[str, tuple[float, float]]:
+def errors(rows: list[Row], screen: float, scale: float) -> dict[str, tuple[float, float]]:
     """For each rule: how far it is off, root of the mean square and the worst twentieth, px on the card."""
     off: dict[str, list[float]] = {name: [] for name in RULES}
     for piece in pieces(rows):
@@ -104,7 +113,7 @@ def errors(rows: list[Row], screen: float) -> dict[str, tuple[float, float]]:
             apart = (times[i] - times[i - 5]) / 5
             for name, rule in RULES.items():
                 is_ = [rule([s[c] for s in speed[i - 5 : i]], lead, apart) * lead for c in (0, 1)]
-                off[name].append(CARD * math.hypot(is_[0] - came[0], is_[1] - came[1]))
+                off[name].append(scale * math.hypot(is_[0] - came[0], is_[1] - came[1]))
     out = {}
     for name, values in off.items():
         if values:
@@ -114,12 +123,13 @@ def errors(rows: list[Row], screen: float) -> dict[str, tuple[float, float]]:
     return out
 
 
-def describe(rows: list[Row], screen: float) -> list[str]:
+def describe(text: str, screen: float) -> list[str]:
+    rows, scale = parse(text), scale_of(text)
     if len(rows) < 30:
         return ["  too short"]
     share = lambda flag: 100 * sum(bool(r.flags & flag) for r in rows) // len(rows)  # noqa: E731
     middle = lambda values: statistics.median(values)  # noqa: E731
-    fastest = max(math.hypot(r.x, r.y) for r in rows) * CARD
+    fastest = max(math.hypot(r.x, r.y) for r in rows) * scale
     age, track, late = middle([r.age for r in rows]), middle([r.track for r in rows]), middle([r.late for r in rows])
     out = [
         f"  {len(rows)} pictures in {(rows[-1].ms - rows[0].ms) / 1000:.0f} s, followed {share(KNOWN)} %, only "
@@ -127,7 +137,7 @@ def describe(rows: list[Row], screen: float) -> list[str]:
         f"  mostly {age:.0f} ms on the screen when taken over, {track:.0f} ms to follow, "
         f"{late:.0f} ms until handed over; fastest {fastest:.0f} px a picture",
     ]
-    found = errors(rows, screen)
+    found = errors(rows, screen, scale)
     if not found:
         return [*out, "  no stretch long enough to compare the look-ahead"]
     out.append("  look-ahead: off by so many px on the card (all; the worst twentieth from)")
@@ -146,7 +156,7 @@ def main() -> None:
     except (OSError, ValueError) as e:
         sys.exit(f"read_motion: {args.file}: {e}")
     if not text.lstrip().startswith("{"):
-        print("\n".join([args.file.name, *describe(parse(text), args.screen)]))
+        print("\n".join([args.file.name, *describe(text, args.screen)]))
         return
     logs = json.loads(text).get("logs", {})
     there = [n for n in NAMES if logs.get(n)]
@@ -154,7 +164,7 @@ def main() -> None:
         sys.exit("read_motion: the report does not say how the picture moved (since 4.0.0; setting: Keep the movement)")
     for name in there:
         log = logs[name]
-        print("\n".join([name, *describe(parse("\n".join(log) if isinstance(log, list) else log), args.screen)]))
+        print("\n".join([name, *describe("\n".join(log) if isinstance(log, list) else log, args.screen)]))
 
 
 if __name__ == "__main__":

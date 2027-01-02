@@ -39,15 +39,20 @@ static game scene(int which) {
     g.tracking = true;
     g.next_spawn = (uint64_t)-1;
     g.small_gun = true;
-    static const horizon LEVEL[] = { { -65, 0 }, { 20, .14f }, { 238, 0 }, { -65, -.05f } };
+    static const horizon LEVEL[] = { { 134, 0 }, { 20, .14f }, { 238, 0 }, { -65, -.05f } };
     g.skyline = LEVEL[which];
     g.tilted = true;
     /* the light of the landscape in make_pictures.py: a green meadow */
     static const uint8_t LIGHT[3] = { 13, 15, 14 };
     memcpy(g.shade, LIGHT, sizeof LIGHT);
     switch (which) {
-    case 0: /* a serpentipede in the sights */
+    case 0: /* a drone that hovers, a serpentipede in the sights */
         g.a[0] = standing(&g, 4, -10, 330);
+        g.turn_only = true;
+        g.slid = 1;
+        g.sight = g.a[0].y - H / 2;
+        g.a[0].aims_at = NOW - 250000; /* it is about to attack */
+        g.row = 4;
         g.target = 0;
         g.aim_since = NOW - 200000;
         g.score = 1700, g.kills = 4;
@@ -56,6 +61,8 @@ static game scene(int which) {
     case 1: /* its fireball is on the way; the drone rolls */
         g.a[0] = standing(&g, 12, -300, 400);
         g.a[0].attack_at = NOW - 350000;
+        g.a[0].struck = true;
+        g.row = 7;
         g.ball[0] = (g_ball){ g.a[0].x, g.a[0].y, 860, 560, NOW - 1450000, true, false, 0 };
         g.score = 4300, g.kills = 11, g.health = 63;
         g.weapon = 6, g.ammo = 2; /* the railgun */
